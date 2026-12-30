@@ -1,12 +1,35 @@
 import Fastify from 'fastify'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { DependencyUnavailable } from '@sislexa/component-runtime'
 import { registerRemoteIdentity } from '@sislexa/identity/client/server'
 import { buildIdentityServer } from '@sislexa/identity/server/server'
 import { IDENTITY_PATHS } from '@sislexa/identity/contracts/index'
 import { REST } from '@voicechat/shared'
 import { VoiceChatDb } from '../db/database.js'
-import { registerSignupAvailability } from './signupAvailability.js'
+import { registerSignupAvailability, signupFetch } from './signupAvailability.js'
+
+it('allows SMTP to finish only for the signup POST RPC', async () => {
+  const timeout = vi.spyOn(AbortSignal, 'timeout')
+  const original = new AbortController().signal
+  const transport = vi.fn<typeof fetch>(async () => Response.json({ status: 502 }))
+  const send = signupFetch(transport)
+  try {
+    for (const [method, url] of [['GET', REST.sessionSignup], ['POST', '/api/session/login'],
+      ['POST', REST.sessionSignup + '?source=web']] as const) {
+      const result = await send(new URL(IDENTITY_PATHS.session, 'https://identity.test'), {
+        method: 'POST', signal: original, body: JSON.stringify({ method, url }),
+      })
+      expect(await result.json()).toEqual({ status: 502 })
+    }
+    expect(timeout.mock.calls).toEqual([[30_000]])
+    expect(transport).toHaveBeenCalledTimes(3)
+    expect(transport.mock.calls[0]![1]?.signal).toBe(original)
+    expect(transport.mock.calls[1]![1]?.signal).toBe(original)
+    expect(transport.mock.calls[2]![1]?.signal).toBe(timeout.mock.results[0]!.value)
+  } finally {
+    timeout.mockRestore()
+  }
+})
 
 it('recovers signup before dispatch and never replays an ambiguous POST', async () => {
   const db = new VoiceChatDb(':memory:')
@@ -38,7 +61,7 @@ it('recovers signup before dispatch and never replays an ambiguous POST', async 
   }
   try {
     registerSignupAvailability(core)
-    await registerRemoteIdentity(core, db, { url: 'http://identity.test', token: 'grant', fetchImpl }, 'test')
+    await registerRemoteIdentity(core, db, { url: 'http://identity.test', token: 'grant', fetchImpl: signupFetch(fetchImpl) }, 'test')
     const signup = () => core.inject({ method: 'POST', url: REST.sessionSignup,
       payload: { name: 'nina', email: 'nina@example.com', password: 'first-strong-pass-1' } })
     const success = await signup()

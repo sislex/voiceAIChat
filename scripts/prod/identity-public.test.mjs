@@ -12,6 +12,13 @@ test('public Identity reads production accounts through a read-only, column-limi
   ])
   assert.match(script, /"dependencies": \[\]/)
 })
+test('public Identity can use an independent SMTP relay and keeps production defaults', () => {
+  const compose = read('deploy/identity-public/docker-compose.yml')
+  for (const key of ['SMTP_URL', 'MAIL_FROM']) {
+    assert.ok(compose.includes('VC_' + key + ': ${IDENTITY_PUBLIC_' + key + ':-${VC_' + key + ':-}}'))
+  }
+})
+
 test('public Identity is reachable from the listed site addresses only', () => {
   const caddy = read('deploy/identity-public/Caddyfile')
   assert.match(caddy, /@site remote_ip \{\$IDENTITY_PUBLIC_CLIENTS\}/)

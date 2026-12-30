@@ -19,8 +19,9 @@ services:
       IDENTITY_SITES_FILE: /run/sislexa/sites.json
       IDENTITY_SIGNUP_ENABLED: ${IDENTITY_PUBLIC_SIGNUP:-true}
       IDENTITY_PUBLIC_URL: ${IDENTITY_PUBLIC_SITE_URL:?}
-      VC_SMTP_URL: ${VC_SMTP_URL:-}
-      VC_MAIL_FROM: ${VC_MAIL_FROM:-}
+      # Optional dedicated relay for this network. Provisioning refreshes the production defaults.
+      VC_SMTP_URL: ${IDENTITY_PUBLIC_SMTP_URL:-${VC_SMTP_URL:-}}
+      VC_MAIL_FROM: ${IDENTITY_PUBLIC_MAIL_FROM:-${VC_MAIL_FROM:-}}
     volumes:
       - ./state/identity:/run/sislexa
     networks:

@@ -1,6 +1,21 @@
+import { IDENTITY_PATHS } from '@sislexa/identity/contracts/index'
 import type { FastifyInstance } from 'fastify'
 import { DependencyUnavailable } from '@sislexa/component-runtime'
 import { REST } from '@voicechat/shared'
+
+// The Identity RPC client supplies a 15s timeout, but signup awaits SMTP for up to 20s.
+// Replace only that internally generated signal, leaving other session calls untouched.
+export function signupFetch(transport: typeof fetch = fetch): typeof fetch {
+  return (input, init) => {
+    if (input instanceof URL && input.pathname === IDENTITY_PATHS.session && typeof init?.body === 'string') {
+      const session = JSON.parse(init.body)
+      if (session.method === 'POST' && session.url.split('?')[0] === REST.sessionSignup) {
+        return transport(input, { ...init, signal: AbortSignal.timeout(30_000) })
+      }
+    }
+    return transport(input, init)
+  }
+}
 
 export function registerSignupAvailability(app: FastifyInstance) {
   // Managed Identity mounts one proxy for all session endpoints.

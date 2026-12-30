@@ -6,7 +6,7 @@ import { standProxyKanban } from './standProxyKanban.js'
 import { StandProxy, proxyPorts, registerStandProxy } from './standProxy.js'
 import { clientEvent } from './serviceData.js'
 import { Maintenance } from './maintenance.js'
-import { registerSignupAvailability } from './auth/signupAvailability.js'
+import { registerSignupAvailability, signupFetch } from './auth/signupAvailability.js'
 import { registerHttpCompression } from './httpCompression.js'
 import { BrowserChatSessions, browserOriginAllowed } from './auth/browserChat.js'
 import { integrationBearer, registerIntegrationTokenGuard } from './auth/integrationTokens.js'
@@ -736,7 +736,9 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     if (oauth) { sessionAuthenticate = oauth.authenticate; return }
     if (managedIdentity) registerSignupAvailability(identityApp)
     const identity = managedIdentity
-      ? await registerRemoteIdentity(identityApp, db, managedIdentity, sessionSecret, authOptions)
+      ? await registerRemoteIdentity(identityApp, db, {
+          ...managedIdentity, fetchImpl: signupFetch(managedIdentity.fetchImpl),
+        }, sessionSecret, authOptions)
       : await registerAuth(identityApp, db, sessionSecret, authOptions)
     sessionAuthenticate = identity.authenticate
     if (identityApp.hasDecorator('resetLoginLimiters')) app.decorate('resetLoginLimiters', identityApp.getDecorator('resetLoginLimiters'))
