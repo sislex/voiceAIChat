@@ -120,6 +120,24 @@ export interface UsageByConversation extends UsageTotals {
   title: string
 }
 
+/** Spending of the same account at one installation; the accounts of all sites share these statistics. */
+export interface UsageBySite {
+  site: string
+  /** The installation that answers the request. */
+  current: boolean
+  totals: UsageTotals
+  byModel: UsageByModel[]
+}
+
+/** Spending of one person at another installation, for the administrator. */
+export interface SiteUserUsage {
+  site: string
+  user: string
+  /** `public` people registered on a public site and do not exist in the main installation. */
+  account: 'home' | 'public'
+  totals: UsageTotals
+}
+
 /** Полный отчёт по токенам пользователя за период и необязательный разговор. */
 export interface UsageReport {
   unit: UsageUnit
@@ -128,6 +146,8 @@ export interface UsageReport {
   byBucket: UsageBucket[]
   byModel: UsageByModel[]
   byConversation: UsageByConversation[]
+  /** Present when the installation shares its users with others; whole UTC days, this installation included. */
+  sites?: UsageBySite[]
 }
 
 /** Строка сводки расхода пользователя для админского дашборда. */

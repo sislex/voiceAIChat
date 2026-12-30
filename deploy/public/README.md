@@ -227,6 +227,11 @@ Several public domains can share one user base, kept apart from production. The 
    `PUBLIC_IDENTITY_URL` in the state `.env`; start Compose with
    `-f deploy/public/docker-compose.yml -f deploy/public/compose.identity-external.yml`.
 
+4. Statistics are shared as well. `state/identity/sites.json` maps each `core` token id to its installation:
+   `{"<token id>": {"site": "sislexa.by"}, "<production token id>": {"site": "Sislexa", "home": true}}`.
+   Production joins with its own `core` token: `VC_SITE_USAGE_URL=http://identity-public:8798` and
+   `VC_SITE_USAGE_TOKEN` in its `.env`. Only daily sums per account and model are sent, never texts.
+
 While the production host is down nobody can sign in on the public sites. The admin switch for open
 registration of the site has no effect here: use `IDENTITY_PUBLIC_SIGNUP`. After changing the
 production mail password run the provisioning script again.

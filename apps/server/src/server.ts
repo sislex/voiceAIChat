@@ -64,6 +64,7 @@ import { registerRest } from './routes/rest.js'
 import { registerStudioGraph } from './routes/studioGraph.js'
 import { createConversationSummaryService, type ConversationSummaryService } from './conversationSummary.js'
 import { registerAdminRoutes } from './routes/admin.js'
+import { SiteUsage, siteUsageOptions } from './siteUsage.js'
 import { registerTestPlanRoute } from './routes/testPlan.js'
 import { registerUiPerformanceRoutes } from './routes/uiPerformance.js'
 
@@ -962,6 +963,17 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   }
   if (storageRuntime) app.addHook('onClose', async () => storageRuntime.close())
   registerFileStorageRoutes(app, fileStorage, async (userId, conversationId) => (await db.chat.getConversation(userId, conversationId))?.title)
+  const sharedUsage = siteUsageOptions(process.env)
+  const siteUsage = sharedUsage && new SiteUsage(db, { ...sharedUsage, log: error => app.log.warn({ err: error }, 'shared usage statistics are late') })
+  if (siteUsage) {
+    siteUsage.start()
+    app.addHook('onClose', async () => siteUsage.stop())
+  }
+  app.get<{ Querystring: { from?: string; to?: string } }>(REST.adminSiteUsage, { preHandler: requireAdmin }, async (req, reply) => {
+    const [from, to] = [req.query.from, req.query.to].map(value => value ? Number(value) : undefined)
+    if ([from, to].some(value => value !== undefined && !Number.isFinite(value))) return reply.code(400).send({ error: 'from and to must be timestamps' })
+    try { return { users: await siteUsage?.others(from, to) ?? [] } } catch { return reply.code(503).send({ error: 'dependency_unavailable' }) }
+  })
   // The upload registry is created further down; the admin route reaches the sweep through this holder.
   let conversationUploadsRemoved: ((userId: string, conversationId: string) => Promise<void>) | undefined
   let draftUploadSweep: ((options: { maxAgeMs?: number; apply?: boolean; userId?: string }) => Promise<DraftUploadReport>) | undefined
@@ -999,6 +1011,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     },
     draftUploads: options => draftUploadSweep ? draftUploadSweep(options) : Promise.resolve(null),
     conversationDeleted: async (userId, conversationId) => { await conversationUploadsRemoved?.(userId, conversationId) },
+    siteUsage,
     modelTokenUsage: (login, from, to) => accountingStore?.modelUsage(login, from, to) ?? [],
     fileStorage,
     chatModels: opts.config.chatModels,

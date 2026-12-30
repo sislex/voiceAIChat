@@ -3767,6 +3767,28 @@ export class ChatRepo extends BaseRepo {
     return { unit, conversationId: conversationId ?? null, totals, byBucket, byModel, byConversation }
   }
 
+  /** Sums per user, UTC day, engine and model for the shared statistics of the installations. */
+  async dailyUsage(from: number, to: number): Promise<Array<UsageTotals & { user: string; day: number; engine: string; model: string }>> {
+    const j = this.j
+    const n = (key: string) => `COALESCE(${j.num('m.meta', key)},0)`
+    const postgres = this.sql.engine === 'postgres'
+    const model = `COALESCE(${j.text('m.meta', 'model')}, c.llm_model, '?')`
+    const source = postgres
+      ? `WITH usage_messages AS MATERIALIZED (SELECT m.conversation_id, m.engine, m.created_at, m.meta::jsonb AS meta FROM messages m
+          WHERE m.role = 'ai' AND m.meta IS NOT NULL AND m.created_at >= @from AND m.created_at < @to)` : ''
+    const day = postgres ? 'm.created_at - m.created_at % 86400000' : '(m.created_at / 86400000) * 86400000'
+    const rows = await this.sql.all(`${source} SELECT c.user_id AS user_name, ${day} AS day, COALESCE(m.engine, '') AS engine, ${model} AS model,
+      COUNT(*) AS messages, SUM(${n('inputTokens')}) AS inputTokens, SUM(${n('outputTokens')}) AS outputTokens,
+      SUM(${n('cacheReadTokens')}) AS cacheReadTokens, SUM(${n('costUsd')}) AS costUsd,
+      SUM(CASE WHEN mp.model IS NOT NULL THEN (${n('inputTokens')} * mp.input_per_million + ${n('cacheReadTokens')} * mp.cached_input_per_million +
+        ${n('cacheCreationTokens')} * mp.cache_write_per_million + ${n('outputTokens')} * mp.output_per_million) / 1000000.0 ELSE 0 END) AS costFromPrices
+      FROM ${source ? 'usage_messages' : 'messages'} m JOIN conversations c ON m.conversation_id = c.id
+      LEFT JOIN model_prices mp ON mp.provider = m.engine AND mp.model = ${model}
+      ${source ? '' : `WHERE m.role = 'ai' AND m.meta IS NOT NULL AND m.created_at >= @from AND m.created_at < @to`}
+      GROUP BY c.user_id, ${day}, COALESCE(m.engine, ''), ${model}`, [{ from, to }]) as Array<UsageTotals & { user_name: string; day: number; engine: string; model: string }>
+    return rows.map(({ user_name, ...row }) => ({ user: user_name, ...row }))
+  }
+
   /**
    * Один SQL-проход для дашборда: итоги и использованные модели всех пользователей.
    * В отличие от вызова usageReport на каждого пользователя не создаёт N запросов.

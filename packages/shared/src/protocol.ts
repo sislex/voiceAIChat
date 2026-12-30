@@ -477,6 +477,8 @@ export const REST = {
   /** Browser test plan grouped by library (admin only). */
   adminTestPlan: '/api/admin/test-plan',
   adminUsersUsageSummary: '/api/admin/users/usage-summary',
+  /** Spending at the other installations that share the accounts. */
+  adminSiteUsage: '/api/admin/users/site-usage',
   /** Машины одного человека: список людей их не отдаёт, карточка грузит по требованию. */
   adminUserMachines: (name: string) => `/api/admin/users/${encodeURIComponent(name)}/machines`,
   /** Журнал безопасности (auth-roadmap п.7): `?user=&limit=`. */

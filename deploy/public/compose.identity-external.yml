@@ -2,12 +2,16 @@
 # the bundled one. The component configs of Core and Billing name the same address.
 services:
   voicechat:
-    environment: &ca
+    environment:
       NODE_EXTRA_CA_CERTS: /run/public/identity-ca.crt
+      # Accounts are shared, so their spending is reported to the same service.
+      VC_SITE_USAGE_URL: ${PUBLIC_IDENTITY_URL:?Set the address of the shared Identity}
+      VC_SITE_USAGE_TOKEN_FILE: /run/sislexa/outgoing/identity.token
     volumes: &ca-file
       - ${PUBLIC_STATE_DIR}/identity-ca.crt:/run/public/identity-ca.crt:ro
   billing:
-    environment: *ca
+    environment:
+      NODE_EXTRA_CA_CERTS: /run/public/identity-ca.crt
     volumes: *ca-file
   storage:
     environment:
