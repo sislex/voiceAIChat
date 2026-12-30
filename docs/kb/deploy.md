@@ -5389,3 +5389,5 @@ model (no texts) every five minutes to the same service, `/api/me/usage` adds `s
 of other sites at `/api/admin/users/site-usage`. It is on when `VC_SITE_USAGE_URL` and a token are set. Set-up, tokens and limits: `deploy/public/README.md`, section «Shared Identity of the public sites».
 
 <!-- release-train:bc917ce1-90ea-43af-95c3-318fbcd3173e -->
+
+<!-- release-train:d8bad281-1a83-478a-be83-2a1c263ff3f4 -->
