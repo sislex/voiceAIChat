@@ -26,6 +26,8 @@ END \$\$;
 ALTER ROLE identity_public PASSWORD '$(value OWNER_PASSWORD)';
 ALTER ROLE identity_home_reader PASSWORD '$(value READER_PASSWORD)';
 ALTER ROLE identity_home_reader SET default_transaction_read_only = on;
+-- Without USAGE PostgreSQL reports the table as missing.
+GRANT USAGE ON SCHEMA public TO identity_home_reader;
 GRANT SELECT (name, email, password_hash, role, blocked, locked_until, totp_secret, must_change_password) ON users TO identity_home_reader;
 SELECT 'CREATE DATABASE identity_public OWNER identity_public' WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'identity_public') \gexec
 SQL
