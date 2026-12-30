@@ -764,6 +764,8 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     }
     return browserSessions.issue(req, cookieToken(req.headers.cookie), grant === undefined ? undefined : id, authorityExpiresAt)
   })
+  // A public chat-only installation has no operator mode, whoever signs in there.
+  if (opts.config.chatTextOnly === true) await db.settings.disableOperatorModes()
   registerAccountAccess(app, db)
   // Model API settles the workspace token upstream, so meter individual chat users here.
   const localSpend: LocalSpend | undefined = opts.config.chatModelApi && opts.config.chatTextOnly && managedBilling

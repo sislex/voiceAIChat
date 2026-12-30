@@ -1564,7 +1564,7 @@ export async function registerRest(
     if (accountAccess && opts.deployment) {
       accountAccess.capabilities = effectiveCapabilities(accountAccess.capabilities, opts.deployment)
     }
-    if (req.query.assistantMode === 'operator' && (await db.identity.getUser(uid(req)))?.role !== 'admin' &&
+    if (req.query.assistantMode === 'operator' && !await operatorModeAllowed(db, null, await sharedModeViewer(db, uid(req))) &&
         !(makeConv?.assistantMode === 'operator' && owner && await conversationOperatorAllowed(db, owner, makeConv)))
       return reply.code(403).send({ error: 'Operator mode is available to admins' })
     const previewMode: ConversationAssistantMode | null = req.query.assistantMode === 'workspace' || req.query.assistantMode === 'chat' || req.query.assistantMode === 'make' || req.query.assistantMode === 'console' || req.query.assistantMode === 'operator'
@@ -1915,7 +1915,7 @@ export async function registerRest(
       }
       // Re-sending the current mode keeps the applied shared mode; another mode drops it.
       const keepShared = req.body.assistantMode === current.assistantMode && !!current.sharedModeId
-      if (req.body.assistantMode === 'operator' && !(keepShared ? await conversationOperatorAllowed(db, uid(req), current) : (await db.identity.getUser(uid(req)))?.role === 'admin')) {
+      if (req.body.assistantMode === 'operator' && !(keepShared ? await conversationOperatorAllowed(db, uid(req), current) : await operatorModeAllowed(db, null, await sharedModeViewer(db, uid(req))))) {
         return reply.code(403).send({ error: 'Operator mode is available to admins' })
       }
       if (req.body.assistantMode === 'chat' || req.body.assistantMode === 'workspace' || req.body.assistantMode === 'make' || req.body.assistantMode === 'console' || req.body.assistantMode === 'operator') {

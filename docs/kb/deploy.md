@@ -1763,6 +1763,12 @@ Production acceptance verified the exact UI artifact, Users/Account, tool panels
 image storage, provider grants/revocation, companion execution, installer hashes,
 Desktop login and Codex completion. Temporary probes were cleaned up.
 
+## Lazy chunks after an update
+
+A tab opened before an update asks for chunks of the former release («Не удалось открыть экран» under every message on
+sislexa.by, 2026-12-30). Core copies the bundled `/assets` to `<data>/browser-ui/bundled-assets` at start and serves
+missing names from there; a file is dropped two weeks after the last release that contained it (`browserUi/keptAssets.ts`).
+
 ## Independent browser UI installation
 
 The browser release mechanism is installed by a normal Core deployment. After

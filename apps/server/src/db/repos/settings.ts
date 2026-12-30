@@ -297,17 +297,28 @@ export class SettingsRepo extends BaseRepo {
     await this.sql.run(`INSERT INTO app_config (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [key, value])
   }
 
+  private operatorModes = true
+  /** A public chat-only installation has no operator mode, whatever is stored or shared there. */
+  async disableOperatorModes(): Promise<void> { this.operatorModes = false }
+  async operatorModesEnabled(): Promise<boolean> { return this.operatorModes }
+
   /** Every shared mode; the built-in operator mode is listed even before anyone edited it. */
   async listSharedModes(): Promise<SharedMode[]> {
     const rows = await this.sql.all<{ mode_json: string }>(`SELECT mode_json FROM shared_modes ORDER BY updated_at DESC`)
     const modes = rows.flatMap(row => { try { return [JSON.parse(row.mode_json) as SharedMode] } catch { return [] } })
+    if (!this.operatorModes) return modes.filter(mode => mode.assistantMode !== 'operator')
     return modes.some(mode => mode.id === SISLEXA_OPERATOR_MODE_ID) ? modes : [builtinOperatorMode(0), ...modes]
   }
 
   async getSharedMode(id: string): Promise<SharedMode | null> {
     const row = await this.sql.get<{ mode_json: string }>(`SELECT mode_json FROM shared_modes WHERE id = ?`, [id])
-    if (row) { try { return JSON.parse(row.mode_json) as SharedMode } catch { return null } }
-    return id === SISLEXA_OPERATOR_MODE_ID ? builtinOperatorMode(0) : null
+    if (row) {
+      try {
+        const mode = JSON.parse(row.mode_json) as SharedMode
+        return this.operatorModes || mode.assistantMode !== 'operator' ? mode : null
+      } catch { return null }
+    }
+    return this.operatorModes && id === SISLEXA_OPERATOR_MODE_ID ? builtinOperatorMode(0) : null
   }
 
   async personalModes(userId: string, id?: string): Promise<SharedMode[]> {
