@@ -6,13 +6,13 @@
   "providers": [
     {
       "name": "@sislexa/identity",
-      "version": "1.8.0",
-      "filename": "sislexa-identity-1.8.0-ea58a593cd32.tgz",
-      "integrity": "sha512-eg/+tlNs0T+IMAxFLcBx4x+C7ljGEXA8YyOE/ERrWzy08wunp+4LAvMqmFwdOJ7e63rr1XVYh+bjNBAXmrfASA==",
-      "sha256": "ea58a593cd32d06ced69f6b62bae6bee246ad85d61c14bae6754636514ae1266",
+      "version": "1.9.0",
+      "filename": "sislexa-identity-1.9.0-dd02670f1530.tgz",
+      "integrity": "sha512-Ky15lmir+aHnFpGZQdCDOVFVcIescd5IORisAEnB3KpMgrNk707JFVt+7pF5FUb4nmsro9cP7yBidR6TsC8BkA==",
+      "sha256": "dd02670f1530b368d526f333e85f0b3e107069e7b52ac6eef705625f4055fd24",
       "repository": "https://github.com/sislex/identity",
-      "commit": "2757e91f54de51278d615e161d50b5ba7f71fc1b",
-      "asset": "sislexa-identity-1.8.0-ea58a593cd32.tgz",
+      "commit": "632d0989d698cddc655602ddcd1022924ac4f16a",
+      "asset": "sislexa-identity-1.9.0-dd02670f1530.tgz",
       "producerTask": "A01",
       "interfaces": [
         "delegated principal introspection",

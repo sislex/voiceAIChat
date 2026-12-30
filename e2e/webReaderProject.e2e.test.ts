@@ -87,8 +87,8 @@ describe.each(['embedded', 'remote'] as const)('Reader %s: вход на соб�
     const site = recorder.frameLocator('iframe[title="Предпросмотр сайта"]')
     // Внутри превью поднимается всё наше приложение, а не простая страница: первый экран приходит
     // заметно позже обычного таймаута локатора, и под нагрузкой тест падал именно на этом ожидании.
-    await site.getByRole('textbox', { name: 'Пользователь', exact: true }).waitFor({ timeout: 30_000 })
-    await site.getByRole('textbox', { name: 'Пользователь', exact: true }).fill('admin')
+    await site.getByRole('textbox', { name: 'Логин или почта', exact: true }).waitFor({ timeout: 30_000 })
+    await site.getByRole('textbox', { name: 'Логин или почта', exact: true }).fill('admin')
     await site.getByLabel('Пароль', { exact: true }).fill(PASSWORD)
     await site.getByRole('button', { name: 'Войти', exact: true }).click()
     await site.getByRole('button', { name: 'Добавить машину', exact: true }).waitFor()
