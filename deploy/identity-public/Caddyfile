@@ -1,0 +1,13 @@
+# Only the servers of the public sites reach this Identity; each request also needs its component token.
+{
+	default_sni {$IDENTITY_PUBLIC_HOST}
+	auto_https disable_redirects
+}
+https://{$IDENTITY_PUBLIC_HOST}:8444 {
+	tls internal
+	@site remote_ip {$IDENTITY_PUBLIC_CLIENTS}
+	handle @site {
+		reverse_proxy identity-public:8798
+	}
+	respond 403
+}

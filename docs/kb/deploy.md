@@ -5370,3 +5370,11 @@ When the key is missing or invalid, secret creation and update return HTTP 503 w
 - sislex/make: 1.8.78
 - sislex/playwrightreader: 1.2.32
 - sislex/webreader: 1.3.30
+
+## Shared Identity of the public sites
+
+`deploy/identity-public` is a separate Compose project on the production host: the Identity of sislexa.by and later
+domains with its own database `identity_public`, reachable on port 8444 from the site addresses only. People
+registered there do not exist for production; production accounts are checked read-only through the role
+`identity_home_reader`. Each site keeps its own chats, projects, files and Make. A production release does not touch
+this project. Set-up, tokens and limits: `deploy/public/README.md`, section «Shared Identity of the public sites».

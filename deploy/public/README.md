@@ -204,6 +204,33 @@ The LLM runner must be reachable from the server (`PUBLIC_RUNNER_URL`) and must 
 `accountingVersion: 1`; billing settles every turn through it. Without SMTP, confirmation and
 password reset links are only written to the Identity log.
 
+## Shared Identity of the public sites
+
+Several public domains can share one user base, kept apart from production. The Identity in
+`deploy/identity-public` runs on the production host with its own database:
+
+- registration is open only there; a person registered on a public site signs in on every public
+  domain but never on production, because production does not know the account;
+- production accounts sign in on the public sites: the password is checked read-only against the
+  production database (`docs/home-accounts.md` in `sislex/identity`);
+- chats, projects, files and Make stay in the database of each site.
+
+1. On the production host copy `deploy/identity-public` to a private directory and run
+   `scripts/prod/identity-public-provision.sh <directory> <identity image> <site URL> <host> <site addresses>`,
+   then `docker compose --env-file state/.env up -d` in that directory. Port 8444 answers only the
+   listed addresses. Give the personal tariff `standard` of the new database only `chat.use`.
+2. Issue a token per consumer (`core`, `billing`) with the component runtime CLI inside the
+   `identity` container. Tokens live up to a year and are revoked one by one with the same CLI.
+3. On the site put the tokens into `components/{core,billing}/outgoing/identity.token`, the session
+   secret into `identity-session.secret`, and the Caddy root certificate (together with the model API
+   certificate, if used) into `identity-ca.crt`; set the Identity address in both component configs and
+   `PUBLIC_IDENTITY_URL` in the state `.env`; start Compose with
+   `-f deploy/public/docker-compose.yml -f deploy/public/compose.identity-external.yml`.
+
+While the production host is down nobody can sign in on the public sites. The admin switch for open
+registration of the site has no effect here: use `IDENTITY_PUBLIC_SIGNUP`. After changing the
+production mail password run the provisioning script again.
+
 ## Operations
 
 - Component tokens live 30 days. Renew them with
