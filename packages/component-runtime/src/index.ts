@@ -14,7 +14,7 @@ export function loadComponentConfiguration(contractFile: string, configFile: str
 }
 export class DependencyUnavailable extends Error {
   readonly statusCode = 503
-  constructor(readonly applicationId: string) { super(`Component dependency unavailable: ${applicationId}`) }
+  constructor(readonly applicationId: string, readonly beforeDispatch = false) { super(`Component dependency unavailable: ${applicationId}`) }
 }
 export interface ComponentRuntimeOptions {
   contractFile: string
@@ -39,6 +39,7 @@ export class ComponentRuntime {
     const target = this.config.dependencies.find(d => d.applicationId === id)
     if (!target) throw new DependencyUnavailable(id)
     const transport = (serviceCredential: boolean): typeof fetch => async (input, init) => {
+      let beforeDispatch = true
       try {
         const request = new Request(input, init)
         const url = new URL(request.url)
@@ -48,8 +49,9 @@ export class ComponentRuntime {
         const headers = new Headers(request.headers)
         // Public proxies must preserve the user's credential; component grants never replace it.
         if (serviceCredential) headers.set('authorization', `Bearer ${token}`)
+        beforeDispatch = false
         return await this.transport(new Request(request, { headers, redirect: serviceCredential ? 'error' : 'manual', signal: AbortSignal.any([request.signal, AbortSignal.timeout(options.timeoutMs ?? 60000)]) }))
-      } catch { throw new DependencyUnavailable(id) }
+      } catch { throw new DependencyUnavailable(id, beforeDispatch) }
     }
     return { url: target.url, token: 'managed-by-component-runtime', fetchImpl: transport(true), publicFetchImpl: transport(false) }
   }

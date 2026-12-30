@@ -122,7 +122,7 @@ describe('dependency transport and real provider routes', () => {
   it('rejects redirects and credential forwarding to a different origin', async () => {
     const f = await networkFixture(), transport = f.consumer.dependency('core').fetchImpl
     await expect(transport('http://127.0.0.1:1/rpc')).rejects.toThrow('dependency unavailable')
-    await expect(transport(f.url + '/redirect')).rejects.toThrow('dependency unavailable')
+    await expect(transport(f.url + '/redirect')).rejects.toMatchObject({ statusCode: 503, beforeDispatch: false })
     expect(f.calls()).toBe(0)
   })
   it.each(['version', 'apiVersion', 'commit', 'applicationId', 'environment', 'scopes', 'consumer'])('fails closed for incompatible %s without invoking RPC', async kind => {
@@ -134,7 +134,7 @@ describe('dependency transport and real provider routes', () => {
     if (kind === 'environment') f.config.environmentId = 'other'
     if (kind === 'consumer') f.contract.applicationId = 'other'
     if (kind === 'scopes') writeFileSync(f.tokenFile, f.registry.issue('make', ['identity.verify'], 60).token)
-    await expect(f.consumer.dependency('core').fetchImpl(f.url + '/rpc')).rejects.toThrow('dependency unavailable')
+    await expect(f.consumer.dependency('core').fetchImpl(f.url + '/rpc')).rejects.toMatchObject({ statusCode: 503, beforeDispatch: true })
     expect(f.calls()).toBe(0)
     expect(await f.consumer.readiness()).toMatchObject({ ok: false, dependencies: [{ applicationId: 'core', ok: false }] })
   })
