@@ -741,6 +741,12 @@ does not clear the attempt. Only an observed `old_stopped` marks the handoff as
 fully applied; an `applied` result or the new version being online does not prove
 that the old worker exited.
 
+`POST /api/agents/:id/uninstall` (owner only, agent 0.35.0+) removes the program from the
+machine and then the record. `registry.uninstallAgent` sends `agent.uninstall` and waits 60 s for
+`agent.uninstallResult`. A refusal, an old or offline agent (409) or a lost answer (504) keeps the
+record. `files_failed` still deletes it: autostart is gone and the agent has exited. The answer lists
+`kept` and `adminRequired` paths; `DELETE /api/agents/:id` still removes only the record.
+
 The owner can poll `GET /api/agents/:id/update` for `{ updateStatus }` (null
 before any attempt or report). The POST response includes the initial snapshot,
 and machine lists plus the live agents feed carry the same status for UI consumers.

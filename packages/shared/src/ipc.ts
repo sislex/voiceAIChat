@@ -382,6 +382,8 @@ export interface IpcInvokeMap {
   'loginApplication:enrollmentStatus': { arg: { statusId: string }; result: EnrollmentStatusResult }
   /** Удалить машину-агента (отзывает токен, рвёт соединение). */
   'agents:delete': { arg: { id: string }; result: void }
+  /** Remove the agent program from the machine, then the machine record. */
+  'agents:uninstall': { arg: { id: string }; result: import('./agentProtocol').AgentUninstallResponse }
   /** Задать политику возможностей машины. */
   'agents:setPolicy': { arg: { id: string; policy: AgentPolicy }; result: void }
   /** Перевыпустить токен (старый перестаёт работать); токен возвращается один раз. */
@@ -1467,6 +1469,7 @@ export const IPC_CHANNELS: IpcChannel[] = [
   'agents:list',
   'agents:create',
   'agents:delete',
+  'agents:uninstall',
   'agents:setPolicy',
   'agents:regenerateToken',
   'agents:revokeToken',
