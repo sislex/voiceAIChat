@@ -106,7 +106,7 @@ services:
     logging: *logging
 
   identity:
-    image: ${PUBLIC_IDENTITY_IMAGE:-ghcr.io/sislex/identity:86111c881903e8c7b3ce02018a5fc93b945543c7}
+    image: ${PUBLIC_IDENTITY_IMAGE:-ghcr.io/sislex/identity:9e0223a909b4116366276ab02c09f79a281c8ee9}
     restart: unless-stopped
     depends_on:
       postgres: {condition: service_healthy}
