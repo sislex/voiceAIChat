@@ -21,7 +21,7 @@
     "@sislexa/agent-contracts": "https://github.com/sislex/voiceAIChat/releases/download/vendor/sislexa-agent-contracts-1.7.0-57743b7ae2a2.tgz",
     "@sislexa/auth-client": "https://github.com/sislex/voiceAIChat/releases/download/vendor/sislexa-auth-client-1.0.0-244df6cf1646.tgz",
     "@sislexa/component-runtime": "*",
-    "@sislexa/identity": "https://github.com/sislex/voiceAIChat/releases/download/vendor/sislexa-identity-1.8.0-ea58a593cd32.tgz",
+    "@sislexa/identity": "https://github.com/sislex/voiceAIChat/releases/download/vendor/sislexa-identity-1.9.0-dd02670f1530.tgz",
     "@sislexa/image-studio": "https://github.com/sislex/voiceAIChat/releases/download/vendor/sislexa-image-studio-1.1.2-c7a49a428d85.tgz",
     "@sislexa/make": "https://github.com/sislex/voiceAIChat/releases/download/vendor/sislexa-make-1.8.78-0d1f03ad94e8.tgz",
     "@sislexa/playwright-reader": "https://github.com/sislex/voiceAIChat/releases/download/vendor/sislexa-playwright-reader-1.2.32-4a4854593ac2.tgz",

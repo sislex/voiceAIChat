@@ -2282,3 +2282,9 @@ mode `shared:sislexa-operator` («Sislexa: оператор») exists without a 
 shared by editing its grants. `options.confirmations` of the mode decides one-time confirmations; a conversation
 without a shared mode follows the deployment default. A new operator conversation without a machine starts on
 the production machine (`VC_OPERATOR_PROD_AGENT_ID`) when the user may use it.
+
+### Sign-in by address (Identity 1.9.0, 2026-12-31)
+
+The sign-in field accepts an account name or its confirmed address; limits and locks are counted by the
+resolved account. A password reset request says when no account has the address (404) instead of a neutral
+answer: this is an explicit owner decision, and the limit of 5 requests per IP in an hour stays.

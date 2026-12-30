@@ -157,7 +157,7 @@ export async function measure({ web, desktop, output, clients = ['web', 'electro
         else await page.reload()
         if (client === 'electron') {
           await page.getByRole('button', { name: 'Войти', exact: true }).waitFor({ timeout: 60000 })
-          await page.getByLabel('Пользователь', { exact: true }).fill('admin')
+          await page.getByLabel('Логин или почта', { exact: true }).fill('admin')
           await page.getByLabel('Пароль', { exact: true }).fill('measurement-fixture-password')
           await page.getByRole('button', { name: 'Войти', exact: true }).click()
           await page.mouse.move(0, 0)
@@ -180,7 +180,7 @@ export async function measure({ web, desktop, output, clients = ['web', 'electro
         await page.goto((client === 'web' ? base + '/' : pathToFileURL(resolve(directory, 'index.html')).href) + '?navigation=' + target.name + '#/chat/' + conversation.id)
         if (client === 'electron') {
           await page.getByRole('button', { name: 'Войти', exact: true }).waitFor({ timeout: 60000 })
-          await page.getByLabel('Пользователь', { exact: true }).fill('admin')
+          await page.getByLabel('Логин или почта', { exact: true }).fill('admin')
           await page.getByLabel('Пароль', { exact: true }).fill('measurement-fixture-password')
           await page.getByRole('button', { name: 'Войти', exact: true }).click()
           await page.mouse.move(0, 0)
