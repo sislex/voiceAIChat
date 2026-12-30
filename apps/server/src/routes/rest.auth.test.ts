@@ -409,8 +409,10 @@ describe('REST: аутентификация', () => {
     expect((await db.identity.getUser('nina'))!.email).toBe('nina@example.com')
     expect((await app.inject({ method: 'POST', url: '/api/session/verify', payload: { token: decodeURIComponent(link[1]!) } })).statusCode).toBe(400)
     // Тот же email снова: ответ одинаковый, письма нет; занятый логин — 409.
+    const welcomed = sentMails.length
+    expect(sentMails.map((m) => m.subject).slice(1)).toEqual(['Вы зарегистрированы в sislexa'])
     expect((await app.inject({ method: 'POST', url: '/api/session/signup', payload: { name: 'nina2', email: 'nina@example.com', password: 'second-strong-pass-1' } })).json()).toEqual({ ok: true, mailSent: true })
-    expect(sentMails).toHaveLength(1)
+    expect(sentMails).toHaveLength(welcomed)
     expect((await app.inject({ method: 'POST', url: '/api/session/signup', payload: { name: 'nina', email: 'other@example.com', password: 'third-strong-pass-2' } })).statusCode).toBe(409)
     // Повторное письмо для ожидающей заявки.
     await app.inject({ method: 'POST', url: '/api/session/signup', payload: { name: 'oleg', email: 'oleg@example.com', password: 'fourth-strong-pass-1' } })
