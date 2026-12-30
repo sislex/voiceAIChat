@@ -373,6 +373,9 @@ export function createLab(deps: LabDeps): Lab {
       await deps.db.chat.addMessage(userId, conversation.id, role === 'user' ? 'u0' : 'ai', redact(text), time)
     }
     const message = await deps.db.chat.addMessage(userId, conversation.id, 'u0', prompt, time, undefined, undefined, machine)
+    // An unanswered form in the copied history would hold the turn: in the source the request came after it.
+    const form = await deps.db.chat.pendingUserInput(userId, conversation.id)
+    if (form) await deps.db.chat.answerPendingUserInput(userId, conversation.id, form.id, message.id, true)
     if (replay) bindReplay(conversation.id, message.id, { ...replay, source: run.source })
     if (state.cancelled) return finish(run, 'cancelled', {})
     const catalog = task.checks.length ? await checkCatalog(deps.db, userId) : new Map()

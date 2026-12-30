@@ -2968,6 +2968,8 @@ never the texts of the request or the answers.
 - Time, price and tool calls of both sides come from turn stages (`buildTurnTrace`, without
   the thread summary): `meta.durationMs` of an answer given by the dispatcher is a few
   milliseconds. The repeat uses the model the user chose, not the dispatcher's one.
+- An unanswered form at the end of the copied history is dismissed by the runner;
+  otherwise the turn fails with «Lab conversation busy».
 - The judge is the `VC_ROLES_READ_MODEL` model. It sees both answers in random order
   without mode names. A repeat that needed a real action is `limited`: it gets
   a type and complexity but no winner and stays out of the averages.

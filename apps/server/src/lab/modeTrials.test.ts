@@ -93,6 +93,22 @@ it('measures both answers by their stages and repeats with the chosen model when
   expect(trial).toMatchObject({ status: 'compared', main: { durationMs: 7_000, costUsd: .002 }, other: { model: 'claude-sonnet-5-6', durationMs: 9_000, costUsd: .7 } })
 })
 
+it('repeats a request that followed an unanswered form', async () => {
+  const { trials } = service()
+  await trials.save(ON)
+  const { id } = await db.chat.createConversation('ann', 'Work', 'make')
+  await db.chat.setConversationExecTarget('ann', id, null, undefined, undefined, 'claude', 'claude-sonnet-5-6')
+  await db.chat.addMessage('ann', id, 'u0', 'Plan it', '12:00')
+  await db.chat.addMessage('ann', id, 'ai', 'Which one?\n```questions\n[{"q":"Which?","options":["One","Two"]}]\n```', '12:01', 'claude', { turnId: 'turn-0' })
+  await db.chat.addMessage('ann', id, 'u0', 'Do something else', '12:02')
+  await db.chat.addMessage('ann', id, 'ai', 'Done', '12:03', 'claude', { turnId: 'turn-1', durationMs: 1_000, costUsd: .1, model: 'claude-sonnet-5-6' })
+  let pending: unknown
+  during = async request => { pending = await db.chat.pendingUserInput('ann', request.conversationId) }
+  expect(await settle(trials, id)).toMatchObject({ status: 'compared', place: 'make' })
+  expect(starts).toHaveLength(1)
+  expect(pending).toBeUndefined()
+})
+
 it('hides which mode wrote an answer and maps the verdict back whatever the order', async () => {
   const { trials } = service({ random: () => .9 })
   await trials.save({ ...ON })
