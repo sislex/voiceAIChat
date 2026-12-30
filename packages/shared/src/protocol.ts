@@ -82,6 +82,8 @@ export interface SystemCapabilities {
   rolesMode?: boolean
   /** The conversation mode «Диспетчер» is available. */
   dispatcherMode?: boolean
+  /** Mode of a new conversation; absent — the ordinary one. */
+  defaultProcessing?: import('./roles').ProcessingMode
   planExecution?: boolean
   planWrites?: boolean
   stt: CapabilityStatus
