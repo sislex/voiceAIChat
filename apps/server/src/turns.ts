@@ -1595,7 +1595,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         // The dispatcher has already read every description: the model needs only the ids to reach the rest.
         !!capabilitySelection), disabledContext),
       conv,
-      kanbanTurn
+      kanbanTurn,
+      !!deps.chatTextOnly
     )
     // Тумблер `make-context` — такой же, как у прочих источников: инспектор его
     // показывает, значит ход обязан его слушать.
@@ -2300,7 +2301,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     if (!replay && !req.delegation) turn.releaseBuiltins = pinBuiltinTools(builtins, outbound)
 
     isolation?.restrict(outbound, deps.mcpBaseUrl ?? deps.kbMcpBaseUrl)
-    if (req.thin === true && provider === 'claude' && outbound.textOnly && !outbound.webConversationId && outbound.systemPrompt?.trim()) {
+    // The instructions of a coding CLI cost more than the chat itself on a chat-only installation.
+    if ((req.thin === true || deps.chatTextOnly) && provider === 'claude' && outbound.textOnly && !outbound.webConversationId && outbound.systemPrompt?.trim()) {
       outbound.systemPromptMode = 'replace'
     }
     sourceVersions.environment = sourceRevision({

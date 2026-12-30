@@ -172,7 +172,8 @@ must be reachable from the Core container.
 
 Defaults (`scripts/public-build.mjs`, `DEFAULTS`): models `claude:haiku,claude:sonnet,codex:gpt-6.1-terra,codex:gpt-5.6-luna,claude:qwen-4-35b-a3b-direct,claude:inkling-2-mini-direct`,
 daily limit $0.10 per user (`100000` micro-USD, `Europe/Minsk`), storage quota 50 MB per user. The mode «Sislexa: оператор» does not exist here (`VC_CHAT_TEXT_ONLY=true`),
-not even for administrators.
+not even for administrators. Chat instructions about the terminal, files, Git, pictures and tasks are not sent, and Claude
+models get the chat instructions instead of those of the CLI: a first short question must not eat the daily limit.
 
 ## Commands
 
