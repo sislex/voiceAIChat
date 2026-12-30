@@ -1582,6 +1582,25 @@ describe('turns: машины проекта в remote MCP', () => {
     db.close()
   })
 
+  it('only an operator conversation of a project names the repository account', async () => {
+    const db = await freshDb()
+    const mac = await db.machines.createAgent(U, 'Мак')
+    const project = await db.projects.createProject(U, { name: 'P', gitUrl: 'https://github.com/sislex/core.git' })
+    await db.machines.linkMachine(U, project.id, mac.id)
+    const url = async (operator: boolean) => {
+      const conv = await db.chat.createConversation(U, 'Чат')
+      await db.chat.setConversationProject(U, conv.id, project.id)
+      await db.chat.setConversationExecTarget(U, conv.id, mac.id, '/Users/dev/proj')
+      if (operator) await db.chat.setConversationAssistantMode(U, conv.id, 'operator')
+      const rec = recorder()
+      await runTurn(rec.client, db, conv.id)
+      return rec.last()?.remote?.mcpUrl
+    }
+    expect(await url(true)).toContain('&repos=github.com%2Fsislex')
+    expect(await url(false)).not.toContain('&repos=')
+    db.close()
+  })
+
   it('чат без проекта — прежний mcpUrl без project и списка машин', async () => {
     const db = await freshDb()
     const conv = await db.chat.createConversation(U, 'Чат')

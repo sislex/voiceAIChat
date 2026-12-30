@@ -565,6 +565,15 @@ effective cwd to that machine's configured project directory, but does not add
 an arbitrary host-filesystem root. This boundary is implemented in
 `apps/server/src/mcp/remoteBashMcp.ts`.
 
+An operator conversation of a project works in several checkouts at once. For it `turns.ts` adds
+`repos=<host>/<account>` from the project's Git URL (never for other modes or delegated turns). Then
+`read`, `grep` and `edit` also accept an absolute path outside the roots when `mcp/projectCheckout.ts`
+confirms on the machine that the nearest existing folder is inside a Git work tree whose `origin`
+belongs to that account. Clones and worktrees of every repository of the account qualify; other
+folders, foreign repositories, symbolic links and `.git` do not. `edit` stays refused in plan mode.
+Elsewhere the refusal text says that consent in the chat does not extend the list and that the user
+changes the working folder in the chat settings.
+
 Consequently, the bridge cannot retrieve retained operator files outside the
 turn roots merely because their absolute path is known. The hash-only
 `historical_evidence_verify` path described above is not a material export:
