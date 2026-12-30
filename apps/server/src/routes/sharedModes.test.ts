@@ -123,6 +123,13 @@ describe('shared mode routes', () => {
     expect(await list('bob')).toEqual([])
   })
 
+  it('has no operator mode on a public chat-only installation', async () => {
+    await db.settings.disableOperatorModes()
+    expect((await list('root')).map(item => item.assistantMode)).not.toContain('operator')
+    expect(await db.settings.getSharedMode(SISLEXA_OPERATOR_MODE_ID)).toBeNull()
+    expect(await conversationOperatorAllowed(db, 'root', null)).toBe(false)
+  })
+
   it('keeps operator power with administrators and their shares', async () => {
     expect((await app.inject({ method: 'POST', url: '/api/shared-modes', headers: headers('ann'), payload: { name: 'Op', assistantMode: 'operator' } })).statusCode).toBe(403)
     const builtin = (await list('root')).find(item => item.id === SISLEXA_OPERATOR_MODE_ID)!
