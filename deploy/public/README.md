@@ -220,7 +220,7 @@ Several public domains can share one user base, kept apart from production. The 
    then `docker compose --env-file state/.env up -d` in that directory. Port 8444 answers only the
    listed addresses. Give the personal tariff `standard` of the new database only `chat.use`.
 2. Issue a token per consumer (`core`, `billing`) with the component runtime CLI inside the
-   `identity` container. Tokens live up to a year and are revoked one by one with the same CLI.
+   `identity-public` container. Tokens live up to a year and are revoked one by one with the same CLI.
 3. On the site put the tokens into `components/{core,billing}/outgoing/identity.token`, the session
    secret into `identity-session.secret`, and the Caddy root certificate (together with the model API
    certificate, if used) into `identity-ca.crt`; set the Identity address in both component configs and

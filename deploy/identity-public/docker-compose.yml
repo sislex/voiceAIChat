@@ -4,7 +4,9 @@
 # Provisioned by scripts/prod/identity-public-provision.sh; see deploy/public/README.md.
 name: identity-public
 services:
-  identity:
+  # Compose publishes the service name in every joined network. It must differ from the production service `identity`:
+  # with the same name production Core sent half of its requests here and got 401 (2026-12-30).
+  identity-public:
     image: ${IDENTITY_PUBLIC_IMAGE:?Set the Identity image}
     restart: unless-stopped
     environment:
@@ -24,8 +26,6 @@ services:
     networks:
       default:
       production:
-        # The production project already owns the network name `identity`.
-        aliases: [identity-public]
     mem_limit: 384m
     logging: &logging {driver: json-file, options: {max-size: 10m, max-file: "3"}}
   caddy:

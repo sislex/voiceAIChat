@@ -19,3 +19,12 @@ test('public Identity is reachable from the listed site addresses only', () => {
   const compose = read('deploy/identity-public/docker-compose.yml')
   assert.deepEqual([...compose.matchAll(/ports: (.*)/g)].map(match => match[1]), ['["8444:8444"]'])
 })
+test('public Identity never takes the name of a production service in the shared network', () => {
+  const names = file => [...read(file).split(/^services:\n/m)[1].split(/^[a-z]/m)[0].matchAll(/^  ([a-z][\w-]*):/gm)].map(match => match[1])
+  const compose = read('deploy/identity-public/docker-compose.yml')
+  const joined = compose.split(/^  (?=[a-z][\w-]*:$)/m).filter(block => /^ {6}production:/m.test(block)).map(block => block.split(':')[0])
+  assert.deepEqual(joined, ['identity-public'])
+  const production = ['docker-compose.yml', ...['tools', 'voice-image', 'identity', 'components', 'billing', 'analytics', 'storage'].map(name => `deploy/compose.${name}.yml`)].flatMap(names)
+  assert.ok(production.includes('identity'))
+  assert.deepEqual(joined.filter(name => production.includes(name)), [])
+})
