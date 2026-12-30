@@ -55,6 +55,16 @@ export function parseJudge(text: string): Judged | null {
 const cut = (text: string, limit: number) => text.length <= limit ? text : text.slice(0, limit * .6) + '\n…\n' + text.slice(-limit * .4)
 interface Answer { text: string; diff: string }
 
+/**
+ * A change can be judged only when the repeat had files to change. Without them it can offer a plan at best, so it
+ * looks cheaper and always loses. Also applied to records saved before this rule.
+ */
+export function comparableTrial(trial: ModeTrial): ModeTrial {
+  if (trial.status !== 'compared' || (trial.kind !== 'code_change' && trial.kind !== 'interface') || trial.main.files || trial.other?.files) return trial
+  const { winner: _winner, verdict: _verdict, ...rest } = trial
+  return { ...rest, status: 'limited', reason: 'Повтор не мог менять файлы' }
+}
+
 /** One request for both the description and the verdict: the judge has to read the same material anyway. */
 export async function askJudge(judge: TrialJudge, userId: string, request: string, answers: Answer[], prices: Parameters<typeof codexTurnCostUsd>[2]): Promise<{ judged: Judged | null; costUsd: number }> {
   const prompt = [`Request:\n${cut(redact(request), 6_000)}`, ...answers.map((answer, index) =>
@@ -147,7 +157,7 @@ export class ModeTrials {
     this.waiting++
     // One at a time: a repeat must not take the models and the machine of the people who are waiting.
     this.chain = this.chain.then(async () => {
-      const done = await this.run(userId, trial, conversation, request, answer, wanted).catch(error => {
+      const done = await this.run(userId, trial, conversation, request, answer, wanted).then(comparableTrial).catch(error => {
         this.deps.log?.(error, 'mode trial failed')
         return { ...trial, status: 'failed' as const, reason: 'Внутренняя ошибка' }
       })

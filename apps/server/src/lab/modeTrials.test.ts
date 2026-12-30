@@ -6,7 +6,7 @@ import { checkLabSpec } from '../routes/lab.js'
 import { registerModeTrials } from '../routes/modeTrials.js'
 import type { StartTurnRequest } from '../turns.js'
 import { labEffects } from './effects.js'
-import { ModeTrials, parseJudge } from './modeTrials.js'
+import { comparableTrial, ModeTrials, parseJudge } from './modeTrials.js'
 import { createLab } from './runner.js'
 
 vi.mock('@sislexa/identity/server/users/auth', async original => ({
@@ -144,6 +144,19 @@ it('does not count a verdict on an operation even when the repeat blocked nothin
   const trial = await settle(trials, await answered('Release it'))
   expect(trial).toMatchObject({ status: 'limited', reason: 'Просьба требует настоящих действий', kind: 'operation' })
   expect(trial.winner).toBeUndefined()
+})
+
+it('does not judge a change that the repeat had no files for, also in records saved earlier', async () => {
+  const { trials } = service()
+  await trials.save(ON)
+  judged = '{"kind":"interface","complexity":"medium","topic":"Упрощение фильтров","winner":"A","reason":"B лишь предлагает план"}'
+  const trial = await settle(trials, await answered('Simplify the filters'))
+  expect(trial).toMatchObject({ status: 'limited', reason: 'Повтор не мог менять файлы', kind: 'interface' })
+  expect(trial.winner).toBeUndefined()
+  const saved = { ...trial, status: 'compared' as const, winner: 'normal' as const, verdict: 'x' }
+  expect(comparableTrial(saved)).not.toHaveProperty('winner')
+  const withFiles = { ...saved, main: { ...saved.main, files: 2 } }
+  expect(comparableTrial(withFiles)).toBe(withFiles)
 })
 
 it('counts requests that are not repeated with the reason', async () => {
