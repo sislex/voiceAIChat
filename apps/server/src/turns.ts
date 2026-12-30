@@ -23,6 +23,7 @@ import { ContextCalls } from './contextCalls.js'
 import { TurnStages, bytes } from './turnStages.js'
 import { ensureUserInputForm, formatQuestionsBlock, parseQuestions } from '@voicechat/shared/questions'
 import { activeSharedMode, conversationOperatorAllowed, sharedModeViewer } from './sharedModes/access.js'
+import { repositoryAccount } from './mcp/projectCheckout.js'
 import { answerFromCode, answerFromPage, answerFromTalk } from './roles/codeAnswer.js'
 import { shadowDispatch } from './roles/shadowDispatch.js'
 import { chooseHistory, userLimits } from './prompt/chosenHistory.js'
@@ -1948,12 +1949,16 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       }
       const remoteCwd = stand?.folder ?? conv?.workdir ?? projectMachines.find(m => m.agentId === target)?.path
       snapshotRoot = remoteCwd
+      // The operator works in several checkouts of the project at once; everyone else stays in the chat folder.
+      const repos = conv?.assistantMode === 'operator' && conv.projectId && !req.delegation
+        ? repositoryAccount((await prepare('репозиторий проекта', deps.db.projects.getProject(userId, conv.projectId)))?.gitUrl) : null
       remote = {
         mcpUrl:
           `${deps.mcpBaseUrl}&agent=${encodeURIComponent(target)}&conv=${encodeURIComponent(conversationId)}` +
           `${remoteFileToken ? `&files=${encodeURIComponent(remoteFileToken)}` : ''}` +
           `${remoteCwd ? `&cwd=${encodeURIComponent(remoteCwd)}` : ''}` +
-          `${conv?.projectId && otherMachines.length ? `&project=${encodeURIComponent(conv.projectId)}` : ''}`,
+          `${conv?.projectId && otherMachines.length ? `&project=${encodeURIComponent(conv.projectId)}` : ''}` +
+          `${repos ? `&repos=${encodeURIComponent(repos)}` : ''}`,
         agentName: deps.agents.nameOf(target) ?? target,
         policySummary: policy ? policySummary(policy, effectiveSkills, permissionMode === 'plan') : undefined,
         ...(otherMachines.length ? { projectMachines: otherMachines } : {})
