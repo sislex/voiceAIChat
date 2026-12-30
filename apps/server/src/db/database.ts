@@ -561,6 +561,9 @@ export class VoiceChatDb {
     if (!convCols.some((c) => c.name === 'user_id')) {
       await this.sql.exec(`ALTER TABLE conversations ADD COLUMN user_id TEXT`)
     }
+    if (!convCols.some((c) => c.name === 'sidebar_pinned')) {
+      await this.sql.exec(`ALTER TABLE conversations ADD COLUMN sidebar_pinned INTEGER`)
+    }
     if (!convCols.some((c) => c.name === 'archived_at')) {
       await this.sql.exec(`ALTER TABLE conversations ADD COLUMN archived_at INTEGER`)
     }

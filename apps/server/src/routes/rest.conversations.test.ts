@@ -19,6 +19,17 @@ beforeEach(() => { ({ app, db, agentRegistry } = harness) })
 
 
 describe('REST: conversations/messages/settings', () => {
+  it('counts project chats beyond the first page and excludes local pins', async () => {
+    const project = await db.projects.createProject(U, { name: 'Sislexa' })
+    const create = async (title: string) => (await inj({ method: 'POST', url: '/api/conversations', payload: { title, projectId: project.id } })).json()
+    const first = await create('One')
+    await create('Two')
+    expect((await inj({ method: 'GET', url: '/api/conversations?limit=1' })).json()).toHaveLength(1)
+    const totals = async (excluded: string[]) => (await inj({ method: 'POST', url: '/api/conversations/project-counts', payload: { excluded } })).json().counts
+    expect((await totals([]))[project.id]).toBe(2)
+    expect((await totals([first.id]))[project.id]).toBe(1)
+  })
+
   it('импорт desktop требует токен и идемпотентен', async () => {
     const payload = { conversations: [{ conversation: { id: 'legacy-c', title: 'Legacy', createdAt: 10, updatedAt: 20, claudeSessionId: null, execTarget: null }, messages: [{ id: 'legacy-m', conversationId: 'legacy-c', role: 'u1', text: 'hello', time: '10:00', createdAt: 15 }] }] }
     expect((await app.inject({ method: 'POST', url: '/api/migrations/desktop', payload })).statusCode).toBe(401)
@@ -196,6 +207,26 @@ describe('REST: conversations/messages/settings', () => {
   // @testCase TC-UI-06
   // This Core-side consumer regression verifies the filtered payload used by both responsive layouts;
   // detailed desktop/mobile DOM coverage belongs to the external Core UI owner repository.
+  it('merges device imports without resurrecting unpinned chats', async () => {
+    const create = async (title: string) => (await inj({ method: 'POST', url: '/api/conversations', payload: { title } })).json().id
+    const a = await create('A')
+    const b = await create('B')
+    const url = '/api/conversation-pins'
+    const change = (action: string, ids: string[]) => inj({ method: 'PATCH', url, payload: { action, ids } })
+    expect((await change('pin', [a])).statusCode).toBe(200)
+    expect((await change('import', [b])).statusCode).toBe(200)
+    expect((await inj({ method: 'GET', url })).json().ids).toEqual([a, b].sort())
+    const tenant = (await db.identity.getAccountAccess(U))!.tenant.id
+    await db.chat.changeConversationPins('another-user', tenant, [a], 'unpin')
+    await db.chat.changeConversationPins(U, 'another-tenant', [b], 'unpin')
+    expect(await db.chat.conversationPins(U, tenant)).toEqual([a, b].sort())
+    expect(await db.chat.conversationPins('another-user', tenant)).toEqual([])
+    await change('unpin', [a])
+    await change('import', [a, b])
+    expect((await inj({ method: 'GET', url })).json()).toMatchObject({ ids: [b], conversations: [{ id: b }] })
+    expect((await change('invalid', [b])).statusCode).toBe(400)
+  })
+
   it('поддерживает множественное членство и вычисляемые системные выборки', async () => {
     const first = (await inj({ method: 'POST', url: '/api/conversations', payload: { title: 'Первая' } })).json()
     const second = (await inj({ method: 'POST', url: '/api/conversations', payload: { title: 'Вторая' } })).json()

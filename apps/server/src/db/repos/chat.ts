@@ -1567,6 +1567,27 @@ export class ChatRepo extends BaseRepo {
     return await this.getConversation(userId, id)
   }
 
+  async conversationPins(userId: string, tenantId: string): Promise<string[]> {
+    const rows = await this.sql.all<{ id: string }>(
+      'SELECT id FROM conversations WHERE user_id = ? AND tenant_id = ? AND sidebar_pinned = 1 ORDER BY id',
+      [userId, tenantId])
+    return rows.map(row => row.id)
+  }
+
+  async changeConversationPins(userId: string, tenantId: string, ids: string[], action: 'pin' | 'unpin' | 'import') {
+    // NULL means no decision yet. An explicit unpin must survive imports from other browsers.
+    const unique = [...new Set(ids)].sort()
+    await this.sql.transaction(async () => {
+      for (let i = 0; i < unique.length; i += 400) {
+        const batch = unique.slice(i, i + 400)
+        await this.sql.run(`UPDATE conversations SET sidebar_pinned = ?
+          WHERE user_id = ? AND tenant_id = ? AND id IN (${batch.map(() => '?').join(',')})
+          ${action === 'import' ? 'AND sidebar_pinned IS NULL' : ''}`,
+          [action === 'unpin' ? 0 : 1, userId, tenantId, ...batch])
+      }
+    })
+  }
+
   async listConversationGroups(userId: string, tenantId: string): Promise<ConversationGroup[]> {
     const rows = await this.sql.all<{
       id: string; name: string; position: number; created_at: number; updated_at: number; conversation_count: number
@@ -1696,11 +1717,34 @@ export class ChatRepo extends BaseRepo {
        ORDER BY updated_at DESC LIMIT 50`, Array(2).fill('%' + query.replace(/[!%_]/g, '!  async listConversations(userId: string, opts?: {') + '%'))
   }
 
+  async sidebarProjectCounts(userId: string, tenantId: string, includeCompleted: boolean, excluded: string[]) {
+    const pg = this.sql.engine === 'postgres'
+    const excludedIds = pg
+      ? 'SELECT jsonb_array_elements_text(CAST(@excluded AS jsonb))'
+      : 'SELECT value FROM json_each(@excluded)'
+    const studio = pg
+      ? "c.title ~ '^studio[a-f0-9]{32}$'"
+      : "(length(c.title) = 38 AND substr(c.title, 1, 6) = 'studio' AND substr(c.title, 7) NOT GLOB '*[^a-f0-9]*')"
+    const rows = await this.sql.all(`SELECT c.project_id, COUNT(*) AS total
+      FROM conversations c
+      WHERE c.user_id = @userId AND c.tenant_id = @tenantId AND c.scope = 'chat'
+        AND c.archived_at IS NULL AND COALESCE(c.preview_url, '') = ''
+        AND COALESCE(c.assistant_kind, '') NOT IN ('console-reader', 'make', 'web-recorder')
+        AND NOT (${studio})
+        AND ${NOT_CANCELLED_TASK_CHAT}
+        AND (@includeCompleted = 1 OR ${NOT_DONE_TASK_CHAT})
+        AND NOT EXISTS (SELECT 1 FROM conversation_group_memberships gm WHERE gm.conversation_id = c.id)
+        AND c.id NOT IN (${excludedIds})
+      GROUP BY c.project_id`, [{ userId, tenantId, includeCompleted: includeCompleted ? 1 : 0, excluded: JSON.stringify(excluded) }]) as Array<{ project_id: string | null; total: number }>
+    return Object.fromEntries(rows.map(row => [row.project_id ?? '', Number(row.total)]))
+  }
+
   async listConversations(userId: string, opts?: {
     scope?: ConversationScope
     projectId?: string
     includeCompleted?: boolean
     since?: number
+    pinnedOnly?: boolean
     before?: { updatedAt: number; id: string }
     limit?: number
     tenantId?: string
@@ -1727,6 +1771,7 @@ export class ChatRepo extends BaseRepo {
                AND (@groupId = 'all' OR EXISTS (SELECT 1 FROM conversation_group_memberships gm WHERE gm.conversation_id = c.id AND gm.group_id = @groupId))))
            AND ${NOT_CANCELLED_TASK_CHAT}
            AND (@includeCompleted = 1 OR ${NOT_DONE_TASK_CHAT})
+           ${opts?.pinnedOnly ? 'AND c.sidebar_pinned = 1' : ''}
            AND (@since IS NULL OR c.updated_at >= @since)
            AND (@beforeAt IS NULL OR c.updated_at < @beforeAt OR (c.updated_at = @beforeAt AND c.id < @beforeId))
          ORDER BY c.updated_at DESC, c.id DESC
