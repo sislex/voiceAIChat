@@ -5,7 +5,7 @@ import type { StageTool } from './roles/stageTool.js'
 import { afterEach, describe, it, expect, onTestFinished, vi } from 'vitest'
 import { TOOL_TRANSIT_UNAVAILABLE_MESSAGE } from './llm/remoteClient.js'
 import { LabEffects } from './lab/effects.js'
-import { createTurnManager, ProjectMainSnapshotCoordinator, isLostCodexThread, TOOL_FREE_TURN_HINT, USER_MESSAGE_MARK, CURRENT_MESSAGE_TAIL, currentMessageTail } from './turns.js'
+import { createTurnManager, modelNameHint, ProjectMainSnapshotCoordinator, isLostCodexThread, TOOL_FREE_TURN_HINT, USER_MESSAGE_MARK, CURRENT_MESSAGE_TAIL, currentMessageTail } from './turns.js'
 import { VoiceChatDb } from './db/database.js'
 import { STOPPED_EMPTY_NOTE, STOPPED_PARTIAL_NOTE } from './db/repos/chat.js'
 import { imageBlock, parseApplications } from '@voicechat/shared'
@@ -1348,6 +1348,21 @@ describe('turns: персонализация', () => {
         expect(system.includes('Обращение к пользователю: Оля.')).toBe(contextMode === 'advanced' && preferredName === 'Оля')
         expect(system.includes('На вопрос об имени')).toBe(contextMode === 'advanced')
       }
+    } finally { await db.close() }
+  })
+
+  it('names the answering model, because earlier answers can belong to another one', async () => {
+    expect(modelNameHint('claude', 'qwen-4-35b-a3b-direct')).toContain('модель Qwen 4 35B A3B.')
+    expect(modelNameHint('claude', 'claude-sonnet-5-6')).toContain('модель Claude Sonnet 5.6.')
+    expect(modelNameHint('codex', 'gpt-6.1-terra')).toContain('модель gpt-6.1-terra.')
+    const db = await freshDb()
+    try {
+      const conv = await db.chat.createConversation(U, 'Чат')
+      await db.chat.setConversationAssistantMode(U, conv.id, 'chat')
+      await db.settings.saveSettings(U, { ...await db.settings.getSettings(U), llmProvider: 'claude', model: 'qwen-4-35b-a3b-direct' })
+      const rec = recorder()
+      await createTurnManagerIdle(createTurnManager({ db, claude: rec.client, chatTextOnly: true, chatModelApi: true }), conv.id)
+      expect(rec.last()?.systemPrompt).toContain('Сейчас отвечает модель Qwen 4 35B A3B.')
     } finally { await db.close() }
   })
 

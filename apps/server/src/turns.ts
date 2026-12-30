@@ -125,6 +125,17 @@ export function currentMessageTail(text: string, scenarioTitle?: string): string
 const TOOL_FREE_PREFIX = 'В этом ходе у тебя нет инструментов, доступа к файлам и командной строке. Отвечай только текстом и не изображай вызовы инструментов (invoke, Bash, Read и подобные); '
 export const TOOL_FREE_TURN_HINT = TOOL_FREE_PREFIX + 'если просьба требует инструмента — скажи об этом и ответь текстом, насколько возможно.'
 
+/**
+ * Earlier answers of a conversation can belong to other models. Without its own name a model takes them for its own words:
+ * Qwen and Inkling introduced themselves as Claude after one answer of Sonnet (sislexa.by, 2026-12-30).
+ */
+export function modelNameHint(provider: LlmProvider, model: string): string {
+  const known = provider === 'claude' ? CLAUDE_MODELS.find(item => item.id === model || item.cliId === model) : undefined
+  const label = known?.label.split(' — ')[0] ?? model
+  const name = /^(Opus|Sonnet|Haiku|Fable) /.test(label) ? 'Claude ' + label : label
+  return `Сейчас отвечает модель ${name}. Прежние ответы в беседе могли дать другие модели: не приписывай себе их имя и разработчика. Говори о модели, только если спросят.`
+}
+
 /** Встроенные инструменты Claude CLI, запрещённые в «только Make» (roadmap-3 п.2): у пользователя без машины не должно быть shell и файлов сервера. */
 export const MAKE_ONLY_DISALLOWED_TOOLS = ['Bash', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Read', 'Glob', 'Grep', 'LS', 'WebFetch', 'WebSearch', 'Task', 'TodoWrite', 'KillShell', 'BashOutput']
 
@@ -1483,6 +1494,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const makeToolsEnabled = !disabledContext.has('mcp-make-files')
     const kanbanToolsEnabled = !disabledContext.has('mcp-kanban-board')
     const historyEnabled = workspaceMode && !req.delegation && !disabledContext.has('mcp-history') && Boolean(deps.historyMcpBaseUrl && deps.historyTool)
+    if (!replay && !req.delegation && (textOnlyTurn || model.endsWith('-direct')) && conv?.assistantKind !== 'make') {
+      basePrompt += '\n\n' + modelNameHint(provider, model)
+    }
     if (historyEnabled && (conv?.messageCount ?? 0) > 200) {
       basePrompt += '\n\n' + builtins.text('builtin.history')
     }
