@@ -1,4 +1,5 @@
 import Fastify from 'fastify'
+import type { MachinesService } from '../machines/service.js'
 import { registerHistoryMcp, historyTurnBroker } from './historyMcp.js'
 import type { FileStorageService } from '../../../../packages/file-storage/src/service.js'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -41,6 +42,26 @@ describe('history MCP data adapter', () => {
       const revoked = await call('tools/call', { name: 'chat_files_list', arguments: {} })
       expect(revoked.result?.isError).toBe(true)
     } finally { historyTurnBroker.unregister('files-test'); await app.close() }
+  })
+
+  it('offers machine_look only with a machines service and reports a missing computer', async () => {
+    const db = await database()
+    const conv = await db.chat.createConversation('alice', 'look')
+    const app = Fastify()
+    registerHistoryMcp(app, { db, secret: 'secret', storage: {} as FileStorageService, machines: { isOnline: () => false } as unknown as MachinesService })
+    const url = await app.listen({ port: 0, host: '127.0.0.1' })
+    historyTurnBroker.register('look-test', { userId: 'alice', conversationId: conv.id, filesOnly: true })
+    const call = async (method: string, params = {}) => (await fetch(url + '/mcp/history?k=secret&turn=look-test', { method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) })).text()
+    try {
+      expect(await call('tools/list')).toContain('machine_look')
+      const answer = await call('tools/call', { name: 'machine_look', arguments: { source: 'camera' } })
+      expect(answer).toMatch(/isError":true/)
+      expect(answer).toMatch(/не подключён|forbidden/)
+      historyTurnBroker.unregister('look-test')
+      expect(await call('tools/call', { name: 'machine_look', arguments: { source: 'camera' } })).toMatch(/isError":true|not found/)
+    } finally { historyTurnBroker.unregister('look-test'); await app.close() }
   })
 
   it('searches only the scoped conversation and returns newest published matches first', async () => {
