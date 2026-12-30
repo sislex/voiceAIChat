@@ -1,4 +1,5 @@
 import { guardStudioTurn, recordStudioFailure } from './studio/safety.js'
+import { boundedActivity, liveActivity } from './activityBounds.js'
 import { channels, observeCatalog } from './studio/itemDiscovery.js'
 import { Builtins, loadBuiltins, pinBuiltinTools } from './prompt/builtinItems.js'
 import { PlanJournal } from './roles/journal.js'
@@ -2807,7 +2808,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           if (blockedCall()) return
           stages.activity(stamped)
           if (blockedCall()) return
-          turn.activity.push(stamped)
+          // Kept as it will be stored: raw tool output is repeated in every browser snapshot of this turn.
+          turn.activity.push(boundedActivity(stamped))
           if (turn.activity.length > ACTIVITY_CAP) turn.activity.shift()
           if (req.verbose) broadcast({ t: 'claude.log', conversationId, entry: stamped }, userId)
         }
@@ -3706,7 +3708,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           provider: t.provider,
           model: t.model,
           execTarget: t.execTarget,
-          ...(t.activity.length ? { activity: t.activity } : {}),
+          ...(t.activity.length ? { activity: liveActivity(t.activity) } : {}),
           ...(t.usage ? { usage: t.usage } : {})
         }))
     }

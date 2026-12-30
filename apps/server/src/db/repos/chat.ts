@@ -1,4 +1,5 @@
 import { itemEvidence, labEvidence, type EvidenceQuery } from '../../studio/itemEvidence.js'
+import { boundedActivity } from '../../activityBounds.js'
 import type { TurnSnapshot, TurnSnapshotAfter } from '@voicechat/shared'
 import { stageSnapshotLimits } from '../../config.js'
 import { boundedResult, readyResults, type PlanStageResult } from '../planStageResults.js'
@@ -16,7 +17,7 @@ import type { ProcessingMode, StudioUsageQuery, TurnStage, TurnStagesResponse, T
 // Файл получен разрезанием бывшего VoiceChatDb (apps/server/src/db/database.ts) по владению таблицами;
 // карта владения — ./ownership.ts, правила — docs/plans/db-repositories.md.
 import { type CodexThreadUsage, type Conversation, type ConversationScope, type ContextChangeEvent, type ConversationStatus, DEFAULT_CONVERSATION_STATUS, type DesktopMigrationBundle, type DesktopMigrationResult, type LlmProvider, type Message, type MessageAttachment, type MessageRole, type MessageSearchHit, type MessageSearchResult, type QueuedTurn, type QueueTurnPayload, type PermissionMode, type ReasoningEffort, type TurnMeta, type UsageBucket, type UsageByModel, type UsageByConversation, type UsageReport, type UsageTotals, type UsageUnit, type WorkspaceView, type ConversationGroup, codexThreadUsageOf, codexTurnUsage, isContextToggleable, REQUIRED_ONLY_CONTEXT_ID, SHADOW_DISPATCHER_ID } from '@voicechat/shared'
-import { stripServiceData, type ClaudeLogEntry, type TurnRequestInfo } from '@voicechat/shared'
+import { stripServiceData, type TurnRequestInfo } from '@voicechat/shared'
 import { MAKE_KIND } from '@voicechat/make-contracts/make'
 import { MESSAGES_FTS_SQL } from '../schema.js'
 import { toFtsMatchQuery, toPgTsQuery } from '../fts.js'
@@ -217,21 +218,6 @@ function decodeSearchCursor(cursor: string | null | undefined): { score: number;
   if (!Number.isFinite(score) || !Number.isInteger(rowid)) return null
   return { score, rowid }
 }
-/** Limit the serialized UTF-8 entry, including duplicate raw/detail tool output. */
-function boundedActivity(entry: ClaudeLogEntry): ClaudeLogEntry {
-  const max = 64 * 1024
-  const size = Buffer.byteLength(JSON.stringify(entry))
-  if (size <= max) return entry
-  const result = { ...entry }
-  const marker = ` [обрезано ${Math.ceil(size / 1024)} КБ исходной записи]`
-  for (const key of ['raw', 'detail', 'summary', 'tool', 'toolUseId'] as const) {
-    const value = result[key]
-    if (!value) continue
-    result[key] = value.slice(0, 2048) + marker
-  }
-  return result
-}
-
 function compactRequest(request: TurnRequestInfo): TurnRequestInfo {
   const { messages, ...rest } = request
   return { ...rest, ...(messages && rest.messageCount === undefined ? { messageCount: messages.length } : {}) }
