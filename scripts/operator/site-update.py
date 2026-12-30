@@ -127,7 +127,7 @@ target = f'{IMAGE}:{version}'
 try:
     build(version, commit, api, data, target)
     step('image is in the registry')
-    job(SITE, 'site-image-pull', f'docker pull -q {target}', 30)
+    job(SITE, 'site-image-pull', f'for i in 1 2 3 4 5 6 7 8 9 10 11 12; do timeout 240 docker pull -q {target} && exit 0; sleep 10; done; exit 1', 55)  # The site loses connections to the registry; finished layers are kept.
     step('image is on the site')
 except (RuntimeError, subprocess.TimeoutExpired) as error: fail(f'the site keeps {old}: {error}')
 # Do not cut an answer on the site. The production runner is no signal: the operator who started this update answers there.
