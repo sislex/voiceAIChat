@@ -130,7 +130,7 @@ export class ModeTrials {
     if (!wanted) return
     const service = await db.chat.messageServiceData(userId, conversationId, answer.id)
     const trial: ModeTrial = {
-      id: randomUUID(), createdAt: this.now(), conversationId, turnId, release: this.deps.release, place: conversation.assistantMode ?? 'workspace', status: 'running',
+      id: randomUUID(), createdAt: this.now(), conversationId, turnId, release: this.deps.release, place: conversation.assistantKind === 'make' ? 'make' : conversation.assistantMode ?? 'workspace', status: 'running',
       main: { mode, model: answer.meta?.answeredBy?.model ?? answer.meta?.model ?? null, costUsd: answer.meta?.costUsd ?? null, durationMs: answer.meta?.durationMs ?? null,
         toolCalls: (service?.activity ?? answer.meta?.activity ?? []).length, files: 0 },
       other: null, serviceCostUsd: 0
