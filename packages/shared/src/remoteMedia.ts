@@ -36,7 +36,8 @@ export interface RemoteMediaRpc {
   }]
   'media.snapshot': [{ cameraId?: string; format: 'jpeg'; maxWidth?: number },
     { mimeType: 'image/jpeg'; data: string; width: number; height: number }]
-  'media.record': [{ microphoneId?: string; seconds: number },
+  /** `wav` asks for 16 kHz mono PCM. Agents before 0.34 ignore it and answer with Opus. */
+  'media.record': [{ microphoneId?: string; seconds: number; format?: 'wav' },
     { mimeType: 'audio/webm' | 'audio/ogg' | 'audio/wav'; data: string; durationMs: number }]
   'media.play': [{ speakerId?: string; mimeType: string; data: string }, Ack]
   'media.stop': [Record<never, never>, Ack]

@@ -14,7 +14,7 @@ const audio = z.string().min(4).max(4 * Math.ceil(MEDIA_PLAY_BYTES / 3)).base64(
 export const mediaInputs = {
   'media.devices': {},
   'media.snapshot': { cameraId: deviceId, format: z.literal('jpeg').default('jpeg'), maxWidth: positive.optional() },
-  'media.record': { microphoneId: deviceId, seconds: positive.max(30) },
+  'media.record': { microphoneId: deviceId, seconds: positive.max(30), format: z.literal('wav').optional() },
   // Browsers report MediaRecorder types with codec parameters (audio/webm;codecs=opus); agents accept the bare type.
   'media.play': { speakerId: deviceId, mimeType: z.string().max(128).transform(type => type.split(';')[0].trim().toLowerCase())
     .pipe(z.string().regex(/^audio\/[a-z0-9.+_-]+$/)), data: audio },

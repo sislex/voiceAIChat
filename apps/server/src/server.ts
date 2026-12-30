@@ -1587,7 +1587,9 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     make: makeExternal || opts.config.makeMode !== 'off',
     kanban: kanbanRemote || Boolean(kanbanExternalUrl && kanbanServiceToken)
   }))
-  registerHistoryMcp(app, { db, secret: mcpSecret, storage: fileStorage, machines: agentRegistry })
+  registerHistoryMcp(app, { db, secret: mcpSecret, storage: fileStorage, machines: agentRegistry,
+    // Read per call: the recognition client is created further below.
+    speech: { tts: ttsClient, stt: () => sttClient, sttModel: () => machineWhisperModel() } })
   // Действия веб-превью (mcp__browser__*): relay «сервер → клиенты пользователя»,
   // сессии WS подписываются на подключении; сам MCP собирает модуль ридера ниже.
   const previewRelay = opts.previewRelay ?? new PreviewActionRelay()
