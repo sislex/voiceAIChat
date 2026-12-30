@@ -50,6 +50,56 @@ describe('REST: machine rename', () => {
   })
 })
 
+describe('REST: agent removal from the machine', () => {
+  const connect = async (name: string, version: string, answer?: (message: { t: string; requestId: string }, id: string) => void) => {
+    const machine = await db.machines.createAgent(U, name)
+    const record = (await db.machines.listAgents(U)).find(a => a.id === machine.id)!
+    const socket = { close: vi.fn(), send: vi.fn((raw: string) => {
+      const message = JSON.parse(raw)
+      if (message.t === 'agent.uninstall') answer?.(message, machine.id)
+    }) }
+    agentRegistry.register(machine.id, record.name, socket, record.policy, version)
+    return { id: machine.id, socket }
+  }
+  const remove = (id: string) => inj({ method: 'POST', url: `/api/agents/${id}/uninstall` })
+  const known = async (id: string) => (await db.machines.listAgents(U)).some(a => a.id === id)
+  const reply = (report: object) => (message: { requestId: string }, id: string) =>
+    void agentRegistry.handleMessage(id, { t: 'agent.uninstallResult', requestId: message.requestId, kept: [], adminRequired: [], deferred: [], ...report } as never)
+
+  it('deletes the record after the agent reports the removal and passes on what was kept', async () => {
+    const { id, socket } = await connect('Remove', '0.35.0', reply({ ok: true, kept: ['/home/me/.sislexa/agent/notes.txt'] }))
+    const response = await remove(id)
+    expect(response.statusCode).toBe(200)
+    expect(response.json()).toEqual({ ok: true, kept: ['/home/me/.sislexa/agent/notes.txt'], adminRequired: [] })
+    expect(await known(id)).toBe(false)
+    expect(socket.close).toHaveBeenCalled()
+  })
+
+  it('keeps the machine when the agent refuses, is too old or is offline', async () => {
+    const busy = await connect('Busy', '0.35.0', reply({ ok: false, code: 'busy', message: 'Заняты терминалы (1).' }))
+    const refused = await remove(busy.id)
+    expect(refused.statusCode).toBe(409)
+    expect(refused.json()).toEqual({ error: 'Заняты терминалы (1).', code: 'busy' })
+    expect(busy.socket.close).not.toHaveBeenCalled()
+    const old = await connect('Old', '0.34.3')
+    expect((await remove(old.id)).statusCode).toBe(409)
+    expect(old.socket.send).not.toHaveBeenCalledWith(expect.stringContaining('agent.uninstall'))
+    const offline = await db.machines.createAgent(U, 'Offline')
+    expect((await remove(offline.id)).statusCode).toBe(409)
+    for (const id of [busy.id, old.id, offline.id]) expect(await known(id)).toBe(true)
+  })
+
+  it('does not reach another owner’s machine and ignores a result from another agent', async () => {
+    await db.identity.createUser('uninstall-other', '', 'developer')
+    const other = await db.machines.createAgent('uninstall-other', 'Private')
+    const uninstall = vi.spyOn(agentRegistry, 'uninstallAgent')
+    expect((await remove(other.id)).statusCode).toBe(404)
+    expect(uninstall).not.toHaveBeenCalled()
+    const own = await connect('Own', '0.35.0', message => reply({ ok: true })(message, other.id))
+    await expect(agentRegistry.uninstallAgent(own.id, 20)).rejects.toThrow('uninstall_timeout')
+  })
+})
+
 describe('REST: хранилище машины', () => {
   it('returns null for an owned chat without storage and keeps other chats private', async () => {
     const own = await db.chat.createConversation(U, 'No storage')

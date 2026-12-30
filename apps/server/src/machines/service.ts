@@ -39,6 +39,8 @@ export interface MachinesService extends Pick<VpnService, 'ensureEnvironmentGran
   waitForOnline(agentId: string, timeoutMs?: number): Promise<boolean>
   updatePolicy(agentId: string, policy: AgentPolicy): void
   disconnect(agentId: string): void
+  /** Removes the agent program from the machine; the record is deleted by the caller. */
+  uninstallAgent(agentId: string): Promise<import('@voicechat/shared').AgentUninstallReport>
   ensureBrowserWindow?(agentId: string, release: import('../agents/browserWindowProtocol.js').WindowRunnerRelease): Promise<import('../agents/browserWindowProtocol.js').AgentWindowStatus>
   onBrowserWindowStatus?(cb: (agentId: string, status: import('../agents/browserWindowProtocol.js').AgentWindowStatus) => void): () => void
   // --- события ---
