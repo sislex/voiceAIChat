@@ -990,15 +990,14 @@ describe('сброс пароля по подтверждённому email', ()
   beforeEach(async () => { await startShared() })
   afterEach(stopShared)
 
-  it('не раскрывает наличие адреса, шлёт ссылку и одноразово меняет пароль с отзывом сессий', async () => {
+  it('сообщает, что адреса нет, шлёт ссылку и одноразово меняет пароль с отзывом сессий', async () => {
     await db.identity.createEmailVerification({ token: 'verify-reset-user', name: 'reset-user', email: 'reset@example.test', password: 'old-password-1', ttlMs: 60_000 })
     expect(await db.identity.redeemEmailVerification('verify-reset-user', 'developer')).not.toBeNull()
 
     const existing = await app.inject({ method: 'POST', url: '/api/session/reset/request', payload: { email: 'reset@example.test' } })
     const missing = await app.inject({ method: 'POST', url: '/api/session/reset/request', payload: { email: 'missing@example.test' } })
     expect(existing.statusCode).toBe(200)
-    expect(missing.statusCode).toBe(200)
-    expect(existing.json()).toEqual(missing.json())
+    expect([missing.statusCode, missing.json<{ error: string }>().error]).toEqual([404, expect.stringContaining('Такого почтового адреса нет')])
     expect(sentMail).toHaveLength(1)
     const token = /#\/reset\/([^\s]+)/.exec(sentMail[0]!.text)?.[1]
     expect(token).toBeTruthy()
