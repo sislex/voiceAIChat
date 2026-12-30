@@ -10,6 +10,8 @@ type Config = NonNullable<ServerConfig['webService']>
 type Scope = { userId: string; conversationId: string; model: string; client: LlmClient; onCost?(usd: number): void }
 type Grant = Scope & { token: string; expires: number; calls: number; abort: AbortController }
 type Rpc = { id?: number | string; method: string; params?: { name?: string; arguments?: { query?: string } } }
+/** Models on our own machines have no provider search: Core offers them `web_search` instead. */
+export const needsWebSearchTool = (model: string | null | undefined): boolean => /^gemma-|-direct$/.test(model ?? '')
 /** A browser navigation in `web_open` takes up to 40 s on the service side. */
 const RELAY_TIMEOUT_MS = 60000
 const searchTool = {
@@ -62,12 +64,12 @@ export function registerWebMcp(app: FastifyInstance, base: string, config: Confi
     if (!body || Array.isArray(body) || typeof body.method !== 'string') return reply.code(400).send()
     const result = (value: unknown) => ({ jsonrpc: '2.0', id: body.id, result: value })
     const deny = (text: string) => result(message(text, true))
-    const gemma = grant.model.startsWith('gemma-')
+    const local = needsWebSearchTool(grant.model)
     if (body.id === undefined || body.method.startsWith('notifications/')) return reply.code(202).send()
     try {
       if (body.method === 'tools/call') {
         const name = body.params?.name
-        if (!PASSED.has(name ?? '') && !(gemma && name === 'web_search')) return deny('Инструмент недоступен для этой модели.')
+        if (!PASSED.has(name ?? '') && !(local && name === 'web_search')) return deny('Инструмент недоступен для этой модели.')
         if (grant.calls >= config.perTurn) return deny('Исчерпан лимит вызовов Web за ход.')
         grant.calls++
         if (!await reserve(grant.userId, config.perDay)) return deny('Исчерпан суточный лимит вызовов Web. Новый лимит в 00:00 UTC.')
@@ -88,7 +90,7 @@ export function registerWebMcp(app: FastifyInstance, base: string, config: Confi
       const rpc = await response.json() as { result?: { tools?: { name: string }[] } }
       if (body.method === 'tools/list' && rpc.result?.tools) {
         rpc.result.tools = rpc.result.tools.filter(tool => PASSED.has(tool.name))
-        if (gemma) {
+        if (local) {
           bindBuiltinTools(req, req.query)
           const tool = { ...searchTool, description: descriptionFor(req, 'builtin.tool.web.web_search', searchTool.description) }
           rpc.result.tools.push(tool)
@@ -107,7 +109,7 @@ export function registerWebMcp(app: FastifyInstance, base: string, config: Confi
     const abort = new AbortController()
     grants.set(id, { ...scope, token, calls: 0, expires: exp * 1000, abort })
     return {
-      webMcpUrl: base.split('?')[0] + '?turn=' + id, nativeWebSearch: !scope.model.startsWith('gemma-'),
+      webMcpUrl: base.split('?')[0] + '?turn=' + id, nativeWebSearch: !needsWebSearchTool(scope.model),
       close() { grants.delete(id); abort.abort() }
     }
   }

@@ -2299,3 +2299,19 @@ deployment and `VC_M5_DIRECT_MODELS` of the runner. The old price row stays for 
 ## Dispatcher choice and the main-model catalog
 
 The dispatcher continues to receive scenario and skill descriptions. For the main model, `apps/server/src/prompt/chatInstructionFilter.ts` passes its selection and the server rollback decision to Shared. `shortCapabilityCatalogEnabled()` in `apps/server/src/prompt/capabilitySource.ts` is enabled by default; only the literal environment value `VC_SHORT_CAPABILITY_CATALOG=false` restores the full catalog after a selection. A skipped or failed dispatch produces no selection and therefore also keeps the full catalog.
+
+### Built-in «Веб» mode (2026-12-31)
+
+`prompt/webMode.ts` holds the instruction `web` («У тебя есть доступ в интернет…», builtin id
+`builtin.mode.web-access`). It is added only when web tools are connected (`webEnabled`):
+
+- **Chat** includes it together with the inherited Required sources;
+- **«Веб»** (`mode:web`) is Required plus this instruction: `POST …/context-configuration` with
+  `{requiredOnly: true, web: true}` stores `required-only` and the marker `web-mode`;
+- **Required** leaves it out, Workspace and Make do not get it.
+
+A person can turn it off as the snapshot item `instruction-web`. `web_fetch` takes one `url` or up to 10 `urls`.
+Models on our own machines (`gemma-*` and every `*-direct`, see `needsWebSearchTool`) get `web_search` from Core,
+because they have no provider search. A public site needs `PUBLIC_MODEL_API_WEB=true`; without it the model
+honestly answers that it has no internet access.
+

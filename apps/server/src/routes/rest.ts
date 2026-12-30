@@ -24,6 +24,8 @@ import { deleteChatSpaces, orphanChatSpaces, renameChatSpaces } from '../fileSto
 import { conversationHistory } from '../prompt/coldStart.js'
 import { INVALID_HISTORY_CURSOR, normalizeClaudeModel, modelWindowTokens } from '@voicechat/shared'
 import { instructionsForMakeTesting, turnChatInstructions } from '../prompt/chatInstructionFilter.js'
+import { applyWebMode, withWebMode } from '../prompt/webMode.js'
+import { needsWebSearchTool } from '../mcp/webMcp.js'
 import { requestDiff } from '../requestDiff.js'
 import { readContextQuality } from '../contextQuality.js'
 import { activeSchemas, digest, diffAttempt, snapshotItems } from '../turnSnapshots.js'
@@ -34,7 +36,7 @@ import { clientMessages, loadsServiceData } from '../serviceData.js'
 import { join } from 'node:path'
 import { answerPreferences, ageFromBirth, agentsChainDirs, approxTokens, compareContextBlocks, promptCostUsd, personalizationLabels, personalizationPromptBlock, projectContextBlock, promptBlock, taskContextBlock } from '../prompt/contextBlocks.js'
 import type { FastifyInstance, FastifyReply } from 'fastify'
-import { REST, CONVERSATION_STATUSES, type ConversationStatus, ccResumeMessages, ccResumeTitle, ccTimeLabel, cxResumeMessages, cxResumeTitle, cxTimeLabel, type AddMessageArgs, type DesktopMigrationBundle, type Settings, type UsageUnit, type UserProfileInfo, type SecurityEvent, effectiveChatInstructions, designPromptLines, taskMakeSources, makeDesignPreviewUrl, instructionContextId, instructionText, resumeSessionIdFor, resolveModeGraph, contextLockReason, isContextDisabled, isContextToggleable, effectiveDisabledContext, toolNameForContextId, REQUIRED_ONLY_CONTEXT_ID, sanitizeSettingsPatch, kbToolHint, MAKE_ASSISTANT_HINT, KANBAN_ASSISTANT_HINT, firstAllowedProvider, isProviderAllowed, CLAUDE_MODELS, CODEX_MODELS, filterSecurityGroup, isWorkspaceAssistantMode, sharedModeAvailable, type SharedMode } from '@voicechat/shared'
+import { WEB_INSTRUCTION_CONTEXT_ID, WEB_MODE_CONTEXT_ID, REST, CONVERSATION_STATUSES, type ConversationStatus, ccResumeMessages, ccResumeTitle, ccTimeLabel, cxResumeMessages, cxResumeTitle, cxTimeLabel, type AddMessageArgs, type DesktopMigrationBundle, type Settings, type UsageUnit, type UserProfileInfo, type SecurityEvent, effectiveChatInstructions, designPromptLines, taskMakeSources, makeDesignPreviewUrl, instructionContextId, instructionText, resumeSessionIdFor, resolveModeGraph, contextLockReason, isContextDisabled, isContextToggleable, effectiveDisabledContext, toolNameForContextId, REQUIRED_ONLY_CONTEXT_ID, sanitizeSettingsPatch, kbToolHint, MAKE_ASSISTANT_HINT, KANBAN_ASSISTANT_HINT, firstAllowedProvider, isProviderAllowed, CLAUDE_MODELS, CODEX_MODELS, filterSecurityGroup, isWorkspaceAssistantMode, sharedModeAvailable, type SharedMode } from '@voicechat/shared'
 import { type AgentInfo } from '@sislexa/agent-contracts'
 import { previewToolHint } from '@voicechat/browser-contracts/previewActions'
 import { registerTurnDiagnosis } from './turnDiagnosis.js'
@@ -199,6 +201,7 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
   const disabled = effectiveDisabledContext(conversation.disabledContext ?? [], requiredContext)
   const requiredMode = disabled.has(REQUIRED_ONLY_CONTEXT_ID)
   applyRequiredOnly(disabled, requiredContext, settings.chatInstructions)
+  applyWebMode(disabled, requiredMode && !requiredContext.has(WEB_INSTRUCTION_CONTEXT_ID))
   /**
    * Что делает тумблер этого пункта. Считается по id — там же, где живёт само
    * правило выключения: инструменты уходят в `--disallowedTools`, навыки не
@@ -258,7 +261,7 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
     return (engine === 'claude' || engine === 'codex') && isProviderAllowed(llmAccess, engine)
       && deploymentModel(llmAccess, engine, name, options.chatModels) === name
   }) : null
-  const chatInstructions = instructionsForMakeTesting(templates.template(settings.chatInstructions), conversation, mode, await operatorUnavailableReason(db, userId, conversation), selection, builtins.text)
+  const chatInstructions = withWebMode(instructionsForMakeTesting(templates.template(settings.chatInstructions), conversation, mode, await operatorUnavailableReason(db, userId, conversation), selection, builtins.text), conversation, !!options.webEnabled, disabled, builtins.text)
   const fallbackProvider = firstAllowedProvider(llmAccess)
   const provider: LlmProvider = isProviderAllowed(llmAccess, wantedProvider) || !fallbackProvider ? wantedProvider : fallbackProvider
   const selectedModel = conversation.llmProvider === provider
@@ -561,9 +564,9 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
       ...(['search', 'document', 'topics'] as const).map((name) => contextItem({ id: `mcp-kb-${name}`, type: 'MCP-инструмент', source: 'MCP kb', scope: 'База знаний', priority: 'Возможность', title: `kb:${name}`, description: String(mcpToolDetails[`mcp-kb-${name}`]?.['Назначение'] ?? 'Инструмент базы знаний.'), explanation: kbMode === 'off' ? 'БЗ отключена.' : 'Подключается для выбранного режима.', configured: kbMode !== 'off', available: kbMode !== 'off', includedInNextTurn: kbMode !== 'off', details: { ...mcpToolDetails[`mcp-kb-${name}`], 'Виден движку CLI': cliMcpServers.some((server) => server.name.includes('kb')) ? 'да' : 'нет данных' } })),
       ...(options.webEnabled ? [contextItem({ id: 'mcp-web', type: 'MCP-инструмент', source: 'MCP web',
         scope: 'Текущий разговор', priority: 'Возможность', title: 'Web',
-        description: 'Чтение и открытие веб-страниц, поиск для Gemma.', explanation: 'Доступен без подключения машины.',
+        description: 'Чтение одной или нескольких веб-страниц, открытие в браузере и поиск.', explanation: 'Доступен без подключения машины.',
         configured: true, available: true, includedInNextTurn: true,
-        details: { 'Инструменты': ['mcp__web__web_fetch', 'mcp__web__web_open', ...(model?.startsWith('gemma-') ? ['mcp__web__web_search'] : [])] }
+        details: { 'Инструменты': ['mcp__web__web_fetch', 'mcp__web__web_open', ...(needsWebSearchTool(model) ? ['mcp__web__web_search'] : [])] }
       })] : []),
       contextItem({ id: 'mcp-history', type: 'MCP-инструмент', source: 'MCP history', scope: 'Текущий разговор', priority: 'Возможность', title: 'history:search/get', description: 'Находит и читает прежние опубликованные сообщения этого разговора.', explanation: 'Подключается к обычному ходу; delegated/text-only ходы его не получают.', configured: true, available: true, includedInNextTurn: true, details: { ...mcpToolDetails['mcp-history'], 'Виден движку CLI': cliMcpServers.some((server) => server.name.includes('history')) ? 'да' : 'нет данных' } })
     ] },
@@ -1471,8 +1474,8 @@ export async function registerRest(
         const sharedMode = await activeSharedMode(db, owner, conv)
         const mode = turnMode(conv, sharedMode, builtins)
         const settings = await db.settings.getSettings(owner)
-        const instructions = instructionsForMakeTesting(settings.chatInstructions, conv, mode,
-          await operatorUnavailableReason(db, owner, conv), null, builtins.text)
+        const instructions = withWebMode(instructionsForMakeTesting(settings.chatInstructions, conv, mode,
+          await operatorUnavailableReason(db, owner, conv), null, builtins.text), conv, !!opts.webEnabled, new Set(conv.disabledContext ?? []), builtins.text)
         const current = await contextSnapshot(db, owner, id, { webEnabled: opts.webEnabled,
           chatTextOnly: opts.chatTextOnly, chatModels: opts.chatModels, isOnline: opts.isAgentOnline,
           makeContext: conv.assistantKind === 'make' ? await opts.makeContext?.(id).catch(() => '') : null })
@@ -1632,7 +1635,7 @@ export async function registerRest(
    * interleave with the first. `requiredOnly` builds the Required list on the server (the marker
    * plus every configurable item outside the base mode), `disabled` is a preset's own list.
    */
-  app.post<{ Params: { id: string }; Body: { presetId?: string; presetVersion?: number; sharedModeId?: string; sharedModeVersion?: number; assistantMode?: string; requiredOnly?: boolean; disabled?: string[] } }>('/api/conversations/:id/context-configuration', async (req, reply) => {
+  app.post<{ Params: { id: string }; Body: { presetId?: string; presetVersion?: number; sharedModeId?: string; sharedModeVersion?: number; assistantMode?: string; requiredOnly?: boolean; web?: boolean; disabled?: string[] } }>('/api/conversations/:id/context-configuration', async (req, reply) => {
     const owner = await contextOwnerFor(req, req.params.id)
     if (!owner) return reply.code(404).send({ error: 'not found' })
     const conversation = await db.chat.getConversation(owner, req.params.id)
@@ -1695,7 +1698,7 @@ export async function registerRest(
       )
     }
     await db.chat.setConversationAssistantMode(owner, req.params.id, mode, sharedMode?.id ?? null)
-    let disabled = requested.filter((item) => item !== REQUIRED_ONLY_CONTEXT_ID && !required.has(item))
+    let disabled = requested.filter((item) => item !== REQUIRED_ONLY_CONTEXT_ID && item !== WEB_MODE_CONTEXT_ID && !required.has(item))
     if (requiredOnly) {
       // The list of the target mode with nothing disabled: the same items a client used to turn off one by one.
       const clean = await contextSnapshot(db, owner, req.params.id, {
@@ -1703,7 +1706,9 @@ export async function registerRest(
       })
       disabled = [
         REQUIRED_ONLY_CONTEXT_ID,
-        ...(clean?.groups.flatMap((group) => group.items) ?? []).filter((item) => item.id !== 'mcp-web' && (item.configurable ?? item.toggleable) && !required.has(item.id)).map((item) => item.id)
+        // The «Веб» mode is Required plus the web instruction.
+        ...(req.body?.web === true ? [WEB_MODE_CONTEXT_ID] : []),
+        ...(clean?.groups.flatMap((group) => group.items) ?? []).filter((item) => item.id !== 'mcp-web' && !(req.body?.web === true && item.id === WEB_INSTRUCTION_CONTEXT_ID) && (item.configurable ?? item.toggleable) && !required.has(item.id)).map((item) => item.id)
       ]
     }
     const updated = await db.chat.replaceConversationDisabledContext(owner, req.params.id, disabled, uid(req))
