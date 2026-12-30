@@ -69,7 +69,7 @@ import { studioDispatch } from './studio/routing.js'
 import { dispatchCapabilities, dispatcherApplies, dispatcherModel, dispatcherNotice, dispatchSkipDecision } from './prompt/dispatcher.js'
 import { DEFAULT_SETTINGS, type CapabilitySelection, type PlanForecast, type TurnDispatch, type TurnPlan } from '@voicechat/shared'
 import { asksToWait, forecastPlan, namesPlan } from './roles/forecast.js'
-import { SISLEXA_OPERATOR_MODE_ID, outlineText, skillText, MACHINE_STAND_HINT, resolveModeGraph, CLAUDE_MODELS, CODEX_MODELS, type ChatStorageBinding, codexTurnUsage, codexTurnCostUsd, effectiveChatInstructions, stripDisabledInstructionBlocks, parseTaskLaunchRequest, resumeSessionIdFor, buildPrompt, designPromptLines, makeDesignPreviewUrl, firstAllowedProvider, isProviderAllowed, modelChosen, claudeModelAlias, normalizeClaudeModel, parseImages, type ActiveTurn, type ClaudeInitInfo, type ClaudeLogEntry, type Message, type ServerMessage, type SttSegmentWire, type TurnMeta, type TurnRequestInfo, type TurnUsage, type LlmAttachment, type LlmProvider, type WidgetAssistantContext, toolNameForContextId, instructionContextId, effectiveDisabledContext, REQUIRED_ONLY_CONTEXT_ID, isChromiumReaderConversation, type Conversation, isWorkspaceAssistantMode, sharedModeAvailable } from '@voicechat/shared'
+import { WEB_INSTRUCTION_CONTEXT_ID, SISLEXA_OPERATOR_MODE_ID, outlineText, skillText, MACHINE_STAND_HINT, resolveModeGraph, CLAUDE_MODELS, CODEX_MODELS, type ChatStorageBinding, codexTurnUsage, codexTurnCostUsd, effectiveChatInstructions, stripDisabledInstructionBlocks, parseTaskLaunchRequest, resumeSessionIdFor, buildPrompt, designPromptLines, makeDesignPreviewUrl, firstAllowedProvider, isProviderAllowed, modelChosen, claudeModelAlias, normalizeClaudeModel, parseImages, type ActiveTurn, type ClaudeInitInfo, type ClaudeLogEntry, type Message, type ServerMessage, type SttSegmentWire, type TurnMeta, type TurnRequestInfo, type TurnUsage, type LlmAttachment, type LlmProvider, type WidgetAssistantContext, toolNameForContextId, instructionContextId, effectiveDisabledContext, REQUIRED_ONLY_CONTEXT_ID, isChromiumReaderConversation, type Conversation, isWorkspaceAssistantMode, sharedModeAvailable } from '@voicechat/shared'
 import { type AgentPolicy } from '@sislexa/agent-contracts'
 import { shouldAutoPlanMake, stripMakeContext, OPERATOR_WITHOUT_PROJECT_NOTE, toolOnlyPermissionMode } from './turnGuards.js'
 import type { VoiceChatDb } from './db/database.js'
@@ -81,6 +81,7 @@ import { kbViewOf } from './kb/access.js'
 import { buildKbAutoContext } from './kb/autoContext.js'
 import type { KbUsageTracker } from './kb/usage.js'
 import { WEB_RULE, type WebGrantFactory } from './mcp/webMcp.js'
+import { applyWebMode, withWebMode } from './prompt/webMode.js'
 import { ACCOUNTING_PENDING_MESSAGE, type ChatAccounting } from './billing/chatAccounting.js'
 import type { LlmBillingSession } from '@voicechat/shared'
 import { schemaDependencies } from './studio/freshness.js'
@@ -1469,6 +1470,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       for (const id of leanOmissions(flow, settings.chatInstructions, requiredContext)) disabledContext.add(id)
     }
     applyRequiredOnly(disabledContext, requiredContext, settings.chatInstructions)
+    applyWebMode(disabledContext, disabledContext.has(REQUIRED_ONLY_CONTEXT_ID) && !requiredContext.has(WEB_INSTRUCTION_CONTEXT_ID))
     const workspaceMode = !replay && !(deps.webGrant && deps.chatTextOnly) && !modelApiNoTools && !chatFilesEnabled && isWorkspaceAssistantMode(conv?.assistantMode)
     const textOnlyTurn = !workspaceMode || !!deps.chatTextOnly || Boolean(req.delegation && !deps.delegation!.referenceTicket(req.delegation))
     // Build Core instructions independently of the conversation for tool-free turns.
@@ -1605,11 +1607,11 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // не будет. Канбан-ассистент с «Автопилотом» действует сам — task-launch
     // ему не даём (`turnChatInstructions`).
     const instructions = turnChatInstructions(
-      effectiveChatInstructions(replay || req.delegation ? [] : flow ? personalInstructions : instructionsForMakeTesting(personalInstructions, conv, turnSharedMode, await operatorUnavailableReason(deps.db, userId, conv),
+      effectiveChatInstructions(replay || req.delegation ? [] : flow ? personalInstructions : withWebMode(instructionsForMakeTesting(personalInstructions, conv, turnSharedMode, await operatorUnavailableReason(deps.db, userId, conv),
         // Without a dispatcher choice the roles turn still gets the short catalog: full texts load by id.
         capabilitySelection ?? (useRoles ? { skillIds: [], instructionsOff: [] } : null), builtins.text,
         // The dispatcher has already read every description: the model needs only the ids to reach the rest.
-        !!capabilitySelection), disabledContext),
+        !!capabilitySelection), conv, webEnabled, disabledContext, builtins.text), disabledContext),
       conv,
       kanbanTurn,
       !!deps.chatTextOnly

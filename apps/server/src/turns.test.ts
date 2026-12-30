@@ -70,12 +70,13 @@ it('remembers preferences across chats and sends only current revisions', async 
   }
 })
 
-it.each(['required', 'chat', 'workspace', 'disabled', 'unconfigured', 'public'])('Web tools in %s mode', async mode => {
+it.each(['required', 'web', 'chat', 'workspace', 'disabled', 'unconfigured', 'public'])('Web tools in %s mode', async mode => {
   const db = await freshDb()
   try {
     const conv = await db.chat.createConversation(U, 'Weather')
     await db.chat.setConversationAssistantMode(U, conv.id, mode === 'workspace' ? 'workspace' : 'chat')
-    if (mode === 'required' || mode === 'disabled') await db.chat.setConversationContextEnabled(U, conv.id, 'required-only', false)
+    if (mode === 'web') await db.chat.setConversationContextEnabled(U, conv.id, 'web-mode', false)
+    if (['required', 'web', 'disabled'].includes(mode)) await db.chat.setConversationContextEnabled(U, conv.id, 'required-only', false)
     if (mode === 'disabled') await db.chat.setConversationContextEnabled(U, conv.id, 'mcp-web', false)
     const rec = recorder()
     const close = vi.fn()
@@ -90,6 +91,7 @@ it.each(['required', 'chat', 'workspace', 'disabled', 'unconfigured', 'public'])
     await turns.start({ userId: U, conversationId: conv.id, segments: [{ speakerId: 1, text: 'Погода?' }] })
     await turns.idle()
     const request = rec.last()!
+    expect(`${request.systemPrompt ?? ''}${request.prompt}`.includes('У тебя есть доступ в интернет')).toBe(['web', 'chat', 'public'].includes(mode))
     if (mode === 'public') {
       expect(request.webConversationId).toBe(conv.id)
       expect(request.webMcpUrl).toBeUndefined()

@@ -24,6 +24,20 @@ describe('Web context', () => {
       expect(items).toContainEqual(expect.objectContaining({ id: 'mcp-web', toggleable: true, enabled, includedInNextTurn: enabled }))
     }
   })
+  it('includes the web instruction in Chat and in «Веб», and leaves it out of Required', async () => {
+    const created = (await web.inj({ method: 'POST', url: '/api/conversations', payload: { title: 'Web mode' } })).json()
+    const apply = async (payload: Record<string, unknown>) => {
+      const response = await web.inj({ method: 'POST', url: '/api/conversations/' + created.id + '/context-configuration', payload })
+      expect(response.statusCode).toBe(200)
+      const body = response.json()
+      const item = body.groups.flatMap((group: { items: { id: string }[] }) => group.items).find((entry: { id: string }) => entry.id === 'instruction-web')
+      return { sent: item.includedInNextTurn as boolean, preview: String(body.promptPreview.text).includes('web_fetch скачивает страницы') }
+    }
+    expect(await apply({ assistantMode: 'chat' })).toEqual({ sent: true, preview: true })
+    expect(await apply({ requiredOnly: true })).toEqual({ sent: false, preview: false })
+    expect(await apply({ requiredOnly: true, web: true })).toEqual({ sent: true, preview: true })
+    expect(await apply({ assistantMode: 'chat', disabled: ['instruction-web'] })).toEqual({ sent: false, preview: false })
+  })
 })
 
 describe('REST: conversation Settings', () => {
