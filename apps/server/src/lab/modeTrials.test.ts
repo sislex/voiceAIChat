@@ -128,6 +128,15 @@ it('does not judge a repeat that needed a real action', async () => {
   expect(prompts[0]).not.toContain('Repeated answer')
 })
 
+it('does not count a verdict on an operation even when the repeat blocked nothing', async () => {
+  const { trials } = service()
+  await trials.save(ON)
+  judged = '{"kind":"operation","complexity":"complex","topic":"Выпуск изменений","winner":"A","reason":"B не продолжил работу"}'
+  const trial = await settle(trials, await answered('Release it'))
+  expect(trial).toMatchObject({ status: 'limited', reason: 'Просьба требует настоящих действий', kind: 'operation' })
+  expect(trial.winner).toBeUndefined()
+})
+
 it('counts requests that are not repeated with the reason', async () => {
   const { trials, start } = service()
   await trials.save({ ...ON, dailyBudgetUsd: 0 })

@@ -2972,7 +2972,8 @@ never the texts of the request or the answers.
   otherwise the turn fails with «Lab conversation busy».
 - The judge is the `VC_ROLES_READ_MODEL` model. It sees both answers in random order
   without mode names. A repeat that needed a real action is `limited`: it gets
-  a type and complexity but no winner and stays out of the averages.
+  a type and complexity but no winner and stays out of the averages. So is every
+  request judged to be an `operation`: the user's turn acts, the repeat only rehearses.
 - `recover()` closes trials left by a stopped process and removes their runs.
 
 ## Instruction laboratory (2026-12-23)
