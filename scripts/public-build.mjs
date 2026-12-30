@@ -14,7 +14,7 @@
 //
 // Both modes use the same defaults (models, daily limit, storage quota) from DEFAULTS below.
 // Secrets live only in the private state directory and are never printed.
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, chownSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createHash, randomBytes } from 'node:crypto'
 import { spawn, spawnSync } from 'node:child_process'
 import { homedir, tmpdir } from 'node:os'
@@ -39,6 +39,7 @@ export const DEFAULTS = {
 /** Development ports; Docker publishes only Caddy. */
 export const DEV_PORTS = { core: 29787, ui: 29273, identity: 29798, billing: 29800, storage: 29899, node: 29895 }
 const SIGNUP_ROLE = 'developer'
+const SERVICE_UID = 1000
 const TARIFF_CAPABILITIES = ['chat.use']
 /**
  * Speech is optional: a kind is on when the state `.env` names its runner and token
@@ -317,7 +318,27 @@ try {
 const testUsersPassword = opts => String(opts['test-users-password'] ?? '123')
 const composeFromDev = join(dirname(composeFile), 'compose.from-dev.yml')
 /** Compose for one installation; a --from-dev stand adds the overlay and its environment overrides. */
+/**
+ * The images run as uid 1000 (`node`). Docker on a Mac or Windows ignores the owner of a mounted file, Linux does not,
+ * so files written by root would leave every service restarting with EACCES. `.env` holds passwords and stays with root.
+ */
+export function serviceFiles(state) {
+  const found = []
+  const visit = path => {
+    if (!existsSync(path)) return
+    found.push(path)
+    if (statSync(path).isDirectory()) for (const name of readdirSync(path)) visit(join(path, name))
+  }
+  for (const name of ['components', 'storage', 'identity-session.secret', 'model-api-ca.crt']) visit(join(state, name))
+  return found
+}
+export function giveFilesToServices(state, { platform = process.platform, uid = process.getuid?.(), chown = chownSync } = {}) {
+  if (platform !== 'linux' || uid === SERVICE_UID) return
+  if (uid !== 0) throw Error(`On Linux run this as root or as uid ${SERVICE_UID}: the services cannot read private files of another user`)
+  for (const path of serviceFiles(state)) chown(path, SERVICE_UID, SERVICE_UID)
+}
 const compose = (state, project, args, extra = {}) => {
+  if (args[0] === 'up') giveFilesToServices(state)
   const dev = existsSync(join(state, 'from-dev.json')) ? JSON.parse(readFileSync(join(state, 'from-dev.json'), 'utf8')) : null
   const files = dev ? ['-f', composeFile, '-f', composeFromDev, ...(dev.mode === 'live' ? ['-f', join(state, 'compose.live.yml')] : [])] : ['-f', composeFile]
   return spawnSync('docker', ['compose', '-p', project, ...files, '--env-file', join(state, '.env'), ...args], { stdio: 'inherit', ...extra, env: { ...process.env, ...(dev?.env ?? {}), ...(extra.env ?? {}) } })
