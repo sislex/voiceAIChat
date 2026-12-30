@@ -15,5 +15,5 @@
 {$PUBLIC_FILES_SITE} {
 	{$PUBLIC_TLS_LINE}
 	encode zstd gzip
-	reverse_proxy storage:8799
+	reverse_proxy {$PUBLIC_STORAGE_UPSTREAM:storage:8799}
 }

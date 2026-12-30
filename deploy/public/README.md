@@ -238,6 +238,19 @@ While the production host is down nobody can sign in on the public sites. The ad
 registration of the site has no effect here: use `IDENTITY_PUBLIC_SIGNUP`. After changing the
 production mail password run the provisioning script again.
 
+## Files in the shared storage
+
+A public site can keep its files in the storage service of the main installation, on a disk of its own; people see
+all their disks in the storage UI and have one quota (`sislex/storage`, `docs/kb/auth.md`).
+
+1. Add the site to `STORAGE_SITES` of the storage service with `storage/app.token` and `storage/core-service.token`
+   from the state directory of the site.
+2. Copy the existing files with `import-disk` (`sislex/storage`, `docs/kb/metadata.md`).
+3. Set `PUBLIC_STORAGE_SERVICE_URL` in the state `.env` and add `-f deploy/public/compose.storage-external.yml` to the
+   Compose command; the bundled storage containers do not start. Do not name `storage` in `up`: that enables them.
+
+While that service is unreachable the site chats without files.
+
 ## Operations
 
 - Component tokens live 30 days. Renew them with
