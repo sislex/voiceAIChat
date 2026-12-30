@@ -10,6 +10,24 @@ import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
 import { devConfig, devServices, install, options, recordDevStand, syncDevPorts, studioDevEnvironment, applySpeechApi, parseEnv, assertDevAvailable, applyModelApi, configureSql, dailyLimitPolicyScript, DEFAULT_MODEL_API_URL, externalStorage, speechEnvironment, testUsersScript } from './public-build.mjs'
 
+test('on Linux the services own their private files and root keeps the passwords', async () => {
+  const { giveFilesToServices } = await import('./public-build.mjs')
+  const { mkdirSync } = await import('node:fs')
+  const state = mkdtempSync(join(tmpdir(), 'public-owner-'))
+  try {
+    mkdirSync(join(state, 'components/core/provider'), { recursive: true })
+    for (const name of ['.env', 'components/core/config.json', 'identity-session.secret']) writeFileSync(join(state, name), '')
+    const given = [], chown = (path, uid) => given.push(path.slice(state.length + 1).replaceAll('\\', '/') + ':' + uid)
+    giveFilesToServices(state, { platform: 'linux', uid: 0, chown })
+    assert.deepEqual(given.sort(), ['components', 'components/core', 'components/core/config.json', 'components/core/provider', 'identity-session.secret'].map(path => path + ':1000').sort())
+    given.length = 0
+    giveFilesToServices(state, { platform: 'darwin', uid: 501, chown })
+    giveFilesToServices(state, { platform: 'linux', uid: 1000, chown })
+    assert.deepEqual(given, [])
+    assert.throws(() => giveFilesToServices(state, { platform: 'linux', uid: 1001, chown }), /root or as uid 1000/)
+  } finally { rmSync(state, { recursive: true, force: true }) }
+})
+
 test('speech is discovered from Core and explicit settings survive', async () => {
   const state = mkdtempSync(join(tmpdir(), 'speech-api-'))
   const file = join(state, '.env')

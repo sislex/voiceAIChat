@@ -4389,6 +4389,13 @@ The subsequent train releases the remaining owners without republishing Make.
 
 ## Public minimal build (sislexa.by)
 
+`https://sislexa.by` runs on s1 since 2026-12-30: Compose project `sislexa-public`,
+files in `/root/.sislexa/public/{deploy,state}`, prebuilt images (no builds on the host).
+Registration stays off (`signup.enabled=0`) until mail and a model key are configured.
+On Linux the services (uid 1000) must own their private state files, or all of them
+restart with `EACCES /run/sislexa/config.json`; `giveFilesToServices` in
+`scripts/public-build.mjs` does this before every `up`. `.env` stays with root.
+
 `VC_CHAT_TEXT_ONLY=true` prohibits workspace tools but permits the conversation's
 read-only Storage tools. With `VC_CHAT_MODEL_API=true`, these use the application's
 existing live tool transit; without transit, visual input fallback requires the
