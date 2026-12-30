@@ -210,6 +210,8 @@ export class ModeTrials {
     trial = { ...trial, serviceCostUsd: trial.serviceCostUsd + costUsd, ...(judged ? { kind: judged.kind, complexity: judged.complexity, ...(judged.topic ? { topic: judged.topic } : {}) } : {}) }
     if (!usable) return { ...trial, status: 'failed', reason: result.error?.slice(0, 200) || 'Пустой ответ' }
     if (blocked) return { ...trial, status: 'limited', reason: 'Нужно действие: ' + blocked.tool }
+    // The user's turn acted for real while the repeat only rehearsed: it loses such a request whatever the mode is worth.
+    if (judged?.kind === 'operation') return { ...trial, status: 'limited', reason: 'Просьба требует настоящих действий' }
     if (!judged?.winner) return { ...trial, status: 'compared' }
     const first = mainFirst ? trial.main.mode : mode, second = mainFirst ? mode : trial.main.mode
     const names: Record<ProcessingMode, string> = { normal: '«Обычный»', roles: '«С ролями»', dispatcher: '«Диспетчер»' }
