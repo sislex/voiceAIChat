@@ -5377,7 +5377,8 @@ When the key is missing or invalid, secret creation and update return HTTP 503 w
 domains with its own database `identity_public`, reachable on port 8444 from the site addresses only. People
 registered there do not exist for production; production accounts are checked read-only through the role
 `identity_home_reader`. Each site keeps its own chats, projects, files and Make. A production release does not touch
-this project. Statistics of shared accounts are shared too: `apps/server/src/siteUsage.ts` sends daily sums per account and
+this project. Its service is named `identity-public`: Compose publishes service names in every joined network, and the
+former name `identity` sent half of the production requests to the wrong Identity (401, 2026-12-30). Statistics of shared accounts are shared too: `apps/server/src/siteUsage.ts` sends daily sums per account and
 model (no texts) every five minutes to the same service, `/api/me/usage` adds `sites`, and administrators read people
 of other sites at `/api/admin/users/site-usage`. It is on when `VC_SITE_USAGE_URL` and a token are set. Set-up, tokens and limits: `deploy/public/README.md`, section «Shared Identity of the public sites».
 

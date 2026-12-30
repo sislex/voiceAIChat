@@ -7,7 +7,7 @@ https://{$IDENTITY_PUBLIC_HOST}:8444 {
 	tls internal
 	@site remote_ip {$IDENTITY_PUBLIC_CLIENTS}
 	handle @site {
-		reverse_proxy identity:8798
+		reverse_proxy identity-public:8798
 	}
 	respond 403
 }
