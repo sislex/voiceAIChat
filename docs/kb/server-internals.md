@@ -2953,6 +2953,9 @@ contract and the statistics are in `packages/shared/src/modeTrials.ts`; the tabl
 `mode_trials` keeps numbers, type, complexity, a neutral topic and the verdict,
 never the texts of the request or the answers.
 
+- A `code_change` or `interface` request with no file changes on either side is `limited`
+  (`comparableTrial`): without a laboratory stand the repeat cannot edit Make files and only
+  offers a plan. The route applies the rule to records saved before it.
 - Settings live in app config `mode-trials.v1`: on/off, `defaultProcessing` of new
   chat and Make conversations, `compareWith`, share of requests and a daily
   budget (UTC day). They are off by default. `GET /api/admin/mode-trials` and
