@@ -177,6 +177,7 @@ export interface TurnManagerDeps {
   chatModels?: ChatModelPolicy
   chatTextOnly?: boolean
   /** Disable workspace tools when using the upstream model API. */
+  siteTariffs?: ReturnType<typeof import('./billing/siteTariffs.js').registerSiteTariffs>
   checkChatLimits?: (login:string,session:LlmBillingSession | undefined)=>Promise<string | undefined>
   chatModelApi?: boolean
   webGrant?: WebGrantFactory
@@ -684,12 +685,23 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     }
   }
 
+  const stoppedSiteTurns = new Map<string, string>()
+  const settling = new Map<string, Promise<void>>()
+  function settleSiteTurn(login: string, turnId: string, usd: number | null) {
+    if (!deps.siteTariffs || !usd) return
+    const write = deps.siteTariffs.settle(turnId, usd)
+    settling.set(login, write)
+    track(write.then(() => {
+      if (settling.get(login) === write) settling.delete(login)
+    }, error => console.error('[site-tariffs] settlement failed', turnId, error)))
+  }
   const checkingLimits = new Map<string,StartTurnRequest>()
   async function start(req: StartTurnRequest): Promise<void> {
     try { await startChecked(req) }
     finally { if (checkingLimits.get(req.userId)===req) checkingLimits.delete(req.userId) }
   }
   async function startChecked(req: StartTurnRequest): Promise<void> {
+    const lockOwner = req
     let originalRequest = req
     const conversationId = req.conversationId
     const userId = req.userId
@@ -766,18 +778,19 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       return
     }
     // Месячный лимит расхода LLM (п.17): суммируем стоимость ответов пользователя с начала календарного месяца.
-    if (account.llmLimitUsd !== null && account.llmLimitUsd >= 0) {
-      if (accountedTurn) {
-        await rejectStart('Для учётной записи установлен денежный лимит. Текущий CLI не поддерживает жёсткий потолок стоимости запроса.', true)
-        return
-      }
+    const accountLimit = async () => {
+      if (account.llmLimitUsd === null || account.llmLimitUsd < 0) return
+      if (accountedTurn) return 'Для учётной записи установлен денежный лимит. Текущий CLI не поддерживает жёсткий потолок стоимости запроса.'
       const monthStart = new Date(); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0)
       const mine = (await deps.db.chat.usageSummary(monthStart.getTime())).find((u) => u.name === userId)
       const spent = mine ? Math.max(mine.totals.costUsd, mine.totals.costFromPrices ?? 0) : 0
       if (spent >= account.llmLimitUsd) {
-        await rejectStart(`Достигнут месячный лимит расхода LLM: ${spent.toFixed(2)} из ${account.llmLimitUsd.toFixed(2)}. Лимит обновится первого числа следующего месяца. Лимит меняет администратор.`, true)
-        return
+        return `Достигнут месячный лимит расхода LLM: ${spent.toFixed(2)} из ${account.llmLimitUsd.toFixed(2)}. Лимит обновится первого числа следующего месяца. Лимит меняет администратор.`
       }
+    }
+    if (!deps.siteTariffs) {
+      const refusal = await accountLimit()
+      if (refusal) return rejectStart(refusal, true)
     }
     // Delegated requests may trigger a summary before ordinary turn preparation.
     const resume = req.fromQueue ? req.resumeTurn : undefined
@@ -960,14 +973,14 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       return
     }
     starting.set(conversationId, budget.cancellation)
-    if (deps.checkChatLimits && !req.servicePaid) {
+    if ((deps.checkChatLimits || deps.siteTariffs) && !req.servicePaid) {
       let message = ''
       if (checkingLimits.has(userId) || [...turns.values()].some(active=>active.userId===userId)) {
         message = ACCOUNTING_PENDING_MESSAGE
       } else {
-        checkingLimits.set(userId,req)
+        checkingLimits.set(userId,lockOwner)
         try {
-          const reason=await deps.checkChatLimits(userId,req.billingSession)
+          const reason=await deps.checkChatLimits?.(userId,req.billingSession)
           if (reason) {
             message = reason === 'daily_user_budget_exhausted' ? 'Дневной лимит исчерпан. Он обновляется ежедневно в полночь.'
               : reason === 'weekly_user_budget_exhausted' ? 'Недельный лимит исчерпан. Он обновляется в понедельник в полночь.'
@@ -1173,7 +1186,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         && deploymentModel(access, pairProvider, pairModel, deps.chatModels) === pairModel
     }
     // One dispatcher for the whole request: who answers and with which part of the conversation.
-    const dispatchable = !!conv && !!dispatchText.trim() && !replay && !req.delegation && !req.answerWithModel && !answeredQuestion && !req.answerQuestionId && !saved
+    const dispatchable = !deps.siteTariffs && !!conv && !!dispatchText.trim() && !replay && !req.delegation && !req.answerWithModel && !answeredQuestion && !req.answerQuestionId && !saved
     const dispatching = dispatchable && !!deps.rolesMode && conv?.processing === 'dispatcher' && (!isolation || !!req.labRun)
     let before: Awaited<ReturnType<typeof deps.db.chat.historyText>> = []
     // Modes the dispatcher may take for one turn: never over the user's own pick, never a wider kind of conversation or operator rights.
@@ -1225,13 +1238,13 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       skills: (picked && !allowed ? [] : choice.skills).map(id => dispatchCapabilitiesOf?.skills.find(item => item.id === id)?.title ?? id), history: choice.history, messages: chosen?.length ?? 0,
       data: choice.data, reason: choice.reason, durationMs: liveStage?.row.durationMs ?? 0, costUsd: liveStage?.row.costUsd ?? null } : undefined
     if (choice) capabilitySelection = { skillIds: picked && !allowed ? [] : choice.skills, instructionsOff: [], reason: choice.reason }
-    const useRoles = !!saved || choice?.path === 'plan' && !!deps.rolesExecute || deps.rolesMode && conv?.processing === 'roles' && !req.answerWithModel &&
-      !req.delegation && (!isolation || (req.labRun && deps.rolesExecute)) && !replay && !resume && !answeredQuestion && !req.answerQuestionId
+    const useRoles = !deps.siteTariffs && (!!saved || choice?.path === 'plan' && !!deps.rolesExecute || deps.rolesMode && conv?.processing === 'roles' && !req.answerWithModel &&
+      !req.delegation && (!isolation || (req.labRun && deps.rolesExecute)) && !replay && !resume && !answeredQuestion && !req.answerQuestionId)
     // A roles request that goes past the role dispatcher still gets only the skills and instructions it needs.
     const pastRoles = useRoles && !saved && dispatcherApplies(dispatchCapabilitiesOf, dispatchText) && goesPastDispatcher(req, dispatchText)
     const dispatchStage = choice || (useRoles && !pastRoles) || req.answerWithModel ? undefined : stages.main('dispatcher')
     const fastRouting = dispatchCapabilitiesOf?.dispatcher.enabled && dispatchCapabilitiesOf.dispatcher.fastRouting
-    if (dispatchStage && conv && turnSharedMode && dispatchCapabilitiesOf && (fastRouting || dispatcherApplies(dispatchCapabilitiesOf, dispatchText))) {
+    if (!deps.siteTariffs && dispatchStage && conv && turnSharedMode && dispatchCapabilitiesOf && (fastRouting || dispatcherApplies(dispatchCapabilitiesOf, dispatchText))) {
       const dispatcherPair = dispatcherModel(dispatchCapabilitiesOf.dispatcher.model, usable)
       if (fastRouting && !resume && !budget.stopped && !budget.limit()) {
         const decision = await prepare('routing', studioDispatch(deps.db, userId,
@@ -1317,6 +1330,24 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       await rejectStart(message, true)
       stages.close('error', undefined, undefined, 'model_unavailable', undefined, 'switch_model', message)
       return
+    }
+    if (deps.siteTariffs && !req.servicePaid) {
+      let refusal: string | undefined
+      try {
+        if (!deps.siteTariffs.isLocal(model)) {
+          await settling.get(userId)
+          refusal = stoppedSiteTurns.has(userId) ? ACCOUNTING_PENDING_MESSAGE : await accountLimit()
+        }
+        refusal ??= await deps.siteTariffs.checkChatLimits(userId, model, turnId)
+      } catch {
+        refusal = 'Не удалось проверить тариф. Повторите запрос позже.'
+      }
+      if (refusal) {
+        starting.delete(conversationId)
+        await rejectStart(refusal, true)
+        stages.close('error', undefined, undefined, 'budget_exhausted')
+        return
+      }
     }
     // Preserve the approved version even when a legacy runner reports a family alias.
     pinnedClaude = provider === 'claude' && !isolation && /^claude-(haiku|sonnet|opus|fable)-\d/.test(model)
@@ -2146,6 +2177,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     activeTurn = turn
     turns.set(conversationId, turn)
     const finish = (): void => {
+      if (deps.siteTariffs && !req.servicePaid) settleSiteTurn(userId, turnId, budget.snapshot().used.costUsd)
       turn.done = true
       releaseTurnTools(turn)
       if (turns.get(conversationId) === turn) turns.delete(conversationId)
@@ -3400,6 +3432,11 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       await turn.planWork
       return turn
     }
+    if (deps.siteTariffs && !turn.source.servicePaid) {
+      if (deps.chatModelApi && turn.handle.outcome && !deps.siteTariffs.isLocal(turn.model)) {
+        stoppedSiteTurns.set(turn.userId, turn.turnId)
+      } else settleSiteTurn(turn.userId, turn.turnId, turn.stages.budget?.snapshot().used.costUsd ?? null)
+    }
     turns.delete(conversationId)
     if (deps.chatModelApi && turn.handle.outcome) {
       turn.stages.budget?.unknownCost('model')
@@ -3460,6 +3497,11 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       // A provider without a record of the run stopped it before admission: nothing is charged, so the
       // note must not stay «cost pending» forever. The same applies to a provider without this endpoint.
       if (!status || status.state === 'done') {
+        if (stoppedSiteTurns.get(userId) === turnId) {
+          if (status?.costUsd !== undefined) budget?.record('model', { costUsd: status.costUsd })
+          settleSiteTurn(userId, turnId, budget?.snapshot().used.costUsd ?? status?.costUsd ?? null)
+          stoppedSiteTurns.delete(userId)
+        }
         try {
           const message = await deps.db.chat.updateMessageMeta(userId, conversationId, messageId,
             { costPending: false, ...(status?.costUsd !== undefined ? { costUsd: status.costUsd } : {}) })
@@ -3475,6 +3517,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         return
       }
       if (now() < deadline) schedule()
+      else if (stoppedSiteTurns.get(userId) === turnId) stoppedSiteTurns.delete(userId)
     }
     const schedule = () => { setTimeout(() => { void step() }, interval).unref?.() }
     schedule()

@@ -721,6 +721,20 @@ CREATE TABLE IF NOT EXISTS mode_pairs (
   person_json TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_mode_pairs_user ON mode_pairs(user_id, created_at);
+-- Kept independently of editable messages and conversation deletion.
+CREATE TABLE IF NOT EXISTS site_tariff_turns (
+  turn_id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  started_at INTEGER NOT NULL,
+  day_key TEXT NOT NULL,
+  plan TEXT NOT NULL,
+  bucket TEXT NOT NULL,
+  cost_micro INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_site_person ON site_tariff_turns(user_id, day_key);
+CREATE INDEX IF NOT EXISTS idx_site_month ON site_tariff_turns(plan, day_key);
+CREATE INDEX IF NOT EXISTS idx_site_rate ON site_tariff_turns(user_id, bucket, started_at);
+
 CREATE TABLE IF NOT EXISTS mode_trials (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL,

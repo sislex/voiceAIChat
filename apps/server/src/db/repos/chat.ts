@@ -2243,6 +2243,37 @@ export class ChatRepo extends BaseRepo {
       auto: parseJsonValue<ModePair['auto']>(row.auto_json, null), person: parseJsonValue<ModePair['person']>(row.person_json, null) }))
   }
 
+  async admitSiteTurn(turnId: string, login: string, now: number, day: string, plan: string, bucket: string) {
+    await this.sql.run(`INSERT INTO site_tariff_turns(turn_id,user_id,started_at,day_key,plan,bucket)
+      VALUES (?,?,?,?,?,?) ON CONFLICT(turn_id) DO NOTHING`, [turnId, login, now, day, plan, bucket])
+  }
+
+  // TurnBudget is cumulative across attempts. Replayed callbacks replace the same total.
+  async settleSiteTurn(turnId: string, micro: number) {
+    await this.sql.run(`UPDATE site_tariff_turns SET cost_micro = ?
+      WHERE turn_id = ? AND bucket <> 'local' AND cost_micro < ?`, [micro, turnId, micro])
+  }
+
+  async recentLocalTurns(login: string, since: number) {
+    const row = await this.sql.get<{ n: number }>(`SELECT COUNT(*) AS n FROM site_tariff_turns
+      WHERE user_id = ? AND bucket = 'local' AND started_at > ?`, [login, since])
+    return Number(row?.n ?? 0)
+  }
+
+  async siteUsage(login: string) {
+    return this.sql.all<{ day: string; plan: string; cheap: number; strong: number }>(`
+      SELECT day_key AS day, plan,
+        SUM(CASE WHEN bucket = 'cheap' THEN cost_micro ELSE 0 END) AS cheap,
+        SUM(CASE WHEN bucket = 'strong' THEN cost_micro ELSE 0 END) AS strong
+      FROM site_tariff_turns WHERE user_id = ? GROUP BY day_key, plan ORDER BY day_key`, [login])
+  }
+
+  async freeSiteSpend(fromDay: string, untilDay: string) {
+    const row = await this.sql.get<{ total: number }>(`SELECT SUM(cost_micro) AS total FROM site_tariff_turns
+      WHERE plan = 'free' AND day_key >= ? AND day_key < ?`, [fromDay, untilDay])
+    return Number(row?.total ?? 0)
+  }
+
   async saveModeTrial(userId: string, trial: ModeTrial): Promise<void> {
     await this.sql.run(`INSERT INTO mode_trials (id, user_id, created_at, status, service_cost_usd, trial_json) VALUES (?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET status = excluded.status, service_cost_usd = excluded.service_cost_usd, trial_json = excluded.trial_json`,

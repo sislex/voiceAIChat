@@ -188,6 +188,17 @@ export interface HealthResponse {
 }
 
 /** Пути REST (единый источник для сервера и клиентов). */
+export type SitePlan = 'free' | 'start' | 'pro' | 'max'
+export interface SiteTariffBalance {
+  plan: SitePlan
+  dailyRemainingMicroUsd: number
+  poolKind: 'gift' | 'monthly'
+  poolRemainingMicroUsd: number
+  dailyResetAt: number
+  monthlyResetAt: number
+  availableModels: { provider: 'claude' | 'codex'; model: string }[]
+}
+
 export const REST = {
   makeDesktopLatest: '/api/make-desktop/latest',
   makeDesktopDownload: (platform: import('./makeDesktop').MakeDesktopPlatform, version?: string) =>
@@ -403,6 +414,7 @@ export const REST = {
   /** Личный отчёт по расходу моделей текущего пользователя. */
   usage: '/api/usage',
   meUsage: '/api/me/usage',
+  meSiteTariff: '/api/me/site-tariff',
   llmEngines: '/api/llm-engines',
   systemCapabilities: '/api/system/capabilities',
   /** Verified application/access context for the current authenticated chat session. */

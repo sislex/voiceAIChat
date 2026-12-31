@@ -28,6 +28,7 @@ import { registerAccountAccess, commandAccessError, CONVERSATION_GONE, TARIFF_DE
 import { registerHttpDiagnostics, requestIdOf, REQUEST_ID_HEADER } from './httpDiagnostics.js'
 import { sameAccountContext, accountContext } from '@sislexa/identity/server/users/productPolicy'
 import { exhaustedPeriod, type LocalSpend } from './billing/periodLimits.js'
+import { registerSiteTariffs, siteRules } from './billing/siteTariffs.js'
 import { registerTestTariffs } from './billing/testTariffs.js'
 import { registerBillingProxy } from './billingBridge.js'
 import { registerAnalyticsProxy } from './analyticsBridge.js'
@@ -778,7 +779,9 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
         const {totals}=await db.chat.usageReport(login,'day',from,to)
         return Math.round(Math.max(totals.costUsd,totals.costFromPrices ?? 0)*1_000_000)
       } : undefined
-  const testLimit = registerTestTariffs(app, db, !!localSpend && process.env.SISLEXA_TEST_TARIFFS === '1' &&
+  const rules = localSpend && siteRules(process.env)
+  const siteTariffs = rules && registerSiteTariffs(app, db, rules, opts.config.chatModels)
+  const testLimit = registerTestTariffs(app, db, !siteTariffs && !!localSpend && process.env.SISLEXA_TEST_TARIFFS === '1' &&
     process.env.NODE_ENV !== 'production' && process.env.HOST === '127.0.0.1')
   registerBillingProxy(app, managedBilling, localSpend, testLimit)
   registerAnalyticsProxy(app, managedAnalytics)
@@ -2243,7 +2246,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     rolesMode: opts.config.rolesMode, rolesRequireApproval: opts.config.rolesRequireApproval,
     chatTextOnly: opts.config.chatTextOnly,
     chatModelApi: opts.config.chatModelApi,
-    ...(localSpend && managedBilling ? {
+    ...(siteTariffs ? { siteTariffs } : localSpend && managedBilling ? {
       checkChatLimits: async (login:string,session:import('@voicechat/shared').LlmBillingSession | undefined) => {
         const authorization=billingSessions.authorization(login,session)
         if (!authorization || !session) throw Error('user_session_required')
