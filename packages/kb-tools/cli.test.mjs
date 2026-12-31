@@ -2,9 +2,19 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { join, resolve, posix, win32 } from 'node:path'
+import { indexPath } from './search.mjs'
 import { tmpdir } from 'node:os'
 import { loadConfig, packageDirectories } from './config.mjs'
+test('index paths use forward slashes on Windows and POSIX', () => {
+  for (const [paths, root] of [[win32, 'C:/repo'], [posix, '/repo']]) {
+    const kb = paths.join(root, 'docs', 'kb')
+    const file = paths.join(kb, 'nested', 'widget.md')
+    assert.equal(indexPath(kb, file, paths), 'nested/widget.md')
+    assert.equal(indexPath(root, file, paths), 'docs/kb/nested/widget.md')
+  }
+})
+
 const core = resolve(import.meta.dirname, '../..')
 const cli = join(import.meta.dirname, 'cli.mjs')
 function run(cwd, command, args, status = 0) {
@@ -305,6 +315,9 @@ test('parallel reviews and contributions merge cleanly and fold into one nested 
   assert.equal(git('ls-files', 'docs/kb/log').trim().split('\n').length, 2)
   kb('check', '--strict')
   kb('prepare')
+  const [document] = JSON.parse(readFileSync(join(root, 'generated/kb/documents.json'), 'utf8'))
+  assert.equal(document.id, 'nested/widget')
+  assert.equal(document.sourcePath, file)
   for (const cmd of ['context', 'search']) {
     for (const query of ['alphafact', 'betafact']) {
       const [hit] = JSON.parse(kb(cmd, query, '--json'))
