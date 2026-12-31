@@ -85,6 +85,9 @@ services:
       VC_MODEL_API_WEB: ${PUBLIC_MODEL_API_WEB:-false}
       VC_CHAT_MODEL_API: ${PUBLIC_CHAT_MODEL_API:-false}
       NODE_EXTRA_CA_CERTS: ${PUBLIC_MODEL_API_CA_PATH:-}
+      # Site plans stay off until the owner enables them; the rules are a JSON object of overrides.
+      SISLEXA_SITE_TARIFFS: ${PUBLIC_SITE_TARIFFS:-}
+      SISLEXA_SITE_RULES: ${PUBLIC_SITE_RULES:-}
       VC_INTERNAL_TOKEN: ${PUBLIC_INTERNAL_TOKEN}
       VC_MCP_SECRET: ${PUBLIC_MCP_SECRET}
       VC_MCP_PUBLIC_BASE: http://voicechat:8787
