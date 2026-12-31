@@ -10,6 +10,8 @@ export function errorReason(message: string): TurnErrorReason {
   if (/cancelled|canceled|aborted|отменен|отменён/.test(value)) return 'cancelled'
   if (/budget.exhausted|insufficient.credit|бюджет.*исчерпан/.test(value)) return 'budget_exhausted'
   if (/limit.reached|limit.exceeded|rate.limit|лимит.*исчерпан|слишком много одновременных ходов|ошибку 429/.test(value)) return 'limit_reached'
+  // The runner answered, but the machine with the model did not. Checked first: the detail may name a timeout or a refused connection.
+  if (/model endpoint is unreachable|модель .*сейчас недоступна/.test(value)) return 'model_unavailable'
   if (/timeout|timed out|etimedout|тайм-аут/.test(value)) return 'timeout'
   if (/runner_error|runner.*(unavailable|offline|not available|not connected)|no available runner|econnrefused|исполнитель.*(?:недоступен|не настроен|вернул ошибку 50[234])|нет доступного исполнителя|адрес исполнителя.*не разрешается|не удалось связаться с исполнителем|канал инструментов.*недоступен/.test(value)) return 'runner_unavailable'
   if (/disconnect|connection.*(lost|closed|reset)|econnreset|socket hang up|соединение.*(потеряно|разорвано|оборвалось)/.test(value)) return 'connection_lost'
@@ -17,6 +19,13 @@ export function errorReason(message: string): TurnErrorReason {
   // The provider refused before any work: too many requests at the moment, not a spent limit of the account.
   if (/\b429\b|too many requests/.test(value)) return 'provider_busy'
   return 'unknown'
+}
+
+/** Text for the user; the raw connection error names neither the model nor the way out. */
+export function modelUnavailableMessage(model: string): string {
+  const [, family, version] = /^(qwen|gemma|inkling)-(\d+(?:-mini)?)/.exec(model) ?? []
+  const name = family ? family[0].toUpperCase() + family.slice(1) + ' ' + version.replace('-', ' ') : model
+  return `Модель ${name} сейчас недоступна: компьютер, на котором она работает, выключен или не в сети. Вопрос сохранён — выберите другую модель или повторите позже.`
 }
 
 type Exhaustion = 'budget_exhausted' | 'limit_reached'
@@ -32,7 +41,8 @@ export function recoveryDecision(reason: TurnErrorReason, attempt: number, limit
   if (reason === 'provider_busy') return attempt === 1 && limits.configured.maxAttempts > 1 ? 'retry' : 'switch_model'
   if (attempt >= limits.configured.maxAttempts) return 'stop'
   if (reason === 'runner_unavailable' || reason === 'timeout') return 'retry'
-  if (reason === 'unknown') return 'switch_model'
+  // The machine with the model is off: a repeat waits for the same connection again.
+  if (reason === 'unknown' || reason === 'model_unavailable') return 'switch_model'
   // An interrupted stream may already have executed operations at the provider.
   return 'stop'
 }

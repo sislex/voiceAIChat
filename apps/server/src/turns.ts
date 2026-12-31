@@ -12,7 +12,7 @@ import { editableStands, makeLineReader, withSource, openStandWindow } from './r
 import { changeCode, missedMessages, worthOneCall, writesWholeEdits, type StandCodeAccess } from './roles/codeChange.js'
 import { BUSY_PAUSE_MS, addSpend, repeatRequest, roleRunLimit, roleMeta, withRoleSpend, roleDispatcher, plannerContext, readTarget, stageTrials, routeRoles, cleanCandidate, goesPastDispatcher, skipDispatcher, type RoleRoute } from './roles/route.js'
 import { TOOL_TRANSIT_UNAVAILABLE_MESSAGE } from './llm/remoteClient.js'
-import { TurnBudget, claudeTurnCost, errorReason, recoveryDecision, type ResumeTurn } from './turnRecovery.js'
+import { TurnBudget, claudeTurnCost, errorReason, modelUnavailableMessage, recoveryDecision, type ResumeTurn } from './turnRecovery.js'
 import { redact } from './operator/operatorMcp.js'
 import { labEffects } from './lab/effects.js'
 import { afterTurn } from './lab/attemptFiles.js'
@@ -2738,6 +2738,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
             const limit = sizeFailure === 'E2BIG' ? 'предел одного аргумента Linux — 128 КБ' : 'предел системного промпта — 100 000 символов'
             message = `Запрос к модели ${model} слишком велик: ${Math.ceil(requestBytes / 1024)} КБ (${requestBytes} байт), ${limit}. Сократите набор мода.`
           }
+          if (errorReason(message) === 'model_unavailable') message = modelUnavailableMessage(model)
           if (turn.startupTimer) {
             console.warn('[turns] startup failed', JSON.stringify({
               conversationId, turnId, provider, model, promptBytes: requestBytes, stage: 'runner', elapsedMs: now() - startedAt
