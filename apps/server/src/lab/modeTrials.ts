@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import {
   buildTurnTrace, codexTurnCostUsd, DEFAULT_TRIAL_SETTINGS, estimateCostUsd, parseTrialSettings, TRIAL_COMPLEXITIES, TRIAL_KINDS,
-  type LabExperimentSpec, type LabRun, type LlmClient, type LlmProvider, type LlmRequest, type Message, type ModeTrial, type ModeTrialSettings,
+  type BlockedEffect, type LabExperimentSpec, type LabRun, type LlmClient, type LlmProvider, type LlmRequest, type Message, type ModeTrial, type ModeTrialSettings,
   type ProcessingMode, type TrialSide, type TurnMeta
 } from '@voicechat/shared'
 import type { VoiceChatDb } from '../db/database.js'
@@ -9,6 +9,7 @@ import { runUsage } from '../llm/runUsage.js'
 import { redact } from '../operator/operatorMcp.js'
 import { taskFromConversation } from '../turnActions.js'
 import type { checkLabSpec } from '../routes/lab.js'
+import { labEffects } from './effects.js'
 import type { Lab } from './runner.js'
 
 const CONFIG_KEY = 'mode-trials.v1'
@@ -18,6 +19,8 @@ const TIMEOUT_SECONDS = 900
 const MAX_QUEUE = 20
 /** Tools whose blocked call makes the answer incomparable are all of them except those that only look up. */
 const HARMLESS = /^(kb_|search$|document$|topics$|capability_load$)/
+
+const needsAction = (effects?: BlockedEffect[]) => effects?.find(item => !HARMLESS.test(item.tool))
 
 export interface TrialJudge { provider: LlmProvider; model: string; client: LlmClient }
 export interface ModeTrialsDeps {
@@ -202,7 +205,7 @@ export class ModeTrials {
     const experiment = await lab.start(userId, spec)
     let run: LabRun, side: TrialSide
     try {
-      run = await this.finished(experiment.id)
+      run = await this.finished(userId, experiment.id)
       side = { mode, model: run.result.model ?? model, costUsd: run.result.costUsd ?? null, durationMs: run.result.durationMs ?? null, toolCalls: run.result.toolCalls?.length ?? 0, files: run.result.files?.changes.length ?? 0 }
       // The stages go away with the conversation of the repeat.
       if (run.conversationId) side = await this.measured(userId, run.conversationId, side)
@@ -210,7 +213,7 @@ export class ModeTrials {
     const { result } = run
     trial = { ...trial, main: await this.measured(userId, conversation.id, trial.main, trial.turnId), other: side, serviceCostUsd: side.costUsd ?? 0 }
     const usable = !result.error && !!result.answer?.trim()
-    const blocked = result.isolation?.blockedEffects.find(item => !HARMLESS.test(item.tool))
+    const blocked = needsAction(result.isolation?.blockedEffects)
     const compare = usable && !blocked
     // The place of an answer must not tell the judge which mode wrote it.
     const mainFirst = (this.deps.random ?? Math.random)() < .5
@@ -219,8 +222,8 @@ export class ModeTrials {
       ? await askJudge(this.deps.judge, userId, request.text + (request.attachments?.length ? `\n[Attached files: ${request.attachments.length}. Both answers saw them, you do not.]` : ''), compare ? mainFirst ? [own, repeated] : [repeated, own] : [own], await db.llm.listModelPrices())
       : { judged: null, costUsd: 0 }
     trial = { ...trial, serviceCostUsd: trial.serviceCostUsd + costUsd, ...(judged ? { kind: judged.kind, complexity: judged.complexity, ...(judged.topic ? { topic: judged.topic } : {}) } : {}) }
-    if (!usable) return { ...trial, status: 'failed', reason: result.error?.slice(0, 200) || 'Пустой ответ' }
     if (blocked) return { ...trial, status: 'limited', reason: 'Нужно действие: ' + blocked.tool }
+    if (!usable) return { ...trial, status: 'failed', reason: result.error?.slice(0, 200) || 'Пустой ответ' }
     // The user's turn acted for real while the repeat only rehearsed: it loses such a request whatever the mode is worth.
     if (judged?.kind === 'operation') return { ...trial, status: 'limited', reason: 'Просьба требует настоящих действий' }
     if (!judged?.winner) return { ...trial, status: 'compared' }
@@ -231,12 +234,19 @@ export class ModeTrials {
     return { ...trial, status: 'compared', winner: judged.winner === 'equal' ? 'none' : judged.winner === 'A' ? first : second, ...(verdict ? { verdict } : {}) }
   }
 
-  private async finished(experimentId: string): Promise<LabRun> {
+  /** A repeat that asked for a real action can no longer be compared, so it is stopped there instead of being paid to the end. */
+  private async finished(userId: string, experimentId: string): Promise<LabRun> {
+    let stopped = false
     for (;;) {
       const runs = await this.deps.db.chat.listLabRuns(experimentId)
       // The laboratory may repeat a failed start once by itself.
       const run = runs.filter(item => !runs.some(other => other.result.retryOf === item.id)).at(-1)
       if (run && run.status !== 'queued' && run.status !== 'running') return run
+      if (!stopped && run?.conversationId && needsAction(labEffects(run.conversationId)?.isolation.blockedEffects)) {
+        stopped = true
+        await this.deps.lab.cancel(userId, experimentId)
+        continue
+      }
       await new Promise(resolve => setTimeout(resolve, this.deps.pollMs ?? 2_000))
     }
   }
