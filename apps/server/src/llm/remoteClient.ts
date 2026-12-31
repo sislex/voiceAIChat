@@ -169,6 +169,7 @@ export const MODEL_API_BUSY_MESSAGE = 'Слишком много одновре�
 
 function describeHttpError(kind: RunnerKind, url: string, status: number, body: string): string {
   if (kind === 'codex' && isCodexThreadInUse(status, body)) return CODEX_THREAD_IN_USE_MESSAGE
+  if (status === 503 && body.includes('"model_unavailable"')) return 'model_unavailable'
   if (status === 409 && body.includes('tool_transit_unavailable')) return TOOL_TRANSIT_UNAVAILABLE_MESSAGE
   if (status === 403 && body.includes('tool_transit_denied')) return TOOL_TRANSIT_DENIED_MESSAGE
   if (status === 429 && body.includes('concurrency_limit_exceeded')) return MODEL_API_BUSY_MESSAGE
@@ -212,6 +213,14 @@ export class RemoteLlmClient implements LlmClient {
       const health = await response.json() as import('@voicechat/shared').LlmRunnerHealth
       return health.capabilities?.inputImages?.includes(this.opts.kind) === true
     } catch { return false }
+  }
+
+  async chatModels(): Promise<import('@voicechat/shared').ChatModel[]> {
+    const response = await (this.opts.fetchImpl ?? fetch)(runnerBase(this.opts.baseUrl) + '/v1/models', {
+      headers: this.headers(), redirect: 'error', signal: AbortSignal.timeout(3000)
+    })
+    if (!response.ok) throw Error('catalog_unavailable')
+    return (await response.json() as import('@voicechat/shared').ChatModelsResponse).models
   }
 
   async health(userId: string): Promise<import('@voicechat/shared').LlmRunnerHealth> {

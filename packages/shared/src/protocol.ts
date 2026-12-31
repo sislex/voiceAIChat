@@ -389,6 +389,7 @@ export const REST = {
   browserSession: (id: string) => `/api/browser/${encodeURIComponent(id)}`,
   settings: '/api/settings',
   llmAccess: '/api/llm-access',
+  chatModels: '/api/chat/models',
   /** Личные данные текущей сессии; uid никогда не передаётся клиентом. */
   meLlmAccess: '/api/me/llm-access',
   /**

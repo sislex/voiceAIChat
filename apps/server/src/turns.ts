@@ -12,6 +12,7 @@ import { editableStands, makeLineReader, withSource, openStandWindow } from './r
 import { changeCode, missedMessages, worthOneCall, writesWholeEdits, type StandCodeAccess } from './roles/codeChange.js'
 import { BUSY_PAUSE_MS, addSpend, repeatRequest, roleRunLimit, roleMeta, withRoleSpend, roleDispatcher, plannerContext, readTarget, stageTrials, routeRoles, cleanCandidate, goesPastDispatcher, skipDispatcher, type RoleRoute } from './roles/route.js'
 import { TOOL_TRANSIT_UNAVAILABLE_MESSAGE } from './llm/remoteClient.js'
+import { ModelAvailability, type ModelAttempt } from './llm/modelAvailability.js'
 import { TurnBudget, claudeTurnCost, errorReason, modelUnavailableMessage, recoveryDecision, type ResumeTurn } from './turnRecovery.js'
 import { redact } from './operator/operatorMcp.js'
 import { labEffects } from './lab/effects.js'
@@ -172,6 +173,7 @@ export interface TurnManagerDeps {
   /** Code of a stand for the one-call edit (roles/codeChange.ts). */
   standCode?: StandCodeAccess
   rolesRequireApproval?: boolean
+  availability?: ModelAvailability
   chatModels?: ChatModelPolicy
   chatTextOnly?: boolean
   /** Disable workspace tools when using the upstream model API. */
@@ -552,6 +554,7 @@ interface TurnState {
   limitTimer?: ReturnType<typeof setTimeout>
   startupTimer?: ReturnType<typeof setTimeout>
   handle: LlmHandle
+  modelAttempt?: ModelAttempt
   partial: string
   verbose: boolean
   /** Владелец хода (для фильтрации broadcast/active по пользователю). */
@@ -619,6 +622,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     void chain.finally(() => inflight.delete(chain))
   }
   const now = deps.now ?? (() => Date.now())
+  const availability = deps.availability ?? new ModelAvailability(now)
 
   function broadcast(m: ServerMessage, ownerUserId: string): void {
     // Admission failures have no assistant message for Lab to poll.
@@ -1306,6 +1310,14 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const catalogModel = provider === 'claude' ? CLAUDE_MODELS.find(item => item.id === permittedModel) : undefined
     const model = isolation && selectedModel ? selectedModel
       : catalogModel?.cliId ?? permittedModel
+    const runnerUrl = resolvedEngine.engine?.baseUrl
+    if (availability.blocked(provider, model, runnerUrl)) {
+      starting.delete(conversationId)
+      const message = modelUnavailableMessage(model)
+      await rejectStart(message, true)
+      stages.close('error', undefined, undefined, 'model_unavailable', undefined, 'switch_model', message)
+      return
+    }
     // Preserve the approved version even when a legacy runner reports a family alias.
     pinnedClaude = provider === 'claude' && !isolation && /^claude-(haiku|sonnet|opus|fable)-\d/.test(model)
     assemblyStage.row.provider = provider
@@ -2459,6 +2471,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         },
         onDone: async (text, rawMeta) => {
           if (turn.done) return
+          turn.modelAttempt?.('success')
           const rest = maskDelta('', true)
           if (rest) turn.partial += titleStream ? titleStream.push(rest) : rest
           text = variables.mask(text)
@@ -2748,6 +2761,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           const lostThread = !!sessionId && ((provider === 'codex' && isLostCodexThread(message))
             || (!!deps.chatModelApi && provider === 'claude' && isLostClaudeSession(message)))
           const reason = budget.limit() ?? forcedReason ?? (lostThread || busy ? 'runner_unavailable' : errorReason(message))
+          turn.modelAttempt?.(reason === 'model_unavailable' ? reason : 'unknown')
+          if (reason === 'model_unavailable') message = modelUnavailableMessage(model)
           const limits = budget.snapshot()
           // Only durable requests can replay the original, unconsumed mode prefix.
           const retryMode = command && req.messageId && (req.fromQueue || makeChat) && !turn.partial
@@ -3184,6 +3199,12 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       }
       request.prompt = variables.mask(request.prompt)
       if (request.systemPrompt) request.systemPrompt = variables.mask(request.systemPrompt)
+      const attempt = availability.begin(provider, model, runnerUrl)
+      if (attempt === false) {
+        await handlers.onError('model_unavailable')
+        return
+      }
+      turn.modelAttempt = attempt
       turn.handle = stageClient.send(request, handlers)
       try { req.onHistorySent?.(Math.max(0, (coldHistory?.retained ?? 0) - 1)) } catch { /* Optional observer. */ }
     } catch (error) {
@@ -3232,7 +3253,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
    * хода (готово, ошибка, отмена, остановка сервера) — иначе каждый отменённый
    * ход оставляет живые токены, по которым можно действовать от его имени.
    */
-  function releaseTurnTools(turn: Pick<TurnState, 'releaseBuiltins' | 'releaseCatalog' | 'limitTimer' | 'startupTimer' | 'closeWeb' | 'closeStageTools' | 'keepFiles' | 'kbToolToken' | 'historyToolGrantId' | 'remoteFileToken'>): void {
+  function releaseTurnTools(turn: Pick<TurnState, 'modelAttempt' | 'releaseBuiltins' | 'releaseCatalog' | 'limitTimer' | 'startupTimer' | 'closeWeb' | 'closeStageTools' | 'keepFiles' | 'kbToolToken' | 'historyToolGrantId' | 'remoteFileToken'>): void {
+    turn.modelAttempt?.('unknown')
     turn.keepFiles?.()
     turn.keepFiles = undefined
     turn.releaseBuiltins?.()

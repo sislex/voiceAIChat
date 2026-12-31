@@ -36,7 +36,7 @@ import { clientMessages, loadsServiceData } from '../serviceData.js'
 import { join } from 'node:path'
 import { answerPreferences, ageFromBirth, agentsChainDirs, approxTokens, compareContextBlocks, promptCostUsd, personalizationLabels, personalizationPromptBlock, projectContextBlock, promptBlock, taskContextBlock } from '../prompt/contextBlocks.js'
 import type { FastifyInstance, FastifyReply } from 'fastify'
-import { WEB_INSTRUCTION_CONTEXT_ID, WEB_MODE_CONTEXT_ID, REST, CONVERSATION_STATUSES, type ConversationStatus, ccResumeMessages, ccResumeTitle, ccTimeLabel, cxResumeMessages, cxResumeTitle, cxTimeLabel, type AddMessageArgs, type DesktopMigrationBundle, type Settings, type UsageUnit, type UserProfileInfo, type SecurityEvent, effectiveChatInstructions, designPromptLines, taskMakeSources, makeDesignPreviewUrl, instructionContextId, instructionText, resumeSessionIdFor, resolveModeGraph, contextLockReason, isContextDisabled, isContextToggleable, effectiveDisabledContext, toolNameForContextId, REQUIRED_ONLY_CONTEXT_ID, sanitizeSettingsPatch, kbToolHint, MAKE_ASSISTANT_HINT, KANBAN_ASSISTANT_HINT, firstAllowedProvider, isProviderAllowed, CLAUDE_MODELS, CODEX_MODELS, filterSecurityGroup, isWorkspaceAssistantMode, sharedModeAvailable, type SharedMode } from '@voicechat/shared'
+import { WEB_INSTRUCTION_CONTEXT_ID, WEB_MODE_CONTEXT_ID, REST, CONVERSATION_STATUSES, type ConversationStatus, ccResumeMessages, ccResumeTitle, ccTimeLabel, cxResumeMessages, cxResumeTitle, cxTimeLabel, type AddMessageArgs, type DesktopMigrationBundle, type Settings, type UsageUnit, type UserProfileInfo, type SecurityEvent, effectiveChatInstructions, designPromptLines, taskMakeSources, makeDesignPreviewUrl, instructionContextId, instructionText, resumeSessionIdFor, resolveModeGraph, contextLockReason, isContextDisabled, isContextToggleable, effectiveDisabledContext, toolNameForContextId, REQUIRED_ONLY_CONTEXT_ID, sanitizeSettingsPatch, kbToolHint, MAKE_ASSISTANT_HINT, KANBAN_ASSISTANT_HINT, allowedModels, firstAllowedProvider, isProviderAllowed, CLAUDE_MODELS, CODEX_MODELS, filterSecurityGroup, isWorkspaceAssistantMode, sharedModeAvailable, type SharedMode } from '@voicechat/shared'
 import { type AgentInfo } from '@sislexa/agent-contracts'
 import { previewToolHint } from '@voicechat/browser-contracts/previewActions'
 import { registerTurnDiagnosis } from './turnDiagnosis.js'
@@ -979,6 +979,7 @@ export async function registerRest(
     studioCart?: import('../studio/cartExecution.js').CartProvider
     siteUsage?: import('../siteUsage.js').SiteUsage
     modelTokenUsage?: (login: string, from?: number, to?: number) => Array<{ sid: string; tenantId: string; actualMicroUsd: number; requests: number }>
+    availability?: import('../llm/modelAvailability.js').ModelAvailability
     chatModels?: ChatModelPolicy
     webEnabled?: boolean
     chatTextOnly?: boolean
@@ -2405,6 +2406,13 @@ export async function registerRest(
   registerStudioModeRoutes(app, db)
   app.get(REST.settings, async (req) => settingsWithLiveAgents(uid(req)))
   const myLlmAccess = async (req: Parameters<typeof uid>[0]) => deploymentModelAccess(await db.identity.getUserLlmAccess(uid(req)), opts.chatModels)
+  app.get(REST.chatModels, async req => {
+    const access = await myLlmAccess(req)
+    const models = (['claude', 'codex'] as const).flatMap(kind => allowedModels(access, kind).map(m => ({ ...m, kind })))
+    const settings = await db.settings.getSettings(uid(req))
+    const { engine } = await db.llm.resolveLlmEngine(settings.llmEngineId, 'claude', req.user!.role)
+    return { models: await opts.availability?.catalog(models, engine?.baseUrl) ?? models }
+  })
   app.get(REST.llmAccess, myLlmAccess)
   app.get(REST.meLlmAccess, myLlmAccess)
 

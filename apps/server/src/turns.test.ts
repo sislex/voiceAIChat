@@ -5,6 +5,7 @@ import type { StageTool } from './roles/stageTool.js'
 import { afterEach, describe, it, expect, onTestFinished, vi } from 'vitest'
 import { TOOL_TRANSIT_UNAVAILABLE_MESSAGE } from './llm/remoteClient.js'
 import { LabEffects } from './lab/effects.js'
+import { ModelAvailability } from './llm/modelAvailability.js'
 import { createTurnManager, modelNameHint, ProjectMainSnapshotCoordinator, isLostCodexThread, TOOL_FREE_TURN_HINT, USER_MESSAGE_MARK, CURRENT_MESSAGE_TAIL, currentMessageTail } from './turns.js'
 import { VoiceChatDb } from './db/database.js'
 import { STOPPED_EMPTY_NOTE, STOPPED_PARTIAL_NOTE } from './db/repos/chat.js'
@@ -2980,6 +2981,44 @@ describe('turns: управляемая персистентная очеред�
       expect(errors).toHaveLength(1)
       expect((await db.chat.turnStages(U, id))?.stages.filter(row => row.kind === 'model')).toMatchObject([
         { attempt: 1, errorReason: 'provider_busy', recovery: 'retry' }, { attempt: 2, errorReason: 'provider_busy', recovery: 'switch_model' }])
+    } finally { await db.close() }
+  })
+
+  it('keeps the question and refuses the other m5 model until one recovery attempt succeeds', async () => {
+    const db = await freshDb()
+    try {
+      let time = 0
+      const availability = new ModelAvailability(() => time)
+      const llm = controlled(), errors: string[] = []
+      const turns = createTurnManager({ db, claude: llm.client, availability })
+      turns.subscribe(message => { if (message.t === 'claude.error') errors.push(message.message) })
+      const qwen = 'qwen-4-35b-a3b-direct', inkling = 'inkling-2-mini-direct'
+      async function send(model: typeof qwen | typeof inkling) {
+        await db.settings.saveSettings(U, { ...await db.settings.getSettings(U), llmProvider: 'claude', model })
+        const { id } = await db.chat.createConversation(U, 'Local')
+        const msg = await db.chat.addMessage(U, id, 'u1', 'Question', '10:00')
+        await turns.start({ userId: U, conversationId: id, messageId: msg.id, segments: [{ speakerId: 1, text: msg.text }] })
+        return id
+      }
+      const first = await send(qwen)
+      await llm.handlers[0]!.onError('Model endpoint is unreachable: fetch failed')
+      await turns.idle()
+      expect((await db.chat.turnStages(U, first))?.stages.find(row => row.kind === 'model')).toMatchObject({
+        errorReason: 'model_unavailable', recovery: 'switch_model' })
+      expect(availability.blocked('claude', inkling)).toBe(true)
+      time = 59_999
+      const second = await send(inkling)
+      expect(llm.requests).toHaveLength(1)
+      expect(errors).toEqual([expect.stringContaining('Модель Qwen 4 сейчас недоступна'),
+        expect.stringContaining('Модель Inkling 2 mini сейчас недоступна')])
+      expect(await db.chat.listMessages(U, second)).toContainEqual(expect.objectContaining({ text: 'Question' }))
+      time++
+      await send(inkling)
+      await send(qwen)
+      expect(llm.requests).toHaveLength(2)
+      await llm.handlers[1]!.onDone('Recovered')
+      await turns.idle()
+      expect(availability.blocked('claude', qwen)).toBe(false)
     } finally { await db.close() }
   })
 

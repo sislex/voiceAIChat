@@ -1,3 +1,5 @@
+import { ModelAvailability, type ModelAttempt } from '../llm/modelAvailability.js'
+import { errorReason } from '../turnRecovery.js'
 import { randomUUID } from 'node:crypto'
 import { PassThrough } from 'node:stream'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
@@ -21,6 +23,7 @@ interface Options {
   sessions: BillingSessions
   claude: LlmClient
   codex?: LlmClient
+  availability?: ModelAvailability
   chatModels?: ChatModelPolicy
   concurrency?: number
   requestsPerMinute?: number
@@ -37,6 +40,7 @@ const positive = (value: number | undefined, fallback: number) =>
 
 /** The only public runner operations; no wildcard forwarding to the private service. */
 export function registerModelRunner(app: FastifyInstance, opts: Options): void {
+  const availability = opts.availability ?? new ModelAvailability()
   const active = new Map<string, { sid: string; operationId?: string; cancel(): void }>()
   const windows = new Map<string, { start: number; count: number }>()
   const concurrency = positive(opts.concurrency, 4)
@@ -76,7 +80,9 @@ export function registerModelRunner(app: FastifyInstance, opts: Options): void {
         engines.push({ id: 'default:' + kind, name: kind, kind, isDefault: true })
       }
     }
-    return { models: Object.entries(models).flatMap(([kind, items]) => items.map(model => ({ ...model, kind }))),
+    const { engine } = await opts.db.llm.resolveLlmEngine(undefined, 'claude', req.user.role)
+    const items = (['claude', 'codex'] as const).flatMap(kind => models[kind].map(model => ({ ...model, kind })))
+    return { models: await availability.catalog(items, engine?.baseUrl),
       engines: engines.filter(engine => models[engine.kind].length > 0) }
   })
   app.delete<{ Params: { id: string } }>(MODEL_API_PREFIX + 'run/:id', async (req, reply) => {
@@ -134,6 +140,7 @@ export function registerModelRunner(app: FastifyInstance, opts: Options): void {
     let handle: LlmHandle | undefined, cancelled = false
     const stream = new PassThrough()
     let closeWeb: (() => void) | undefined
+    let modelAttempt: ModelAttempt | undefined
     let transitClosed = false
     const release = () => {
       closeWeb?.()
@@ -147,6 +154,7 @@ export function registerModelRunner(app: FastifyInstance, opts: Options): void {
     }
     const cancel = () => {
       if (cancelled) return
+      modelAttempt?.('unknown')
       cancelled = true; handle?.cancel(); release()
       if (!stream.writableEnded) stream.end(dispatched && !exit ? JSON.stringify({ t: 'exit', code: null }) + '\n' : undefined)
       if (!dispatched && !failed && !reply.sent && !reply.raw.headersSent && !reply.raw.destroyed) {
@@ -161,6 +169,7 @@ export function registerModelRunner(app: FastifyInstance, opts: Options): void {
     const fail = (status: number, reason: string) => {
       if (failed) return
       failed = true
+      modelAttempt?.('unknown')
       release()
       if (dispatched) { if (!stream.destroyed) stream.end(JSON.stringify({ t: 'exit', code: 1 }) + '\n'); return }
       if (!reply.sent) reply.code(status).send({ error: reason })
@@ -230,6 +239,9 @@ export function registerModelRunner(app: FastifyInstance, opts: Options): void {
           ? { reasoningEffort: body.reasoningEffort as LlmRequest['reasoningEffort'] } : {})
       }
       if (cancelled) return
+      const attempt = availability.begin(body.kind, model!, resolved.engine?.baseUrl)
+      if (attempt === false) return fail(503, 'model_unavailable')
+      modelAttempt = attempt
       handle = opts.accounting.wrap(client, {
         login: user.name, session, originModuleId: 'chat', modelApi: true, modelApiRunId: runId, engineId: resolved.engine?.id,
         application: { version: 1, originApplicationId: 'core', executorApplicationId: 'core', tokenId: token.sid, delegationId: null },
@@ -250,12 +262,17 @@ export function registerModelRunner(app: FastifyInstance, opts: Options): void {
       }).send(request, {
         onDelta() {}, onSession() {},
         onDone(text, meta) {
+          modelAttempt?.('success')
           if (!exit) console.warn('[model-api] run finished without an exit frame', JSON.stringify({ runId, kind: body.kind, text: String(text ?? '').slice(0, 300), meta }))
           release()
           if (!exit && !stream.writableEnded) stream.write(JSON.stringify({ t: 'exit', code: 1 }) + '\n')
           stream.end()
         },
         onError(message) {
+          const offline = errorReason(message) === 'model_unavailable'
+          modelAttempt?.(offline ? 'model_unavailable' : 'unknown')
+          if (offline && !dispatched) return fail(503, 'model_unavailable')
+          if (offline && !exit) stream.write(JSON.stringify({ t: 'err', s: 'model_unavailable' }) + '\n')
           // HTTP failures before the first runner frame need a safe stream marker.
           console.warn('[model-api] run failed', JSON.stringify({ runId, kind: body.kind, dispatched, message: String(message).slice(0, 500) }))
           if (!dispatched) { fail(503, 'runner_unavailable'); return }

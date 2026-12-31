@@ -10,8 +10,8 @@ export function errorReason(message: string): TurnErrorReason {
   if (/cancelled|canceled|aborted|отменен|отменён/.test(value)) return 'cancelled'
   if (/budget.exhausted|insufficient.credit|бюджет.*исчерпан/.test(value)) return 'budget_exhausted'
   if (/limit.reached|limit.exceeded|rate.limit|лимит.*исчерпан|слишком много одновременных ходов|ошибку 429/.test(value)) return 'limit_reached'
-  // The runner answered, but the machine with the model did not. Checked first: the detail may name a timeout or a refused connection.
-  if (/model endpoint is unreachable|модель .*сейчас недоступна/.test(value)) return 'model_unavailable'
+  // The runner replied. The detail may itself mention a timeout or ECONNREFUSED.
+  if (/model endpoint is unreachable|\bmodel_unavailable\b|модель .*сейчас недоступна/.test(value)) return 'model_unavailable'
   if (/timeout|timed out|etimedout|тайм-аут/.test(value)) return 'timeout'
   if (/runner_error|runner.*(unavailable|offline|not available|not connected)|no available runner|econnrefused|исполнитель.*(?:недоступен|не настроен|вернул ошибку 50[234])|нет доступного исполнителя|адрес исполнителя.*не разрешается|не удалось связаться с исполнителем|канал инструментов.*недоступен/.test(value)) return 'runner_unavailable'
   if (/disconnect|connection.*(lost|closed|reset)|econnreset|socket hang up|соединение.*(потеряно|разорвано|оборвалось)/.test(value)) return 'connection_lost'

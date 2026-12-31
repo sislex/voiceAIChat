@@ -13,6 +13,9 @@ it('normalizes only the contracted reasons', () => {
   expect(TURN_ERROR_REASONS).toEqual(['timeout', 'runner_unavailable', 'connection_lost',
     'budget_exhausted', 'limit_reached', 'cancelled', 'tool_failed', 'provider_busy', 'model_unavailable', 'unknown'])
   for (const reason of TURN_ERROR_REASONS) expect(errorReason(reason)).toBe(reason)
+  const offline = errorReason('Model endpoint is unreachable: connect timeout')
+  expect(offline).toBe('model_unavailable')
+  expect(recoveryDecision(offline, 1, limits)).toBe('switch_model')
   expect(errorReason('missing_result')).toBe('tool_failed')
   expect(errorReason('runner_error')).toBe('runner_unavailable')
   expect(errorReason('stream disconnected before completion')).toBe('connection_lost')
