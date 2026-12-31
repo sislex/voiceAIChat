@@ -33,6 +33,10 @@ const liveReadTools: Partial<Record<Slot, string[]>> = {
 /** Tools that reach only the stands of the conversation; an attempt with files has one stand, its own copy. */
 const copyTools = ['stands_list', 'stand_files', 'stand_check', 'stand_git']
 
+/** Changes of the files Make keeps for the conversation itself, and checks of them. */
+const workshopTools = ['make_apply_changes', 'make_edit_file', 'make_write_file', 'make_import_file', 'make_delete_file', 'make_rename_file',
+  'make_check', 'make_remember', 'make_notes_read', 'make_notes_update', 'make_read_binary', 'make_ui_catalog', 'stands_list']
+
 export function labEffect(slot: Slot, name: string): LabToolEffect {
   if (slot === 'kbMcpUrl' && operatorToolLevel(name) === 'read') return 'read'
   if (slot === 'remote' && (name === 'write' || name === 'edit')) return 'sandbox'
@@ -50,6 +54,8 @@ export class LabEffects {
   get preventsRetry() { return this.blocked || !!this.isolation.allowedEffects?.length }
   /** The only stand of the conversation is a disposable copy: its files may be changed. */
   copy: { number: number } | null = null
+  /** The conversation has its own disposable copy of the project files of Make. */
+  workshop = false
   /** A background repeat reads the files of the machine as the turn of the user did; it still changes nothing. */
   liveReads = false
   private pending = new Set<Promise<unknown>>()
@@ -132,6 +138,9 @@ export class LabEffects {
       return dispatch(pinned)
     }
     if (this.copy && slot === 'makeMcpUrl' && copyTools.includes(name)) return dispatch()
+    // With a project the notes are those of the project, not of the copy.
+    if (this.workshop && slot === 'makeMcpUrl' && workshopTools.includes(name) && args.projectId === undefined) return dispatch()
+    if (this.workshop && slot === 'remote' && (name === 'attachment_to_make' || name === 'machine_to_make')) return dispatch()
     if (this.liveReads && liveReadTools[slot]?.includes(name)) return dispatch()
     let effect = labEffect(slot, name)
     const file = slot === 'remote' && ['read', 'grep', 'write', 'edit'].includes(name)

@@ -162,7 +162,7 @@ import { StandDeliveries } from './makeBridge/standDeliveries.js'
 import { StandDeliveryCoordinator, type StandDeliveryIntegration } from './makeBridge/standDeliveryCoordinator.js'
 import { registerStandDeliveryRoutes } from './routes/standDeliveries.js'
 import { MakeRequestAuthority } from './makeBridge/requestAuthority.js'
-import { createRemoteMake } from './makeBridge/remote.js'
+import { createRemoteMake, type MakeTrialFiles, type MakeTrialOperation } from './makeBridge/remote.js'
 import { createSharedServiceAuthority } from './auth/sharedServiceCallers.js'
 import { AttemptFiles } from './lab/attemptFiles.js'
 import { externalMcpUrls, externalServiceFetch, externalTaskMakeSources } from './sharedServices/externalService.js'
@@ -613,10 +613,12 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     const remote = createRemoteMake({ makeUrl: url, token: serviceToken, mcpSecret: ticketOptions.mcpSecrets?.make ?? '', fetchImpl: externalServiceFetch({
       application: 'make', coreId: deployment.coreId, serviceToken, delegations: ticketStore.delegations,
       userOf: async (method, args) => {
-        if (!['promptContext', 'listFiles'].includes(method) || typeof args[0] !== 'string') return undefined
-        const owner = await makeCore.conversationOwner(args[0])
+        const trial = method === 'trialFiles' ? args[0] as MakeTrialOperation : undefined
+        const id = trial ? trial.op === 'copy' ? trial.to : trial.conversationId : ['promptContext', 'listFiles'].includes(method) ? args[0] : undefined
+        if (typeof id !== 'string') return undefined
+        const owner = await makeCore.conversationOwner(id)
         if (!owner) return undefined
-        const conversation = await db.chat.getConversation(owner, args[0])
+        const conversation = await db.chat.getConversation(owner, id)
         return { userId: owner, tenantId: conversation?.tenantId ?? null }
       }
     }) })
@@ -1453,7 +1455,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   const makeExternalUrl = externalApplicationUrl('make')
   const makeServiceToken = ticketOptions.serviceTokens?.make
   const makeExternal = !!(makeExternalUrl && makeServiceToken)
-  const make: { service: MakeService; hub: MakeHub; register?: (app: FastifyInstance) => void } = makeExternal
+  const make: { service: MakeService & { trialFiles?: MakeTrialFiles }; hub: MakeHub; register?: (app: FastifyInstance) => void } = makeExternal
     ? externalMake(makeExternalUrl!, makeServiceToken!)
     : opts.config.makeMode === 'off' ? disabledMake() : makeRemote
     ? createRemoteMake({ makeUrl: opts.config.makeUrl!, token: managedMake?.token ?? opts.config.internalToken!, fetchImpl: managedMake?.fetchImpl, mcpSecret, mcpBaseUrl: makeMcpBaseUrl })
@@ -2462,6 +2464,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   registerIntegrationTokenRoutes(app, db)
   registerLabMcp(app)
   const attemptFiles = new AttemptFiles({ code: (user, stand, input) => userStands.code(user, stand, input),
+    workshop: make.service.trialFiles,
     makeUrl(userId, conversationId) {
       const turnId = randomUUID(), external = externalMcpUrl('make', { userId, conversationId, turnId })
       return external || opts.config.makeMode !== 'off' ? `${external ?? makeMcpBaseUrl}&conv=${encodeURIComponent(conversationId)}&turn=${turnId}` : undefined

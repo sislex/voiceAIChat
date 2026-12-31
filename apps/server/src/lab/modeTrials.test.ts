@@ -203,6 +203,32 @@ it('does not judge a change that the repeat had no files for, also in records sa
   expect(comparableTrial(withFiles)).toBe(withFiles)
 })
 
+it('repeats a request of Make in a copy of its files, as a Make conversation with the recent pictures', async () => {
+  const close = vi.fn(async () => ({ changes: [{ path: 'index.html', status: 'changed', added: 2, removed: 0 }], diff: '+repeat', cut: false }))
+  const files = { copiesWorkshop: true, source: async () => null, openWorkshop: vi.fn(async () => ({ close })),
+    workshopChanges: vi.fn(async () => ({ changes: [{ path: 'index.html', status: 'changed', added: 1, removed: 1 }], diff: '+own', cut: false })) }
+  const { trials } = service({}, files)
+  await trials.save(ON)
+  const { id } = await db.chat.createConversation('ann', 'Site', 'make')
+  await db.chat.setConversationExecTarget('ann', id, null, undefined, undefined, 'claude', 'claude-sonnet-5-6')
+  const shot = (uploadId: string) => [{ uploadId, path: `/files/${uploadId}.png`, name: 'shot.png', mimeType: 'image/png', size: 10 }] as never
+  await db.chat.addMessage('ann', id, 'u0', 'Here is the page', '12:00', undefined, undefined, undefined, shot('shot-1'))
+  await db.chat.addMessage('ann', id, 'u0', 'Move the button', '12:01', undefined, undefined, undefined, shot('shot-2'))
+  await db.chat.addMessage('ann', id, 'ai', 'Moved', '12:02', 'claude', { turnId: 'turn-1', durationMs: 1_000, costUsd: .1, model: 'claude-sonnet-5-6', makeSnapshotId: 'before' })
+  let repeat: Awaited<ReturnType<typeof db.chat.getConversation>> = null
+  during = async request => {
+    repeat = await db.chat.getConversation('ann', request.conversationId)
+    const relay = vi.fn(async () => 'done')
+    expect(await labEffects(request.conversationId)!.call('makeMcpUrl', 'make_edit_file', {}, relay)).toBe('done')
+  }
+  expect(await settle(trials, id)).toMatchObject({ status: 'compared', place: 'make', main: { files: 1 }, other: { files: 1 } })
+  expect(repeat).toMatchObject({ assistantKind: 'make', assistantMode: 'make' })
+  expect(files.openWorkshop).toHaveBeenCalledWith(id, starts[0]!.conversationId, 'before')
+  expect(starts[0]).toMatchObject({ attachments: ['shot-1', 'shot-2'], attachmentSource: id })
+  expect(prompts[0]).toContain('+own'); expect(prompts[0]).toContain('+repeat')
+  expect(close).toHaveBeenCalledOnce()
+})
+
 it('counts requests that are not repeated with the reason', async () => {
   const { trials, start } = service()
   await trials.save({ ...ON, dailyBudgetUsd: 0 })

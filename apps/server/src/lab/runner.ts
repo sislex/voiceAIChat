@@ -328,9 +328,9 @@ export function createLab(deps: LabDeps): Lab {
     const replay = run.source ? replayInput(await deps.db.chat.replaySnapshot(userId, run.source), variant.capabilities) : undefined
     if (typeof replay === 'string') return finish(run, 'error', { error: replay })
     if (state.cancelled) return finish(run, 'cancelled', {})
-    const source = spec.answer?.files
+    const source = spec.answer?.files, workshop = spec.answer?.workshop
     const title = `Лаборатория · ${spec.name} · ${task.title} · ${variant.title ?? variant.id}`.slice(0, 120)
-    const conversation = await deps.db.chat.createConversation(userId, title, source ? 'make' : null, spec.projectId, undefined, state.billingSession?.tenantId)
+    const conversation = await deps.db.chat.createConversation(userId, title, source || workshop ? 'make' : null, spec.projectId, undefined, state.billingSession?.tenantId)
     run.conversationId = conversation.id
     state.active.set(run.id, conversation.id)
     const sandbox = await LabEffects.create(conversation.id, !!spec.rehearsal, !!replay, variant.execTarget, state.demoSource,
@@ -339,6 +339,11 @@ export function createLab(deps: LabDeps): Lab {
       try { copies.set(run.id, await deps.files!.open(userId, conversation.id, source, spec.answer!.turnId)) }
       catch (error) { return finish(run, 'error', { error: error instanceof Error ? error.message : String(error) }) }
       sandbox.copy = { number: source.number }
+    }
+    if (workshop) {
+      try { copies.set(run.id, await deps.files!.openWorkshop(spec.answer!.conversationId, conversation.id, workshop.snapshotId)) }
+      catch (error) { return finish(run, 'error', { error: 'Копия файлов не создана: ' + (error instanceof Error ? error.message : String(error)) }) }
+      sandbox.workshop = true
     }
     sandbox.liveReads = !!spec.trial
     // The repeat is not a conversation of the user: it never shows up among the open ones.
@@ -361,7 +366,7 @@ export function createLab(deps: LabDeps): Lab {
     const sharedMode = variant.sharedModeId ? await deps.db.settings.getSharedMode(variant.sharedModeId) : null
     if (variant.sharedModeId && (!sharedMode || !sharedModeAvailable(sharedMode, await sharedModeViewer(deps.db, userId))))
       return finish(run, 'error', { error: 'Общий мод недоступен: ' + variant.sharedModeId })
-    await deps.db.chat.setConversationAssistantMode(userId, conversation.id, variant.assistantMode, sharedMode?.id ?? null)
+    await deps.db.chat.setConversationAssistantMode(userId, conversation.id, workshop ? 'make' : variant.assistantMode, sharedMode?.id ?? null)
     const disabled = [...new Set([...(sharedMode?.disabled ?? []), ...(variant.disabledContext ?? [])])].filter(isContextToggleable)
     if (disabled.length) await deps.db.chat.replaceConversationDisabledContext(userId, conversation.id, disabled, userId)
     if (!replay && variant.capabilities) { setCapabilityDraft(conversation.id, variant.capabilities); drafts.set(run.id, conversation.id) }
