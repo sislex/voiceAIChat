@@ -917,6 +917,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   const storageRuntime = opts.config.fileStorage?.mode === 'embedded'
     ? await createStorageRuntime(db, opts.config.fileStorage, opts.storageNodes)
     : opts.config.fileStorage?.mode === 'remote' ? await createRemoteStorageRuntime(opts.config.fileStorage, oauth?.storageToken) : undefined
+  if (siteTariffs && storageRuntime && 'setTariffQuota' in storageRuntime) siteTariffs.connectStorage(storageRuntime.setTariffQuota)
   const uploads = new UploadStore(join(opts.config.dataDir, 'uploads'), {
     save: upload => db.chat.saveUploadRecord({ id: upload.id, userId: upload.ownerId, conversationId: upload.conversationId, record: JSON.stringify(upload), createdAt: upload.createdAt }),
     remove: id => db.chat.deleteUploadRecord(id)

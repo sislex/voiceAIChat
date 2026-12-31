@@ -141,5 +141,13 @@ export async function createRemoteStorageRuntime(config: FileStorageConfig, user
     async copy(u:string,s:string,from:string,to:string,options:WriteStorageFileOptions={}) { const entry=await statFile(u,s,from); const opened=await openFile(u,s,from); return writeFile(u,s,to,opened.stream,{...options,mimeType:entry.mimeType,size:entry.size}) },
     async expireUploads() {},
   } as unknown as FileStorageService
-  return {service, async close() { /* global fetch pool is process-owned */ }}
+  /** Reports the plan limit of a person (null: no plan); Storage ignores a revision older than the stored one. */
+  async function setTariffQuota(user: string, quotaBytes: number | null, revision: number) {
+    const response = await fetch(base + '/internal/v1/tariff-quota', { method: 'PUT', redirect: 'error', signal: AbortSignal.timeout(5_000),
+      headers: await headers(user, { 'content-type': 'application/json' }), body: JSON.stringify({ quotaBytes, revision }) })
+    await response.body?.cancel()
+    // 409: another request already stored a newer limit.
+    if (!response.ok && response.status !== 409) throw new Error(`storage tariff quota: HTTP ${response.status}`)
+  }
+  return {service, setTariffQuota, async close() { /* global fetch pool is process-owned */ }}
 }

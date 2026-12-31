@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, it } from 'vitest'
+import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { createServer, type Server } from 'node:http'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -81,4 +81,17 @@ it('preserves Core conditional GET behavior without opening the upstream body', 
   expect(seen.slice(before)).toHaveLength(1)
   expect(seen.at(-1)).toMatchObject({user:'alice',tenant:'tenant-1'})
   await app.close()
+})
+
+it('reports a plan limit, accepts a newer stored one and surfaces other failures', async () => {
+  const calls: Array<{ url: string; init: RequestInit }> = []
+  let status = 200
+  const mock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => { calls.push({ url: String(url), init: init! }); return new Response('{}', { status }) })
+  try {
+    await runtime.setTariffQuota('alice', 2048, 7)
+    expect(calls[0]!.url).toBe('http://127.0.0.1:18799/internal/v1/tariff-quota')
+    expect(calls[0]!.init).toMatchObject({ method: 'PUT', body: '{"quotaBytes":2048,"revision":7}', headers: { authorization: 'Bearer service-secret', 'x-sislexa-user': 'alice' } })
+    status = 409; await runtime.setTariffQuota('alice', null, 6)
+    status = 503; await expect(runtime.setTariffQuota('alice', null, 8)).rejects.toThrow('HTTP 503')
+  } finally { mock.mockRestore() }
 })

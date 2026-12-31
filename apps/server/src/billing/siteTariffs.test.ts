@@ -50,6 +50,26 @@ it('captures Identity assignment before the first balance read and estimates per
     estimatedReplies: { sonnet: 100 } })
 })
 
+it('reports the plan storage limit once per change, on expiry, and again after a failure', async () => {
+  const { get, post, tick, siteTariffs } = await fixture()
+  const sent: Array<[string, number | null]> = []
+  let fail = false
+  siteTariffs.connectStorage(async (login, quota) => { sent.push([login, quota]); if (fail) throw Error('offline') })
+  await get(); await get()
+  expect(sent).toEqual([['alice', null]])
+  fail = true
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  expect((await post('trial')).statusCode).toBe(200)
+  await vi.waitFor(() => expect(warn).toHaveBeenCalled())
+  warn.mockRestore()
+  fail = false
+  await get(); await get()
+  expect(sent.slice(1)).toEqual([['alice', 2 * 1024 ** 3], ['alice', 2 * 1024 ** 3]])
+  tick(40 * DAY)
+  expect(await get()).toMatchObject({ plan: 'free' })
+  expect(sent.at(-1)).toEqual(['alice', null])
+})
+
 it('resets Sonnet on local Monday, counts it against lifetime and never banks unused weeks', async () => {
   const { get, db, siteTariffs: t, tick } = await fixture()
   await db.identity.setUserEmail('alice', 'alice@example.org')
