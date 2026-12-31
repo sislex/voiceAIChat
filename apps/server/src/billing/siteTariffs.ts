@@ -14,7 +14,7 @@ const defaults = {
   proGift: 10000000, maxGift: 20000000, giftDays: 60,
   freePrice: 0, startPrice: 5000000, proPrice: 15000000, maxPrice: 49000000,
   proYear: 150000000, maxYear: 490000000,
-  freeStorage: 104857600, startStorage: 104857600, proStorage: 104857600, maxStorage: 104857600,
+  freeStorage: 104857600, startStorage: 2 * 1024 ** 3, proStorage: 20 * 1024 ** 3, maxStorage: 100 * 1024 ** 3,
   cheapAverage: 5000, strongAverage: 50000, averages: {} as Record<string, number>,
   lifetime: 10000000, personReserve: 300000, siteMonthly: 100000000,
   start: 3000000, pro: 10000000, max: 35000000,
@@ -284,7 +284,26 @@ function balances(r: Rules, account: Account, verified: boolean, at: number, row
 export function registerSiteTariffs(app: FastifyInstance, db: VoiceChatDb, rules: Rules, models?: ChatModelPolicy, now = Date.now) {
   const dates = calendar(rules.timeZone)
   const { day, midnight } = dates
-  const resolve = accounts(db, rules, dates)
+  const resolveAccount = accounts(db, rules, dates)
+  type SendQuota = (login: string, quotaBytes: number | null, revision: number) => Promise<void>
+  let sendQuota: SendQuota | undefined
+  const reported = new Map<string, number | null>()
+  // Storage holds the plan limit of every site. Reads repeat it after a restart, an expiry or a failure;
+  // an unavailable Storage never blocks a chat.
+  function reportQuota(login: string, plan: SitePlan, at: number) {
+    const quota = plan === 'free' ? null : rules[`${plan}Storage`]
+    if (!sendQuota || reported.get(login) === quota) return
+    reported.set(login, quota)
+    void sendQuota(login, quota, at).catch(error => {
+      if (reported.get(login) === quota) reported.delete(login)
+      console.warn('[site-tariffs] storage limit not sent', error instanceof Error ? error.message : error)
+    })
+  }
+  const resolve: typeof resolveAccount = async (login, at, event, actor) => {
+    const result = await resolveAccount(login, at, event, actor)
+    reportQuota(login, result.state.period?.plan ?? 'free', at)
+    return result
+  }
   app.addHook('onReady', async () => { await initialize(db) })
   const catalog = models ?? [
     ...CLAUDE_MODELS.map(m => ({ provider: 'claude' as const, model: m.id })),
@@ -371,6 +390,7 @@ export function registerSiteTariffs(app: FastifyInstance, db: VoiceChatDb, rules
   })
 
   return {
+    connectStorage(send: SendQuota) { sendQuota = send },
     isLocal: (model: string) => bucket(model) === 'local',
     async checkChatLimits(login: string, model: string, turnId: string) {
       const at = now(), today = day(at), kind = bucket(model)
