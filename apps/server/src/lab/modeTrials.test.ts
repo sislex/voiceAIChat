@@ -21,14 +21,14 @@ let during: (request: StartTurnRequest) => Promise<void>
 const judge = { send(request, handlers) { prompts.push(request.prompt); handlers.onDone(judged, { costUsd: .01 } as TurnMeta); return { cancel() {} } } } as LlmClient
 
 /** The repeat is answered by a stand-in for the turn manager: it stores a reply as a real turn does. */
-function service(over: { random?: () => number } = {}) {
+function service(over: { random?: () => number } = {}, files?: unknown) {
   const start = vi.fn(async (request: StartTurnRequest) => {
     starts.push(request)
     await during(request)
     await db.chat.addMessage(request.userId, request.conversationId, 'ai', 'Repeated answer', '12:05', 'claude', { turnId: 'repeat', durationMs: 4_000, costUsd: .5, model: 'claude-sonnet-5-6' })
   })
-  const lab = createLab({ db, turns: { start, async cancel() {}, labRolesEnabled: true } as never, pollMs: 1 })
-  return { start, trials: new ModeTrials({ db, lab, check: checkLabSpec, release: '0.1.900', judge: { provider: 'claude', model: 'claude-haiku-5-5', client: judge }, random: () => .1, pollMs: 1, ...over }) }
+  const lab = createLab({ db, turns: { start, async cancel() {}, labRolesEnabled: true } as never, pollMs: 1, ...(files ? { files } : {}) } as never)
+  return { start, trials: new ModeTrials({ db, lab, check: checkLabSpec, release: '0.1.900', judge: { provider: 'claude', model: 'claude-haiku-5-5', client: judge }, random: () => .1, pollMs: 1, filesWaitMs: 1, ...over }) }
 }
 async function answered(text = 'What changed?', meta: Partial<TurnMeta> = {}, attachments?: never) {
   const { id } = await db.chat.createConversation('ann', 'Work')
@@ -164,6 +164,21 @@ it('compares a repeat that only looked at the browser state, an image or a web p
   }
   expect(await settle(trials, await answered())).toMatchObject({ status: 'compared' })
   expect(passed).toEqual(['status', 'image', 'web_fetch'])
+})
+
+it('waits for the files of the answer and does not repeat a change of the workshop files', async () => {
+  const source = vi.fn(async () => null)
+  const { trials, start } = service({}, { source })
+  await trials.save(ON)
+  const make = (await db.chat.createConversation('ann', 'Workshop', 'make')).id
+  await db.chat.setConversationExecTarget('ann', make, null, undefined, undefined, 'claude', 'claude-sonnet-5-6')
+  await db.chat.addMessage('ann', make, 'u0', 'Change the button', '12:00')
+  await db.chat.addMessage('ann', make, 'ai', 'Changed', '12:01', 'claude', { turnId: 'turn-1', durationMs: 1_000, costUsd: .1, model: 'claude-sonnet-5-6' })
+  await db.chat.recordTurnStage({ conversationId: make, turnId: 'turn-1', stageId: 'edit', attempt: 1, ordinal: 1, kind: 'tool', startedAt: 1_000, durationMs: 5, provider: null, model: null, status: 'completed',
+    errorReason: null, inputTokens: null, outputTokens: null, inputBytes: null, outputBytes: null, toolName: 'make:make_edit_file' } as TurnStage, 1_000)
+  expect(await settle(trials, make)).toMatchObject({ status: 'skipped', reason: 'Повтор не мог менять файлы', serviceCostUsd: 0 })
+  expect(source).toHaveBeenCalledTimes(3)
+  expect(start).not.toHaveBeenCalled()
 })
 
 it('does not count a verdict on an operation even when the repeat blocked nothing', async () => {

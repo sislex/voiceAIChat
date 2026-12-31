@@ -20,6 +20,11 @@ const MAX_QUEUE = 20
 /** Tools whose blocked call makes the answer incomparable are all of them except those that only look up. */
 const HARMLESS = /^(kb_|search$|document$|topics$|capability_load$)/
 
+/** Changes of the files Make keeps itself: only the folder of a stand can be copied for a repeat. */
+const WORKSHOP_CHANGE = /^(?:mcp__make__|make:)make_(?:apply_changes|edit_file|write_file|import_file|delete_file)$/
+/** The files of a finished turn are still being saved on the machine of the stand when the answer is ready. */
+const FILES_WAIT_MS = 10_000, FILES_TRIES = 3
+
 const needsAction = (effects?: BlockedEffect[]) => effects?.find(item => !HARMLESS.test(item.tool))
 
 export interface TrialJudge { provider: LlmProvider; model: string; client: LlmClient }
@@ -32,6 +37,7 @@ export interface ModeTrialsDeps {
   now?: () => number
   random?: () => number
   pollMs?: number
+  filesWaitMs?: number
   log?: (error: unknown, message: string) => void
 }
 
@@ -193,7 +199,11 @@ export class ModeTrials {
     if (typeof task === 'string') return { ...trial, status: 'skipped', reason: task === 'prompt_too_long' ? 'Просьба слишком длинная' : 'Просьба не найдена' }
     const { provider, model } = await this.chosenModel(userId, conversation, answer, trial.turnId)
     if ((provider !== 'claude' && provider !== 'codex') || !model) return failed('Модель неизвестна')
-    const source = conversation.assistantKind === 'make' && lab.files ? await lab.files.source(userId, conversation.id, trial.turnId).catch(() => null) : null
+    const source = conversation.assistantKind === 'make' && lab.files ? await this.filesOf(lab.files, userId, conversation.id, trial.turnId) : null
+    if (!source && conversation.assistantKind === 'make') {
+      const used = (await db.chat.turnStages(userId, conversation.id, trial.turnId))?.stages ?? []
+      if (used.some(row => row.toolName && WORKSHOP_CHANGE.test(row.toolName))) return { ...trial, status: 'skipped', reason: 'Повтор не мог менять файлы' }
+    }
     if (source) trial = { ...trial, main: { ...trial.main, files: source.files.changes.length } }
     const checked = await this.deps.check(db, userId, { name: 'Фоновое сравнение', projectId: conversation.projectId ?? null, tasks: [{ ...task, timeoutSeconds: TIMEOUT_SECONDS }], rehearsal: true,
       variants: [{ id: 'trial', title: 'Фоновое сравнение', provider, model, processing: mode, ...(conversation.sharedModeId ? { sharedModeId: conversation.sharedModeId } : {}),
@@ -232,6 +242,14 @@ export class ModeTrials {
     // The labels in the reason mean nothing without the hidden order.
     const verdict = judged.reason.replace(/(?<![\p{L}\d])([ABАВ])(?![\p{L}\d])/gu, (_all, letter: string) => names[letter === 'A' || letter === 'А' ? first : second])
     return { ...trial, status: 'compared', winner: judged.winner === 'equal' ? 'none' : judged.winner === 'A' ? first : second, ...(verdict ? { verdict } : {}) }
+  }
+
+  private async filesOf(files: NonNullable<Lab['files']>, userId: string, conversationId: string, turnId: string) {
+    for (let attempt = 1; ; attempt++) {
+      const found = await files.source(userId, conversationId, turnId).catch(() => null)
+      if (found || attempt === FILES_TRIES) return found
+      await new Promise(resolve => setTimeout(resolve, this.deps.filesWaitMs ?? FILES_WAIT_MS))
+    }
   }
 
   /** A repeat that asked for a real action can no longer be compared, so it is stopped there instead of being paid to the end. */
