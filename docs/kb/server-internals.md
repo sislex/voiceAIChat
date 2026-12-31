@@ -4087,6 +4087,9 @@ Comparing on real work:
 - A provider refusal with 429 has its own reason `provider_busy`. A turn without tool calls waits 15 s and repeats once, the
   dispatcher choosing again; after the second refusal the advice is to take another model; clients that do not
   know the reason show it as unknown.
+- `model_unavailable`: the runner answered, but the machine with a local model (Qwen, Inkling on m5) did not. The turn is not
+  repeated, the question stays in the queue as failed, and the stored error is a sentence for the user (`modelUnavailableMessage`).
+  Another Core receives the same sentence through the model API and recognises it.
 - A step of `changeCode` refused because the last answer of its thread is still closing waits 4 s and repeats in the same
   thread; starting the search anew cost a second full read of the code.
 - `history: search` ranks passages of about 600 characters by BM25 (`prompt/chosenHistory.ts`), with the words of the user
