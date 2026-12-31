@@ -2,14 +2,14 @@ import { expect, it } from 'vitest'
 import { TURN_ERROR_REASONS, type TurnLimits } from '@voicechat/shared'
 import { createClaudeSink } from './llm/sinks.js'
 import { turnLimits } from './config.js'
-import { TurnBudget, claudeTurnCost, errorReason, recoveryDecision } from './turnRecovery.js'
+import { TurnBudget, claudeTurnCost, errorReason, modelUnavailableMessage, recoveryDecision } from './turnRecovery.js'
 
 const limits: TurnLimits = {
   configured: turnLimits({}),
   used: { attempts: 1, durationMs: 2, costUsd: 0, toolCalls: 0 }
 }
 
-it('normalizes the contracted turn error reasons', () => {
+it('normalizes only the contracted reasons', () => {
   expect(TURN_ERROR_REASONS).toEqual(['timeout', 'runner_unavailable', 'connection_lost',
     'budget_exhausted', 'limit_reached', 'cancelled', 'tool_failed', 'provider_busy', 'model_unavailable', 'unknown'])
   for (const reason of TURN_ERROR_REASONS) expect(errorReason(reason)).toBe(reason)
@@ -76,4 +76,15 @@ it('marks only the raw result counter at the Claude transport boundary', async (
   })
   await sink.line(JSON.stringify({ type: 'result', is_error: false, result: 'ok', total_cost_usd: 0.086 }))
   expect(cost).toBe(0.086)
+})
+
+it('names a model whose machine is off and offers another one instead of a repeat', () => {
+  for (const detail of ['fetch failed', 'connect ETIMEDOUT', 'ECONNREFUSED'])
+    expect(errorReason('Model endpoint is unreachable: ' + detail)).toBe('model_unavailable')
+  expect(recoveryDecision('model_unavailable', 1, limits)).toBe('switch_model')
+  const text = modelUnavailableMessage('qwen-4-35b-a3b-direct')
+  expect(text).toContain('Модель Qwen 4 сейчас недоступна')
+  expect(modelUnavailableMessage('inkling-2-mini-direct')).toContain('Inkling 2 mini')
+  // Another Core receives this text through the model API and must recognise it.
+  expect(errorReason(text)).toBe('model_unavailable')
 })

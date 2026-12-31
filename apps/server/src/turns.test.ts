@@ -3022,6 +3022,24 @@ describe('turns: управляемая персистентная очеред�
     } finally { await db.close() }
   })
 
+  it('tells the user that the machine with the model is off without repeating the turn', async () => {
+    const db = await freshDb()
+    try {
+      const { id } = await db.chat.createConversation(U, 'Offline model')
+      const msg = await db.chat.addMessage(U, id, 'u1', 'Run', '10:00')
+      const llm = controlled(), errors: string[] = []
+      const turns = createTurnManager({ db, claude: llm.client, onTurnError: (_user, _id, message) => { errors.push(message) } })
+      await turns.start({ userId: U, conversationId: id, messageId: msg.id, segments: [{ speakerId: 1, text: msg.text }] })
+      await llm.handlers[0]!.onError('Model endpoint is unreachable: fetch failed')
+      await turns.idle()
+      expect(llm.requests).toHaveLength(1)
+      expect(errors).toEqual([expect.stringMatching(/^Модель .+ сейчас недоступна/)])
+      expect((await db.chat.turnStages(U, id))?.stages.find(row => row.kind === 'model')).toMatchObject({
+        errorReason: 'model_unavailable', recovery: 'switch_model' })
+      expect(await db.chat.listQueuedTurns(U, id)).toMatchObject([{ status: 'failed' }])
+    } finally { await db.close() }
+  })
+
   it.each(['pending', 'completed', 'cancel', 'limit'])('never repeats a tool-bearing attempt (%s)', async mode => {
     const db = await freshDb()
     if (mode === 'limit') vi.stubEnv('TURN_MAX_TOOL_CALLS', '1')

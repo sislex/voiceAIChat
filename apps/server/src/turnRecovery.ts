@@ -41,6 +41,7 @@ export function recoveryDecision(reason: TurnErrorReason, attempt: number, limit
   if (reason === 'provider_busy') return attempt === 1 && limits.configured.maxAttempts > 1 ? 'retry' : 'switch_model'
   if (attempt >= limits.configured.maxAttempts) return 'stop'
   if (reason === 'runner_unavailable' || reason === 'timeout') return 'retry'
+  // The machine with the model is off: a repeat waits for the same connection again.
   if (reason === 'unknown' || reason === 'model_unavailable') return 'switch_model'
   // An interrupted stream may already have executed operations at the provider.
   return 'stop'

@@ -2751,6 +2751,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
             const limit = sizeFailure === 'E2BIG' ? 'предел одного аргумента Linux — 128 КБ' : 'предел системного промпта — 100 000 символов'
             message = `Запрос к модели ${model} слишком велик: ${Math.ceil(requestBytes / 1024)} КБ (${requestBytes} байт), ${limit}. Сократите набор мода.`
           }
+          if (errorReason(message) === 'model_unavailable') message = modelUnavailableMessage(model)
           if (turn.startupTimer) {
             console.warn('[turns] startup failed', JSON.stringify({
               conversationId, turnId, provider, model, promptBytes: requestBytes, stage: 'runner', elapsedMs: now() - startedAt
