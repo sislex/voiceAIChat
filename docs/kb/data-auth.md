@@ -2288,3 +2288,9 @@ the production machine (`VC_OPERATOR_PROD_AGENT_ID`) when the user may use it.
 The sign-in field accepts an account name or its confirmed address; limits and locks are counted by the
 resolved account. A password reset request says when no account has the address (404) instead of a neutral
 answer: this is an explicit owner decision, and the limit of 5 requests per IP in an hour stays.
+
+### Google sign-in (Identity 1.10.1, 2026-12-31)
+
+Identity owns `google_accounts` (Google subject to account). The button and the legal links appear only where
+`IDENTITY_GOOGLE_CLIENT_ID`, the secret file and the allowed origins are configured; without them the forms look as before.
+A new account receives one welcome letter with its login.

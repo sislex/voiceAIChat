@@ -47,8 +47,8 @@
       "package": "@sislexa/identity",
       "workspace": "apps/server",
       "repository": "https://github.com/sislex/identity",
-      "version": "1.9.0",
-      "commit": "632d0989d698cddc655602ddcd1022924ac4f16a"
+      "version": "1.10.1",
+      "commit": "b9ba5958c38c93f1cc46f5a2caf85655a04b27fe"
     },
     "billing": {
       "package": "@sislexa/billing",
