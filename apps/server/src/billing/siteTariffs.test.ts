@@ -236,3 +236,17 @@ it('admits only one concurrent run and settles final usage before another paid t
   await turns.idle()
   expect((await get()).dailyRemainingMicroUsd).toBe(0)
 })
+
+it('names the way out that is open right now when strong models are refused', async () => {
+  const { db, siteTariffs: t } = await fixture({ weeklySonnet: 0 })
+  expect(await t.checkChatLimits('alice', 'sonnet', 'a')).toMatch(/Подтвердите почту.*Haiku, Luna, Qwen или Inkling/)
+  await db.identity.setUserEmail('alice', 'alice@example.org')
+  expect(await t.checkChatLimits('alice', 'sonnet', 'b')).toBeUndefined()
+  await t.settle('b', .5)
+  expect(await t.checkChatLimits('alice', 'sonnet', 'c')).toMatch(/использованы.*Haiku, Luna/)
+  await t.checkChatLimits('alice', 'haiku', 'd')
+  await t.settle('d', .05)
+  const refusal = await t.checkChatLimits('alice', 'sonnet', 'e')
+  expect(refusal).toMatch(/Выберите Qwen или Inkling/)
+  expect(refusal).not.toMatch(/Haiku/)
+})
