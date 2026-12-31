@@ -1278,10 +1278,14 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
   if (deps.lab) {
     const lab = deps.lab
     server.registerTool('lab_experiment_start', {
-      description: descriptionFor(server, 'builtin.tool.kb.lab_experiment_start', 'Оператор: запустить эксперимент лаборатории инструкций — одни и те же задачи на разных моделях или вариантах инструкций. spec: { name, projectId, tasks: [{ id, title, prompt, checks: [{ kind: "contains"|"not_contains", values: [...] } | { kind: "regex", pattern } | { kind: "tools_called"|"tools_ordered"|"tools_forbidden", values: [...] } | { kind: "max_tool_calls", value }] }], variants: [{ id, provider: "claude"|"codex", model, assistantMode: "chat"|"workspace"|"operator", extraInstructions?, disabledContext? }], repeats?, rehearsal? }. Локальные модели m5 (*-direct) идут через provider "claude". Задачи с действиями запускай с rehearsal: true — изменяющие инструменты тогда не выполняются. Расход списывается с пользователя. Вернёт experimentId для lab_experiment_status.'),
-      inputSchema: { spec: z.record(z.string(), z.unknown()) }
+      description: descriptionFor(server, 'builtin.tool.kb.lab_experiment_start', 'Оператор: запустить эксперимент лаборатории инструкций — одни и те же задачи на разных моделях или вариантах инструкций. spec: { name, projectId, tasks: [{ id, title, prompt, checks: [{ kind: "contains"|"not_contains", values: [...] } | { kind: "regex", pattern } | { kind: "tools_called"|"tools_ordered"|"tools_forbidden", values: [...] } | { kind: "max_tool_calls", value }] }], variants: [{ id, provider: "claude"|"codex", model, assistantMode: "chat"|"workspace"|"operator", extraInstructions?, disabledContext? }], repeats?, rehearsal? }. Локальные модели m5 (*-direct) идут через provider "claude". Задачи с действиями запускай с rehearsal: true — изменяющие инструменты тогда не выполняются. Для платных прогонов, включая rehearsal, только после явного согласия пользователя на этот эксперимент передай рядом со spec число confirmedBudgetUsd — согласованный максимум в USD. При budget_not_confirmed покажи estimate.maxCostUsd и запроси согласие, если лимита нет или он недостаточен. Вернёт experimentId для lab_experiment_status.'),
+      inputSchema: { spec: z.record(z.string(), z.unknown()), confirmedBudgetUsd: z.number().finite().nonnegative().optional() }
     }, guarded('lab_experiment_start', args => `Запустить эксперимент лаборатории «${String((args.spec as { name?: unknown } | undefined)?.name ?? '').slice(0, 80)}»`, async (args) => {
-      const started = await lab.start(actor.userId, args.spec)
+      const spec = args.spec as Record<string, unknown>
+      const { confirmedBudgetUsd } = args
+      if (confirmedBudgetUsd !== undefined && spec.confirmedBudgetUsd !== undefined && spec.confirmedBudgetUsd !== confirmedBudgetUsd)
+        return reply({ error: 'conflicting_budget_confirmation' }, true)
+      const started = await lab.start(actor.userId, confirmedBudgetUsd === undefined ? spec : { ...spec, confirmedBudgetUsd })
       return 'error' in started ? reply(started.error, true) : reply({ experimentId: started.id, status: 'running' })
     }))
     server.registerTool('lab_experiment_status', {
