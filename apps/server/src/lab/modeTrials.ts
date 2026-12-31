@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import {
   buildTurnTrace, codexTurnCostUsd, DEFAULT_TRIAL_SETTINGS, estimateCostUsd, parseTrialSettings, TRIAL_COMPLEXITIES, TRIAL_KINDS,
-  type BlockedEffect, type LabExperimentSpec, type LabRun, type LlmClient, type LlmProvider, type LlmRequest, type Message, type ModeTrial, type ModeTrialSettings,
+  type BlockedEffect, type FileChanges, type LabExperimentSpec, type LabRun, type LlmClient, type LlmProvider, type LlmRequest, type Message, type ModeTrial, type ModeTrialSettings,
   type ProcessingMode, type TrialSide, type TurnMeta
 } from '@voicechat/shared'
 import type { VoiceChatDb } from '../db/database.js'
@@ -20,8 +20,12 @@ const MAX_QUEUE = 20
 /** Tools whose blocked call makes the answer incomparable are all of them except those that only look up. */
 const HARMLESS = /^(kb_|search$|document$|topics$|capability_load$)/
 
-/** Changes of the files Make keeps itself: only the folder of a stand can be copied for a repeat. */
-const WORKSHOP_CHANGE = /^(?:mcp__make__|make:)make_(?:apply_changes|edit_file|write_file|import_file|delete_file)$/
+/** Changes of the files Make keeps itself. */
+const WORKSHOP_CHANGE = /^(?:mcp__make__|make:)make_(?:apply_changes|edit_file|write_file|import_file|delete_file|rename_file)$/
+/** Work with a stand whose files were not kept: a repeat would not have it. */
+const STAND_USE = /^(?:mcp__make__|make:)stand_(?:files|git|view|source|inspect|screenshot|styles|network|start|check|update)$/
+/** Pictures of the latest messages belong to the request: people often send one and describe the change next. */
+const RECENT_MESSAGES = 6, MAX_FILES = 4
 /** The files of a finished turn are still being saved on the machine of the stand when the answer is ready. */
 const FILES_WAIT_MS = 10_000, FILES_TRIES = 3
 
@@ -121,7 +125,10 @@ export class ModeTrials {
     await this.settings()
     for (const { userId, trial } of await this.deps.db.chat.openModeTrials())
       await this.deps.db.chat.saveModeTrial(userId, { ...trial, status: 'failed', reason: 'Сервер перезапущен' })
-    for (const experiment of await this.deps.db.chat.listTrialExperiments()) await this.deps.db.chat.deleteLabExperiment(experiment.userId, experiment.id)
+    for (const experiment of await this.deps.db.chat.listTrialExperiments()) {
+      if (experiment.spec.answer?.workshop) for (const run of await this.deps.db.chat.listLabRuns(experiment.id)) if (run.conversationId) await this.deps.lab.files?.dropWorkshop(run.conversationId)
+      await this.deps.db.chat.deleteLabExperiment(experiment.userId, experiment.id)
+    }
   }
 
   /** Called when the answer of the user is saved. Never delays or fails the turn. */
@@ -200,18 +207,25 @@ export class ModeTrials {
     const { provider, model } = await this.chosenModel(userId, conversation, answer, trial.turnId)
     if ((provider !== 'claude' && provider !== 'codex') || !model) return failed('Модель неизвестна')
     const source = conversation.assistantKind === 'make' && lab.files ? await this.filesOf(lab.files, userId, conversation.id, trial.turnId) : null
+    let workshop: { base: { snapshotId?: string }; files: FileChanges | null } | null = null
     if (!source && conversation.assistantKind === 'make') {
       const used = (await db.chat.turnStages(userId, conversation.id, trial.turnId))?.stages ?? []
-      if (used.some(row => row.toolName && WORKSHOP_CHANGE.test(row.toolName))) return { ...trial, status: 'skipped', reason: 'Повтор не мог менять файлы' }
+      const uses = (tools: RegExp) => used.some(row => row.toolName && tools.test(row.toolName))
+      if (uses(STAND_USE)) return { ...trial, status: 'skipped', reason: 'Файлы стенда не сохранены' }
+      const snapshotId = answer.meta?.makeSnapshotId, changed = uses(WORKSHOP_CHANGE)
+      if (changed && !(snapshotId && lab.files?.copiesWorkshop)) return { ...trial, status: 'skipped', reason: 'Повтор не мог менять файлы' }
+      if (lab.files?.copiesWorkshop) workshop = snapshotId ? { base: { snapshotId }, files: await lab.files.workshopChanges(conversation.id, snapshotId) } : { base: {}, files: null }
     }
-    if (source) trial = { ...trial, main: { ...trial.main, files: source.files.changes.length } }
+    const ownFiles = source?.files ?? workshop?.files
+    if (ownFiles) trial = { ...trial, main: { ...trial.main, files: ownFiles.changes.length } }
+    const attachments = await this.attachments(userId, conversation.id, request)
     const checked = await this.deps.check(db, userId, { name: 'Фоновое сравнение', projectId: conversation.projectId ?? null, tasks: [{ ...task, timeoutSeconds: TIMEOUT_SECONDS }], rehearsal: true,
       variants: [{ id: 'trial', title: 'Фоновое сравнение', provider, model, processing: mode, ...(conversation.sharedModeId ? { sharedModeId: conversation.sharedModeId } : {}),
         assistantMode: conversation.assistantMode === 'operator' || conversation.assistantMode === 'chat' ? conversation.assistantMode : 'workspace',
         ...(!source && conversation.execTarget ? { execTarget: conversation.execTarget } : {}), ...(conversation.disabledContext?.length ? { disabledContext: conversation.disabledContext } : {}) }] }, 'validate', lab.rolesEnabled)
     if ('error' in checked) return failed('Повтор недоступен: ' + String(checked.error.error))
-    const spec: LabExperimentSpec = { ...checked.spec, answer: { conversationId: conversation.id, turnId: trial.turnId, ...(source ? { files: source.stand } : {}) }, trial: { workdir: conversation.workdir ?? null,
-        ...(request.attachments?.length ? { attachments: request.attachments.flatMap(file => file.uploadId ? [file.uploadId] : []) } : {}) } }
+    const spec: LabExperimentSpec = { ...checked.spec, answer: { conversationId: conversation.id, turnId: trial.turnId, ...(source ? { files: source.stand } : {}), ...(workshop ? { workshop: workshop.base } : {}) }, trial: { workdir: conversation.workdir ?? null,
+        ...(attachments.length ? { attachments } : {}) } }
     const experiment = await lab.start(userId, spec)
     let run: LabRun, side: TrialSide
     try {
@@ -227,7 +241,7 @@ export class ModeTrials {
     const compare = usable && !blocked
     // The place of an answer must not tell the judge which mode wrote it.
     const mainFirst = (this.deps.random ?? Math.random)() < .5
-    const own: Answer = { text: answer.text, diff: source?.files.diff ?? '' }, repeated: Answer = { text: result.answer ?? '', diff: result.files?.diff ?? '' }
+    const own: Answer = { text: answer.text, diff: ownFiles?.diff ?? '' }, repeated: Answer = { text: result.answer ?? '', diff: result.files?.diff ?? '' }
     const { judged, costUsd } = this.deps.judge
       ? await askJudge(this.deps.judge, userId, request.text + (request.attachments?.length ? `\n[Attached files: ${request.attachments.length}. Both answers saw them, you do not.]` : ''), compare ? mainFirst ? [own, repeated] : [repeated, own] : [own], await db.llm.listModelPrices())
       : { judged: null, costUsd: 0 }
@@ -242,6 +256,16 @@ export class ModeTrials {
     // The labels in the reason mean nothing without the hidden order.
     const verdict = judged.reason.replace(/(?<![\p{L}\d])([ABАВ])(?![\p{L}\d])/gu, (_all, letter: string) => names[letter === 'A' || letter === 'А' ? first : second])
     return { ...trial, status: 'compared', winner: judged.winner === 'equal' ? 'none' : judged.winner === 'A' ? first : second, ...(verdict ? { verdict } : {}) }
+  }
+
+  /** Files of the request and, while there is room, pictures of the messages right before it. */
+  private async attachments(userId: string, conversationId: string, request: Message): Promise<string[]> {
+    const own = (request.attachments ?? []).flatMap(file => file.uploadId ? [file.uploadId] : [])
+    const messages = await this.deps.db.chat.listMessages(userId, conversationId), at = messages.findIndex(message => message.id === request.id)
+    const recent = messages.slice(Math.max(0, at - RECENT_MESSAGES), Math.max(0, at)).filter(message => message.role !== 'ai')
+      .flatMap(message => (message.attachments ?? []).flatMap(file => file.uploadId && file.mimeType.startsWith('image/') ? [file.uploadId] : []))
+    const room = Math.max(0, MAX_FILES - own.length)
+    return [...new Set([...(room ? recent.slice(-room) : []), ...own])]
   }
 
   private async filesOf(files: NonNullable<Lab['files']>, userId: string, conversationId: string, turnId: string) {

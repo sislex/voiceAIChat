@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import type { FileChanges, LabExperimentSpec } from '@voicechat/shared'
+import type { MakeTrialFiles } from '../makeBridge/remote.js'
 import type { StandCodeResult } from '../makeBridge/standCode.js'
 import type { StandCodeAccess } from '../roles/codeChange.js'
 import { editableStands, makeTool } from '../roles/codeRefs.js'
 
 export type AttemptStand = NonNullable<NonNullable<LabExperimentSpec['answer']>['files']>
-interface Deps { code: StandCodeAccess['code']; makeUrl(userId: string, conversationId: string): string | undefined }
+interface Deps { code: StandCodeAccess['code']; makeUrl(userId: string, conversationId: string): string | undefined; workshop?: MakeTrialFiles | undefined }
 
 /** The kept files of a turn after it ended; the plain id keeps the files from before it. */
 export const afterTurn = (turnId: string) => turnId + '-after'
@@ -14,6 +15,28 @@ const asChanges = (result: StandCodeResult): FileChanges => ({ changes: result.c
 /** Project files of the attempts of one answer: each attempt gets its own copy, the stand itself is only read. */
 export class AttemptFiles {
   constructor(private readonly deps: Deps) {}
+
+  get copiesWorkshop() { return !!this.deps.workshop }
+
+  /** What an answer changed in the files Make keeps itself. */
+  async workshopChanges(conversationId: string, snapshotId: string): Promise<FileChanges> {
+    const { changes = [], diff = '', cut } = await this.deps.workshop!({ op: 'changes', conversationId, snapshotId })
+    return { changes, diff, cut: !!cut }
+  }
+
+  /** Fills the conversation of the attempt with the files from before the answer. */
+  async openWorkshop(from: string, conversationId: string, snapshotId?: string) {
+    const { snapshotId: base } = await this.deps.workshop!({ op: 'copy', from, to: conversationId, ...(snapshotId ? { snapshotId } : {}) })
+    return {
+      close: async (): Promise<FileChanges | undefined> => {
+        try { return base ? await this.workshopChanges(conversationId, base) : undefined } catch { return undefined }
+        finally { await this.dropWorkshop(conversationId) }
+      }
+    }
+  }
+
+  /** Make refuses to remove anything but a copy. */
+  async dropWorkshop(conversationId: string): Promise<void> { await this.deps.workshop?.({ op: 'drop', conversationId }).catch(() => undefined) }
 
   /** The stand whose files were kept around the turn, with what the answer changed in it. */
   async source(userId: string, conversationId: string, turnId: string): Promise<{ stand: AttemptStand; files: FileChanges } | null> {

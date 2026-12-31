@@ -119,7 +119,9 @@ export interface LabExperimentSpec {
   /** The answer whose request is repeated; set by the server. */
   answer?: { conversationId: string; turnId: string
     /** The attempts work in copies of this stand folder with the files from before the answer. */
-    files?: { machineId: string; folder: string; number: number; name: string } }
+    files?: { machineId: string; folder: string; number: number; name: string }
+    /** The attempts work in copies of the files Make keeps itself: from the snapshot before the answer, or the current ones. */
+    workshop?: { snapshotId?: string } }
   /** A background repeat of a user request (see modeTrials.ts); set by the server and paid by the service. */
   trial?: { workdir: string | null
     /** Files the user attached to the request; the repeat reads them where they are and never copies them. */

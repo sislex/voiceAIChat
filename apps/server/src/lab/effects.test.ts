@@ -55,6 +55,21 @@ describe('laboratory grants', () => {
     } finally { await close(run) }
   })
 
+  it('lets a repeat change only its copy of the Make files', async () => {
+    const run = await LabEffects.create('workshop', true, false), relay = vi.fn(async () => 'done')
+    try {
+      run.workshop = true
+      for (const name of ['make_apply_changes', 'make_edit_file', 'make_check', 'stands_list']) expect(await run.call('makeMcpUrl', name, {}, relay)).toBe('done')
+      expect(await run.call('makeMcpUrl', 'make_notes_update', { content: 'a' }, relay)).toBe('done')
+      expect(run.blocked).toBe(false)
+      // The notes of a project are shared, a publication and the panel of the user are real.
+      await run.call('makeMcpUrl', 'make_notes_update', { projectId: 'p', content: 'a' }, relay)
+      for (const name of ['make_publish_site', 'make_ui_open', 'stand_files', 'stand_create']) await run.call('makeMcpUrl', name, {}, relay)
+      expect(relay).toHaveBeenCalledTimes(5)
+      expect(run.isolation.blockedEffects).toHaveLength(5)
+    } finally { await close(run) }
+  })
+
   it('keeps same-name files private and refuses traversal and symlinks', async () => {
     const runs = await Promise.all(['left', 'right'].map(id => LabEffects.create(id, false, false)))
     const relay = vi.fn(async () => 'machine')

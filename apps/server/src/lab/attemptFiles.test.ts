@@ -29,3 +29,19 @@ it('connects the copy with write access and removes it with the attempt', async 
     expect(code.mock.calls.at(-1)![2].op).toBe('drop')
   } finally { await app.close() }
 })
+
+it('copies the files of Make for an attempt and always removes the copy', async () => {
+  let broken = false
+  const workshop = vi.fn(async (operation: { op: string }) => {
+    if (operation.op === 'changes' && broken) throw Error('lost')
+    return operation.op === 'copy' ? { snapshotId: 'base' } : operation.op === 'changes' ? { changes: [{ path: 'index.html', status: 'changed', added: 1, removed: 1 }], diff: '+a', cut: false } : {}
+  })
+  const files = new AttemptFiles({ code: vi.fn() as never, makeUrl: () => undefined, workshop })
+  expect(files.copiesWorkshop).toBe(true)
+  expect((await (await files.openWorkshop('main', 'repeat', 'before')).close())?.diff).toBe('+a')
+  expect(workshop.mock.calls.map(call => call[0])).toEqual([
+    { op: 'copy', from: 'main', to: 'repeat', snapshotId: 'before' }, { op: 'changes', conversationId: 'repeat', snapshotId: 'base' }, { op: 'drop', conversationId: 'repeat' }])
+  broken = true
+  expect(await (await files.openWorkshop('main', 'repeat')).close()).toBeUndefined()
+  expect(workshop.mock.calls.at(-1)![0].op).toBe('drop')
+})
