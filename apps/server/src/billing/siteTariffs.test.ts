@@ -11,6 +11,8 @@ const qwen = 'qwen-4-35b-a3b-direct'
 const inkling = 'inkling-2-mini-direct'
 it('ignores even invalid settings until explicitly enabled', () => {
   expect(siteRules({ SISLEXA_SITE_RULES: '!' })).toBeUndefined()
+  // Compose passes unset variables as empty strings.
+  expect(siteRules({ SISLEXA_SITE_TARIFFS: '1', SISLEXA_SITE_RULES: '' })).toEqual(rules)
   expect(() => siteRules({ SISLEXA_SITE_TARIFFS: '1', SISLEXA_SITE_RULES: '{"lifetime":-1}' })).toThrow()
 })
 

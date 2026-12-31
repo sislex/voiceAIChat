@@ -24,7 +24,7 @@ const defaults = {
 type Rules = typeof defaults
 export function siteRules(env: NodeJS.ProcessEnv): Rules | undefined {
   if (env.SISLEXA_SITE_TARIFFS !== '1') return
-  const overrides = JSON.parse(env.SISLEXA_SITE_RULES ?? '{}')
+  const overrides = JSON.parse(env.SISLEXA_SITE_RULES || '{}')
   if (!overrides || typeof overrides !== 'object' || Array.isArray(overrides)) throw Error('Invalid SISLEXA_SITE_RULES')
   for (const [key, value] of Object.entries(overrides)) {
     if (key === 'averages' && value && typeof value === 'object' && !Array.isArray(value) &&

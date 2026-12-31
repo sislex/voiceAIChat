@@ -22,6 +22,10 @@ services:
       # Optional dedicated relay for this network. Provisioning refreshes the production defaults.
       VC_SMTP_URL: ${IDENTITY_PUBLIC_SMTP_URL:-${VC_SMTP_URL:-}}
       VC_MAIL_FROM: ${IDENTITY_PUBLIC_MAIL_FROM:-${VC_MAIL_FROM:-}}
+      # Google sign-in is off while the client id is empty. The secret is a file in state/identity.
+      IDENTITY_GOOGLE_CLIENT_ID: ${IDENTITY_PUBLIC_GOOGLE_CLIENT_ID:-}
+      IDENTITY_GOOGLE_SECRET_FILE: /run/sislexa/google-client.secret
+      IDENTITY_GOOGLE_ORIGINS: ${IDENTITY_PUBLIC_GOOGLE_ORIGINS:-}
     volumes:
       - ./state/identity:/run/sislexa
     networks:
