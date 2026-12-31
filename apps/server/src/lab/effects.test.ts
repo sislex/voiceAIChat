@@ -29,6 +29,19 @@ describe('laboratory grants', () => {
     expect(labEffect('kbMcpUrl', 'stand_attach')).toBe('external')
   })
 
+  it('opens live reads only to a background repeat and never a page of the browser', async () => {
+    const run = await LabEffects.create('live', true, false)
+    const dispatch = vi.fn(async () => 'real')
+    await run.call('previewMcpUrl', 'status', {}, dispatch)
+    expect(dispatch).not.toHaveBeenCalled()
+    run.liveReads = true
+    expect(await run.call('previewMcpUrl', 'status', {}, dispatch)).toBe('real')
+    for (const name of ['open', 'click', 'evaluate', 'screenshot']) await run.call('previewMcpUrl', name, {}, dispatch)
+    await run.call('remote', 'bash', { command: 'ls' }, dispatch)
+    expect(dispatch).toHaveBeenCalledOnce()
+    await close(run)
+  })
+
   it('lets an attempt change only its copy of the project', async () => {
     const run = await LabEffects.create('copy', false, false), relay = vi.fn(async () => 'done')
     try {

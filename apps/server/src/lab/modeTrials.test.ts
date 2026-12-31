@@ -137,6 +137,35 @@ it('does not judge a repeat that needed a real action', async () => {
   expect(prompts[0]).not.toContain('Repeated answer')
 })
 
+it('stops a repeat at its first real action instead of paying it to the end', async () => {
+  const { trials } = service()
+  await trials.save(ON)
+  let signal: AbortSignal | undefined
+  during = async request => {
+    const effects = labEffects(request.conversationId)!
+    await effects.call('kanbanMcpUrl', 'kanban_task_create', {}, async () => null)
+    signal = effects.abort.signal
+    // The model would go on working here: only the stop ends it.
+    await new Promise(resolve => signal!.addEventListener('abort', resolve, { once: true }))
+  }
+  expect(await settle(trials, await answered())).toMatchObject({ status: 'limited', reason: 'Нужно действие: kanban_task_create', kind: 'search' })
+  expect(signal?.aborted).toBe(true)
+  expect(await db.chat.listTrialExperiments()).toEqual([])
+})
+
+it('compares a repeat that only looked at the browser state, an image or a web page', async () => {
+  const { trials } = service()
+  await trials.save(ON)
+  const passed: string[] = []
+  during = async request => {
+    const effects = labEffects(request.conversationId)!
+    for (const [slot, name] of [['previewMcpUrl', 'status'], ['remote', 'image'], ['webMcpUrl', 'web_fetch']] as const)
+      await effects.call(slot, name, {}, async () => { passed.push(name) })
+  }
+  expect(await settle(trials, await answered())).toMatchObject({ status: 'compared' })
+  expect(passed).toEqual(['status', 'image', 'web_fetch'])
+})
+
 it('does not count a verdict on an operation even when the repeat blocked nothing', async () => {
   const { trials } = service()
   await trials.save(ON)

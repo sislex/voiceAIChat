@@ -20,6 +20,16 @@ const reads: Partial<Record<Slot, string[]>> = {
   remote: ['machines', 'historical_evidence_verify', 'read', 'grep']
 }
 
+/**
+ * Reads a background repeat may do for real, as the turn of the user did. Its browser has no page of the user, so
+ * only the questions about the browser itself are here; opening or reading a page stays external.
+ */
+const liveReadTools: Partial<Record<Slot, string[]>> = {
+  remote: ['read', 'grep', 'image'],
+  previewMcpUrl: ['status', 'browser_capabilities'],
+  webMcpUrl: ['web_fetch', 'web_open']
+}
+
 /** Tools that reach only the stands of the conversation; an attempt with files has one stand, its own copy. */
 const copyTools = ['stands_list', 'stand_files', 'stand_check', 'stand_git']
 
@@ -122,7 +132,7 @@ export class LabEffects {
       return dispatch(pinned)
     }
     if (this.copy && slot === 'makeMcpUrl' && copyTools.includes(name)) return dispatch()
-    if (this.liveReads && slot === 'remote' && (name === 'read' || name === 'grep')) return dispatch()
+    if (this.liveReads && liveReadTools[slot]?.includes(name)) return dispatch()
     let effect = labEffect(slot, name)
     const file = slot === 'remote' && ['read', 'grep', 'write', 'edit'].includes(name)
     if (!this.replay && file) {
