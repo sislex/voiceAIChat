@@ -722,7 +722,23 @@ CREATE TABLE IF NOT EXISTS mode_pairs (
 );
 CREATE INDEX IF NOT EXISTS idx_mode_pairs_user ON mode_pairs(user_id, created_at);
 -- Kept independently of editable messages and conversation deletion.
+CREATE TABLE IF NOT EXISTS site_tariff_events (
+  event_id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  actor TEXT NOT NULL,
+  recorded_at INTEGER NOT NULL,
+  request_json TEXT NOT NULL,
+  state_json TEXT NOT NULL,
+  UNIQUE(user_id, revision)
+);
+
 CREATE TABLE IF NOT EXISTS site_tariff_turns (
+  settlement TEXT NOT NULL DEFAULT 'legacy',
+  allowance_key TEXT NOT NULL DEFAULT '',
+  admission_order INTEGER NOT NULL DEFAULT 0,
+  payment_gift INTEGER NOT NULL DEFAULT 0,
+  verified_gift INTEGER NOT NULL DEFAULT 1,
   turn_id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL,
   started_at INTEGER NOT NULL,

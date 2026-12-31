@@ -2243,15 +2243,46 @@ export class ChatRepo extends BaseRepo {
       auto: parseJsonValue<ModePair['auto']>(row.auto_json, null), person: parseJsonValue<ModePair['person']>(row.person_json, null) }))
   }
 
-  async admitSiteTurn(turnId: string, login: string, now: number, day: string, plan: string, bucket: string) {
-    await this.sql.run(`INSERT INTO site_tariff_turns(turn_id,user_id,started_at,day_key,plan,bucket)
-      VALUES (?,?,?,?,?,?) ON CONFLICT(turn_id) DO NOTHING`, [turnId, login, now, day, plan, bucket])
+  async siteEvent(login: string, eventId?: string) {
+    return this.sql.get<{ revision: number; state_json: string; request_json: string; user_id: string }>(
+      `SELECT revision,state_json,request_json,user_id FROM site_tariff_events WHERE ${eventId
+        ? 'event_id = ?' : 'user_id = ? ORDER BY revision DESC LIMIT 1'}`, [eventId ?? login])
   }
 
-  // TurnBudget is cumulative across attempts. Replayed callbacks replace the same total.
-  async settleSiteTurn(turnId: string, micro: number) {
-    await this.sql.run(`UPDATE site_tariff_turns SET cost_micro = ?
-      WHERE turn_id = ? AND bucket <> 'local' AND cost_micro < ?`, [micro, turnId, micro])
+  async appendSiteEvent(login: string, revision: number, eventId: string, actor: string, at: number,
+    request: string, state: string) {
+    const result = await this.sql.run(`INSERT INTO site_tariff_events
+      (user_id,revision,event_id,actor,recorded_at,request_json,state_json) VALUES (?,?,?,?,?,?,?)
+      ON CONFLICT DO NOTHING`, [login, revision, eventId, actor, at, request, state])
+    return result.changes === 1
+  }
+
+  async admitSiteTurn(turnId: string, login: string, now: number, day: string, plan: string, bucket: string,
+    key: string, payment: boolean, verified: boolean) {
+    await this.sql.run(`INSERT INTO site_tariff_turns(turn_id,user_id,started_at,day_key,plan,bucket,
+      allowance_key,payment_gift,verified_gift,settlement,admission_order)
+      VALUES (?,?,?,?,?,?,?,?,?,?,(SELECT COALESCE(MAX(admission_order),0)+1 FROM site_tariff_turns
+        WHERE user_id = ? AND day_key = ?)) ON CONFLICT(turn_id) DO NOTHING`,
+      [turnId, login, now, day, plan, bucket, key, Number(payment), Number(verified), bucket === 'local' ? 'local' : 'pending', login, day])
+  }
+
+  async recoverSiteTurns() {
+    return (await this.sql.run(`UPDATE site_tariff_turns SET settlement = 'unaccounted'
+      WHERE bucket <> 'local' AND (settlement = 'pending' OR (settlement = 'legacy' AND cost_micro = 0))`)).changes
+  }
+
+  async unaccountedSiteTurns() {
+    return Number((await this.sql.get<{ n: number }>(`SELECT COUNT(*) AS n FROM site_tariff_turns
+      WHERE settlement = 'unaccounted'`))?.n ?? 0)
+  }
+
+  // A late price can repair an unknown outcome. Replays never lower a charge.
+  async settleSiteTurn(turnId: string, micro: number | null) {
+    if (micro === null) return (await this.sql.run(`UPDATE site_tariff_turns SET settlement = 'unaccounted'
+      WHERE turn_id = ? AND settlement = 'pending'`, [turnId])).changes
+    await this.sql.run(`UPDATE site_tariff_turns SET cost_micro = ?, settlement = 'settled'
+      WHERE turn_id = ? AND bucket <> 'local' AND cost_micro <= ?`, [micro, turnId, micro])
+    return 0
   }
 
   async recentLocalTurns(login: string, since: number) {
@@ -2261,11 +2292,10 @@ export class ChatRepo extends BaseRepo {
   }
 
   async siteUsage(login: string) {
-    return this.sql.all<{ day: string; plan: string; cheap: number; strong: number }>(`
-      SELECT day_key AS day, plan,
-        SUM(CASE WHEN bucket = 'cheap' THEN cost_micro ELSE 0 END) AS cheap,
-        SUM(CASE WHEN bucket = 'strong' THEN cost_micro ELSE 0 END) AS strong
-      FROM site_tariff_turns WHERE user_id = ? GROUP BY day_key, plan ORDER BY day_key`, [login])
+    return this.sql.all<{ day: string; plan: string; bucket: string; cost_micro: number; allowance_key: string;
+      started_at: number; payment_gift: number; verified_gift: number }>(`
+      SELECT day_key AS day, plan, bucket, cost_micro, allowance_key, started_at, payment_gift, verified_gift
+      FROM site_tariff_turns WHERE user_id = ? AND bucket <> 'local' ORDER BY started_at, admission_order, turn_id`, [login])
   }
 
   async freeSiteSpend(fromDay: string, untilDay: string) {

@@ -734,6 +734,14 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   }
   registerAuthGuard(app, db, authenticate, req => req.headers[DELEGATION_HEADER] === undefined
     ? verifyToken(req.headers.authorization?.replace(/^Bearer /, '') ?? cookieToken(req.headers.cookie), sessionSecret)?.sid ?? null : null)
+  // Model API settles the workspace token upstream, so meter individual chat users here.
+  const localSpend: LocalSpend | undefined = opts.config.chatModelApi && opts.config.chatTextOnly && managedBilling
+    ? async (login,from,to) => {
+        const {totals}=await db.chat.usageReport(login,'day',from,to)
+        return Math.round(Math.max(totals.costUsd,totals.costFromPrices ?? 0)*1_000_000)
+      } : undefined
+  const rules = localSpend && siteRules(process.env)
+  const siteTariffs = rules && registerSiteTariffs(app, db, rules, opts.config.chatModels)
   await app.register(async identityApp => {
     if (oauth) { sessionAuthenticate = oauth.authenticate; return }
     if (managedIdentity) registerSignupAvailability(identityApp)
@@ -773,14 +781,6 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   // A public chat-only installation has no operator mode, whoever signs in there.
   if (opts.config.chatTextOnly === true) await db.settings.disableOperatorModes()
   registerAccountAccess(app, db)
-  // Model API settles the workspace token upstream, so meter individual chat users here.
-  const localSpend: LocalSpend | undefined = opts.config.chatModelApi && opts.config.chatTextOnly && managedBilling
-    ? async (login,from,to) => {
-        const {totals}=await db.chat.usageReport(login,'day',from,to)
-        return Math.round(Math.max(totals.costUsd,totals.costFromPrices ?? 0)*1_000_000)
-      } : undefined
-  const rules = localSpend && siteRules(process.env)
-  const siteTariffs = rules && registerSiteTariffs(app, db, rules, opts.config.chatModels)
   const testLimit = registerTestTariffs(app, db, !siteTariffs && !!localSpend && process.env.SISLEXA_TEST_TARIFFS === '1' &&
     process.env.NODE_ENV !== 'production' && process.env.HOST === '127.0.0.1')
   registerBillingProxy(app, managedBilling, localSpend, testLimit)

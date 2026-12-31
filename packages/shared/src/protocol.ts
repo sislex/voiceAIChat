@@ -189,7 +189,31 @@ export interface HealthResponse {
 
 /** Пути REST (единый источник для сервера и клиентов). */
 export type SitePlan = 'free' | 'start' | 'pro' | 'max'
+export type SiteTariffEvent = { login: string; eventId: string } & (
+  | { action: 'trial' | 'cancel' | 'refund' }
+  | { action: 'activate'; plan: Exclude<SitePlan, 'free'>; endsAt: number }
+  | { action: 'extend'; endsAt: number }
+  | { action: 'gift'; plan: 'pro' | 'max' }
+)
+export interface SiteTariffOffer {
+  plan: SitePlan
+  name: string
+  monthlyMicroUsd: number
+  annualMicroUsd: number | null
+  storageBytes: number
+  models: SiteTariffBalance['availableModels']
+  dailyMicroUsd: number
+  poolMicroUsd: number
+  giftMicroUsd: number
+  giftDays: number | null
+  weeklySonnet: number
+  trialMicroUsd: number | null
+}
 export interface SiteTariffBalance {
+  period: { kind: 'trial' | 'paid'; startsAt: number; endsAt: number | null } | null
+  gifts: { kind: 'verified' | 'payment'; remainingMicroUsd: number; expiresAt: number | null }[]
+  weeklySonnet: { remaining: number; resetsAt: number }
+  estimatedReplies: Record<string, number | null>
   plan: SitePlan
   dailyRemainingMicroUsd: number
   poolKind: 'gift' | 'monthly'
@@ -415,6 +439,8 @@ export const REST = {
   usage: '/api/usage',
   meUsage: '/api/me/usage',
   meSiteTariff: '/api/me/site-tariff',
+  siteTariffs: '/api/session/site-tariffs',
+  adminSiteTariffs: '/api/admin/site-tariffs',
   llmEngines: '/api/llm-engines',
   systemCapabilities: '/api/system/capabilities',
   /** Verified application/access context for the current authenticated chat session. */

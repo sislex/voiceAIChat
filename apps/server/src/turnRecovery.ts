@@ -129,6 +129,10 @@ export class TurnBudget {
     } }
   }
 
+  siteCost() {
+    return this.costs.has('model') ? this.snapshot().used.costUsd : null
+  }
+
   private knownCost() {
     return [...this.costs.values()].reduce((a, b) => a + b, this.prior ?? 0)
   }

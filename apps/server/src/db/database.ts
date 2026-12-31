@@ -418,6 +418,8 @@ export class VoiceChatDb {
       ['environments', ["mode TEXT NOT NULL DEFAULT 'external'", 'storage_id TEXT', "state TEXT NOT NULL DEFAULT 'ready'", 'compose_project TEXT', 'port INTEGER']],
       ['environment_links', ["transport TEXT NOT NULL DEFAULT 'tunnel'", "address TEXT NOT NULL DEFAULT ''"]],
       ['environment_configurations', ['core_json TEXT']],
+      ['site_tariff_turns', ["settlement TEXT NOT NULL DEFAULT 'legacy'", "allowance_key TEXT NOT NULL DEFAULT ''", 'admission_order INTEGER NOT NULL DEFAULT 0',
+        'payment_gift INTEGER NOT NULL DEFAULT 0', 'verified_gift INTEGER NOT NULL DEFAULT 1']],
       ['environment_operations', ["kind TEXT NOT NULL DEFAULT 'apply'"]],
     ] as const) {
       const columns = await this.sql.all<{ name: string }>(`PRAGMA table_info(${table})`)

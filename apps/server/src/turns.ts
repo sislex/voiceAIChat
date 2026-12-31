@@ -688,7 +688,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
   const stoppedSiteTurns = new Map<string, string>()
   const settling = new Map<string, Promise<void>>()
   function settleSiteTurn(login: string, turnId: string, usd: number | null) {
-    if (!deps.siteTariffs || !usd) return
+    if (!deps.siteTariffs) return
     const write = deps.siteTariffs.settle(turnId, usd)
     settling.set(login, write)
     track(write.then(() => {
@@ -2177,7 +2177,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     activeTurn = turn
     turns.set(conversationId, turn)
     const finish = (): void => {
-      if (deps.siteTariffs && !req.servicePaid) settleSiteTurn(userId, turnId, budget.snapshot().used.costUsd)
+      if (deps.siteTariffs && !req.servicePaid) settleSiteTurn(userId, turnId, budget.siteCost())
       turn.done = true
       releaseTurnTools(turn)
       if (turns.get(conversationId) === turn) turns.delete(conversationId)
@@ -3435,7 +3435,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     if (deps.siteTariffs && !turn.source.servicePaid) {
       if (deps.chatModelApi && turn.handle.outcome && !deps.siteTariffs.isLocal(turn.model)) {
         stoppedSiteTurns.set(turn.userId, turn.turnId)
-      } else settleSiteTurn(turn.userId, turn.turnId, turn.stages.budget?.snapshot().used.costUsd ?? null)
+      } else settleSiteTurn(turn.userId, turn.turnId, turn.stages.budget?.siteCost() ?? null)
     }
     turns.delete(conversationId)
     if (deps.chatModelApi && turn.handle.outcome) {
@@ -3475,6 +3475,10 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // when empty, otherwise the question stays in the conversation with no trace of the turn.
     const message = await deps.db.chat.addMessage(turn.userId, conversationId, 'ai', turn.partial.trim() ? turn.partial : '', timeHHMM(), turn.provider, meta, turn.execTarget)
     if (message && turn.partial.trim()) deps.conversationSummary?.consider(turn.userId, conversationId, turn.stages)
+    if (!message && stoppedSiteTurns.get(turn.userId) === turn.turnId) {
+      settleSiteTurn(turn.userId, turn.turnId, null)
+      stoppedSiteTurns.delete(turn.userId)
+    }
     if (message && deps.chatModelApi && turn.handle.outcome) followStoppedCost(turn.userId, conversationId, turn.turnId, message.id, turn.handle.outcome.bind(turn.handle), turn.stages.budget, turn.stages.checkpointSaved())
     if (notify) broadcast(await clientEvent(deps.db, turn.userId, { t: 'claude.done', conversationId, text: turn.partial, meta, engine: turn.provider, ...(message ? { message } : {}) }), turn.userId)
     await dispatchNext(turn.userId, conversationId)
@@ -3499,7 +3503,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       if (!status || status.state === 'done') {
         if (stoppedSiteTurns.get(userId) === turnId) {
           if (status?.costUsd !== undefined) budget?.record('model', { costUsd: status.costUsd })
-          settleSiteTurn(userId, turnId, budget?.snapshot().used.costUsd ?? status?.costUsd ?? null)
+          settleSiteTurn(userId, turnId, status?.costUsd == null ? null : budget ? budget.siteCost() : status.costUsd)
           stoppedSiteTurns.delete(userId)
         }
         try {
@@ -3517,7 +3521,10 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         return
       }
       if (now() < deadline) schedule()
-      else if (stoppedSiteTurns.get(userId) === turnId) stoppedSiteTurns.delete(userId)
+      else if (stoppedSiteTurns.get(userId) === turnId) {
+        settleSiteTurn(userId, turnId, null)
+        stoppedSiteTurns.delete(userId)
+      }
     }
     const schedule = () => { setTimeout(() => { void step() }, interval).unref?.() }
     schedule()
