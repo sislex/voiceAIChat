@@ -6,8 +6,8 @@ import { runWorker } from './worker.js'
 import { STAGE_TOOL_LIMIT, STAGE_TOOL_TIMEOUT_MS, STAGE_TOOL_WAIT_MS } from './stageToolText.js'
 
 export interface StageToolResult { status: 'done' | 'running' | 'needs_input' | 'error'; id?: string; text?: string }
-/** `plain`: the task is complete, so no skills of the mode are chosen for it, and it may take `timeoutMs` at most. */
-export type StageTool = (input: { task?: string; id?: string; plain?: { timeoutMs: number } }) => Promise<StageToolResult>
+/** `fact`: what the caller knows about the page, instead of asking the panel. `skills`: chosen by the caller, so the stage does not ask for them. `plain`: the task is complete, so no skills of the mode are chosen for it, and it may take `timeoutMs` at most. */
+export type StageTool = (input: { task?: string; id?: string; plain?: { timeoutMs: number }; skills?: string[]; fact?: string }) => Promise<StageToolResult>
 
 type Worker = Parameters<typeof runWorker>[0]
 interface Options extends Omit<Worker, 'stage' | 'inputs' | 'planStageId' | 'parentStageId' | 'depth' | 'client'> {
@@ -58,14 +58,14 @@ export function createStageTool(options: Options): { run: StageTool; close: () =
       planStageId: `${id}-trial${index + 1}`, parentStageId: 'model', depth: 1, timeoutMs: STAGE_TOOL_TIMEOUT_MS, keepAnswer: kind === 'research' })
       .then(run => { if (!closed) onSpend(run.usage) }, () => { /* The journal has the failure; the turn does not depend on a trial. */ })
   })
-  const start = async (request: string, plain?: { timeoutMs: number }): Promise<StageToolResult> => {
-    const ready = await prepare?.().catch(() => undefined)
+  const start = async (request: string, plain?: { timeoutMs: number }, skills?: string[], fact?: string): Promise<StageToolResult> => {
+    const ready = fact ? { fact, problem: undefined } : await prepare?.().catch(() => undefined)
     if (ready?.problem) return { status: 'error', text: ready.problem }
     const task = ready?.fact ? ready.fact + '\n\n' + request : request
     const id = kind + '-' + ++count
     try {
       const compared = startTrials(task, id)
-      const run = await runWorker({ ...worker, ...(plain && { mode: undefined }), client, stage: plan(task), inputs: new Map(),
+      const run = await runWorker({ ...worker, ...(plain && { mode: undefined }), skillIds: skills, client, stage: plan(task), inputs: new Map(),
         planStageId: id, parentStageId: 'model', depth: 1, timeoutMs: plain?.timeoutMs ?? STAGE_TOOL_TIMEOUT_MS, keepAnswer: kind === 'research' })
       if (!closed) onSpend(run.usage)
       if (waitForTrials) await Promise.all(compared)
@@ -78,7 +78,7 @@ export function createStageTool(options: Options): { run: StageTool; close: () =
     } catch (error) { return { status: 'error', text: error instanceof Error ? error.message : String(error) } }
   }
   return {
-    async run({ task, id, plain }) {
+    async run({ task, id, plain, skills, fact }) {
       if (closed) return { status: 'error', text: 'Ход уже завершён.' }
       if (id && running?.id !== id) return { status: 'error', text: 'Такого задания нет: начни новое с task.' }
       if (!id && running) return { status: 'running', id: running.id, text: 'Предыдущее задание ещё идёт: дождись его по id.' }
@@ -87,7 +87,7 @@ export function createStageTool(options: Options): { run: StageTool; close: () =
         if (!text) return { status: 'error', text: 'Нужен task: самостоятельное задание.' }
         // A task built by the server is bounded there; the limit teaches a model to keep its own short.
         if (!plain && text.length > STAGE_TOOL_LIMIT) return { status: 'error', text: `Сократи task до ${STAGE_TOOL_LIMIT} знаков.` }
-        running = { id: randomUUID().slice(0, 8), result: start(text, plain) }
+        running = { id: randomUUID().slice(0, 8), result: start(text, plain, skills, fact) }
       }
       const current = running!
       let timer: ReturnType<typeof setTimeout> | undefined
@@ -105,7 +105,11 @@ export function createStageTool(options: Options): { run: StageTool; close: () =
   }
 }
 
-export function pageCheckStage(page?: string) { return (task: string): PlanStage => cleanPlan(task, page).stages[0] }
+/** The check presses and fills things without seeing the conversation, so the earlier prohibitions of the user go with every task. */
+export function pageCheckStage(page?: string, limits: readonly string[] = []) {
+  const constraints = limits.length ? ['Пользователь раньше в беседе назвал эти запреты и разрешения, более поздние отменяют ранние. Часть относилась к другим просьбам: соблюдай те, что касаются действий на странице и данных. Прямая просьба в задании важнее.', ...limits.map(item => '- ' + item)] : []
+  return (task: string): PlanStage => ({ ...cleanPlan(task, page).stages[0]!, constraints })
+}
 
 /** Finds the places a change needs; every service the stage gets is read-only. The server adds the source of the places it names. */
 export function researchStage(task: string): PlanStage {

@@ -87,6 +87,18 @@ describe('mode capabilities', () => {
     expect(bytes(short) * 5).toBeLessThanOrEqual(bytes(full))
   })
 
+  it('keeps in a large scenario only the skills its steps name and lists the others', () => {
+    const big = { ...capabilities, skills: capabilities.skills.map(skill => ({ ...skill, text: `${skill.text} ${'x'.repeat(6_000)}` })),
+      scenarios: capabilities.scenarios.map(item => ({ ...item, skills: ['prod', 'board'], steps: ['Сверь прод по навыку prod.', 'Собери onboarding.'] })) }
+    const text = capabilityText(big, 'ship')!
+    expect(text).toContain('Сначала prod_status.')
+    expect(text).not.toContain('Смотри kanban_operator_queue.')
+    expect(text).toContain('- board — Доска. ')
+    // The deferred skill stays in the catalog and can be loaded in full.
+    expect(capabilityInstructions(big, 'Мод', { scenarioId: 'ship', skillIds: [], instructionsOff: [] }).at(-1)?.text).toContain('board — Доска')
+    expect(capabilityInstructions(big, 'Мод', { scenarioId: 'ship', skillIds: ['board'], instructionsOff: [] }).map(item => item.id)).toContain('mode-skill-board')
+    expect(capabilityText(big, 'board')).toContain('Смотри kanban_operator_queue.')
+  })
   it('places the chosen scenario with its skills and leaves the rest in the catalog', () => {
     const items = capabilityInstructions(capabilities, 'Мод', { scenarioId: 'ship', skillIds: ['board', 'prod'], instructionsOff: ['numbers', 'secrets'] })
     expect(items.map(item => item.id)).toEqual(['mode-instruction-secrets', 'mode-scenario-ship', 'mode-skill-board'])

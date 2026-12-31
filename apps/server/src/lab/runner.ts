@@ -340,6 +340,9 @@ export function createLab(deps: LabDeps): Lab {
       catch (error) { return finish(run, 'error', { error: error instanceof Error ? error.message : String(error) }) }
       sandbox.copy = { number: source.number }
     }
+    sandbox.liveReads = !!spec.trial
+    // The repeat is not a conversation of the user: it never shows up among the open ones.
+    if (spec.trial) await deps.db.chat.archiveLabConversation(userId, conversation.id)
     if (state.cancelled) return finish(run, 'cancelled', {})
     const startedAt = now()
     const taskSeconds = task.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS
@@ -351,8 +354,9 @@ export function createLab(deps: LabDeps): Lab {
         error: stage ? `Истекло время ожидания этапа ${stage}` : 'Истекло время ожидания модели' })
     }
     await deps.db.chat.updateLabRun(run.id, { status: 'running', conversationId: conversation.id, startedAt })
-    if (variant.processing === 'roles') await deps.db.chat.setConversationProcessing(userId, conversation.id, 'roles')
-    await deps.db.chat.setConversationExecTarget(userId, conversation.id, machine, undefined, undefined, variant.provider, variant.model)
+    // New conversations may start in another mode by default; a variant always names its own.
+    if ((conversation.processing ?? 'normal') !== (variant.processing ?? 'normal')) await deps.db.chat.setConversationProcessing(userId, conversation.id, variant.processing ?? 'normal')
+    await deps.db.chat.setConversationExecTarget(userId, conversation.id, machine, spec.trial?.workdir ?? undefined, undefined, variant.provider, variant.model)
     // The mode is read again: it may have been changed or withdrawn since the experiment was created.
     const sharedMode = variant.sharedModeId ? await deps.db.settings.getSharedMode(variant.sharedModeId) : null
     if (variant.sharedModeId && (!sharedMode || !sharedModeAvailable(sharedMode, await sharedModeViewer(deps.db, userId))))
@@ -369,6 +373,9 @@ export function createLab(deps: LabDeps): Lab {
       await deps.db.chat.addMessage(userId, conversation.id, role === 'user' ? 'u0' : 'ai', redact(text), time)
     }
     const message = await deps.db.chat.addMessage(userId, conversation.id, 'u0', prompt, time, undefined, undefined, machine)
+    // An unanswered form in the copied history would hold the turn: in the source the request came after it.
+    const form = await deps.db.chat.pendingUserInput(userId, conversation.id)
+    if (form) await deps.db.chat.answerPendingUserInput(userId, conversation.id, form.id, message.id, true)
     if (replay) bindReplay(conversation.id, message.id, { ...replay, source: run.source })
     if (state.cancelled) return finish(run, 'cancelled', {})
     const catalog = task.checks.length ? await checkCatalog(deps.db, userId) : new Map()
@@ -379,7 +386,8 @@ export function createLab(deps: LabDeps): Lab {
     let claimCheck: LabRunResult['claimCheck']
     const snapshot = sharedMode && sharedMode.createdBy === userId && !sharedMode.archived
       ? modeSnapshot(sharedMode, await modeEnvironment(deps.db, userId)) : undefined
-    const startTurn = deps.turns.start({ labRun: true, ...(source && variant.id.startsWith('direct.') ? { labDirect: true } : {}),
+    const startTurn = deps.turns.start({ labRun: true, ...(spec.trial ? { servicePaid: true } : {}),
+      ...(spec.trial?.attachments?.length && spec.answer ? { attachments: spec.trial.attachments, attachmentSource: spec.answer.conversationId } : {}), ...(source && variant.id.startsWith('direct.') ? { labDirect: true } : {}),
       onLabRoles(roles, costUsd) { Object.assign(run.result, { roles, costUsd }) },
       skipProjectSync: true, onLimitReached, onHistorySent: recordHistory, onClaimCheck: value => { claimCheck = value }, userId, conversationId: conversation.id, messageId: message.id, segments: [{ speakerId: 0, text: prompt }], execTarget: machine,
       ...(state.billingSession ? { billingSession: state.billingSession } : {}) })
@@ -473,7 +481,7 @@ export function createLab(deps: LabDeps): Lab {
     files: deps.files,
     queue,
     async start(userId, spec, billingSession, source, reservation) {
-      if (spec.variants.some(v => v.processing === 'roles') && !deps.turns.labRolesEnabled) throw Error(rolesUnavailable)
+      if (spec.variants.some(v => v.processing && v.processing !== 'normal') && !deps.turns.labRolesEnabled) throw Error(rolesUnavailable)
       if (source && (!spec.rehearsal || spec.projectId || spec.variants.some(v =>
         v.assistantMode !== 'chat' || v.sharedModeId || machineOf(v) !== 'none'))) throw Error('invalid_replay')
       const planned: Array<Pick<LabRun, 'taskId' | 'variantId' | 'attempt' | 'source' | 'result'>> = []

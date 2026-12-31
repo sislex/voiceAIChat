@@ -91,6 +91,9 @@ async function fixture(env: NodeJS.ProcessEnv = {}) {
   })
   runner.post<{ Body: LlmRunBody }>('/v1/run', async (req, reply) => {
     bodies.push(req.body)
+    if (req.body.prompt === 'offline') return reply.type('application/x-ndjson').send(
+      JSON.stringify({ t: 'err', s: 'Model endpoint is unreachable: fetch failed' }) + '\n' +
+      JSON.stringify({ t: 'exit', code: 1 }) + '\n')
     if (req.body.prompt === 'legacy-size-check') return reply.code(400).send({
       error: 'bad_request', message: 'systemPrompt must be a string of at most 100000 characters', private: 'internal.example'
     })
@@ -417,6 +420,24 @@ it('limits concurrent token runs and settles actual usage after cancellation', a
     const access = await f.db.identity.getAccountAccess('admin')
     expect(f.ledger.balance('test', access!.tenant.id).spentMicroUsd).toBe(600)
   })
+})
+
+it('shares m5 failures with chat and a second Core without blocking Claude or GPT', async () => {
+  const f = await fixture()
+  const run = (model: string) => f.app.inject({ method: 'POST', url: '/api/model-runner/v1/run', headers: f.headers,
+    payload: { kind: 'claude', model, prompt: 'offline' } })
+  expect((await run('qwen-4-35b-a3b-direct')).statusCode).toBe(200)
+  const caller = new RemoteLlmClient({ kind: 'claude', baseUrl: f.url + '/api/model-runner', token: f.token })
+  const chat = await f.app.inject({ url: '/api/chat/models', headers: f.headers })
+  expect(chat.statusCode, chat.body).toBe(200)
+  for (const models of [await caller.chatModels(), chat.json().models]) {
+    expect(models.filter((m: { available?: boolean }) => m.available === false).map((m: { id: string }) => m.id).sort())
+      .toEqual(['inkling-2-mini-direct', 'qwen-4-35b-a3b-direct'])
+    expect(models).toContainEqual(expect.objectContaining({ id: 'gpt-6-sol' }))
+    expect(models).toContainEqual(expect.objectContaining({ id: 'claude-sonnet-4-6' }))
+  }
+  expect((await run('inkling-2-mini-direct')).json()).toEqual({ error: 'model_unavailable' })
+  expect(f.bodies).toHaveLength(1)
 })
 
 it('rate limits a token independently of concurrent runs and filters its model catalog', async () => {

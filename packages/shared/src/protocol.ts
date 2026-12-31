@@ -80,6 +80,10 @@ export interface CapabilityStatus {
  */
 export interface SystemCapabilities {
   rolesMode?: boolean
+  /** The conversation mode «Диспетчер» is available. */
+  dispatcherMode?: boolean
+  /** Mode of a new conversation; absent — the ordinary one. */
+  defaultProcessing?: import('./roles').ProcessingMode
   planExecution?: boolean
   planWrites?: boolean
   stt: CapabilityStatus
@@ -385,6 +389,7 @@ export const REST = {
   browserSession: (id: string) => `/api/browser/${encodeURIComponent(id)}`,
   settings: '/api/settings',
   llmAccess: '/api/llm-access',
+  chatModels: '/api/chat/models',
   /** Личные данные текущей сессии; uid никогда не передаётся клиентом. */
   meLlmAccess: '/api/me/llm-access',
   /**
@@ -473,6 +478,8 @@ export const REST = {
   /** Browser test plan grouped by library (admin only). */
   adminTestPlan: '/api/admin/test-plan',
   adminUsersUsageSummary: '/api/admin/users/usage-summary',
+  /** Spending at the other installations that share the accounts. */
+  adminSiteUsage: '/api/admin/users/site-usage',
   /** Машины одного человека: список людей их не отдаёт, карточка грузит по требованию. */
   adminUserMachines: (name: string) => `/api/admin/users/${encodeURIComponent(name)}/machines`,
   /** Журнал безопасности (auth-roadmap п.7): `?user=&limit=`. */

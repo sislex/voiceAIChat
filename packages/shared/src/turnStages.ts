@@ -41,6 +41,9 @@ export interface ModelCall {
   outputTokens: number
 }
 
+/** The dispatcher that only records its choice: it is not a part of the turn, of its outcome, time or price. */
+export const SHADOW_DISPATCHER_ID = 'shadow-dispatcher'
+
 export interface TurnStage {
   /** Calls inside the stage; missing when the runner did not report them. */
   calls?: ModelCall[]
@@ -108,7 +111,7 @@ export interface TurnStagesResponse {
 
 export const TURN_ERROR_REASONS = [
   'timeout', 'runner_unavailable', 'connection_lost', 'budget_exhausted',
-  'limit_reached', 'cancelled', 'tool_failed', 'unknown'
+  'limit_reached', 'cancelled', 'tool_failed', 'provider_busy', 'model_unavailable', 'unknown'
 ] as const
 export type TurnErrorReason = typeof TURN_ERROR_REASONS[number]
 export type RecoveryDecision = 'retry' | 'switch_model' | 'stop'

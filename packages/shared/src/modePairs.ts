@@ -1,4 +1,7 @@
-import type { ProcessingMode } from './roles'
+import type { ProcessingMode as AnyMode } from './roles'
+
+/** Pairs compare the ordinary mode with the roles; the dispatcher is measured in the laboratory. */
+type ProcessingMode = Exclude<AnyMode, 'dispatcher'>
 
 /**
  * One Make request run in the ordinary and the roles mode at the same time, each on its own stand.

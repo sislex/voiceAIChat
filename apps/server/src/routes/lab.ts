@@ -49,7 +49,7 @@ export const labSpecSchema = z.object({
   }).strict()).min(1).max(LAB_LIMITS.tasks),
   variants: z.array(z.object({
     id, title: z.string().trim().max(80).optional(), provider: z.enum(['claude', 'codex']), model: z.string().trim().min(1).max(120),
-    processing: z.enum(['normal', 'roles']).optional(),
+    processing: z.enum(['normal', 'roles', 'dispatcher']).optional(),
     assistantMode: z.enum(['chat', 'workspace', 'operator']),
     sharedModeId: z.string().min(1).max(128).regex(/^[\w:.-]+$/).optional(),
     execTarget: z.string().min(1).max(128).regex(/^[\w-]+$/).optional(),
@@ -84,7 +84,7 @@ export async function checkLabSpec(db: VoiceChatDb, userId: string, body: unknow
   if (!parsed.success) return { status: 400, error: { error: 'invalid_experiment', detail: parsed.error.issues.slice(0, 5).map(issue => `${issue.path.join('.')}: ${issue.message}`) } }
   const { confirmedBudgetUsd, ...data } = parsed.data
   const spec = data as LabExperimentSpec
-  if (!rolesEnabled && spec.variants.some(v => v.processing === 'roles'))
+  if (!rolesEnabled && spec.variants.some(v => v.processing && v.processing !== 'normal'))
     return { status: 422, error: { error: 'roles_unavailable', detail: [rolesUnavailable] } }
   const unique = (items: Array<{ id: string }>) => new Set(items.map(item => item.id)).size === items.length
   if (!unique(spec.tasks) || !unique(spec.variants)) return { status: 400, error: { error: 'duplicate_id' } }

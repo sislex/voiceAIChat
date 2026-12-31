@@ -43,6 +43,12 @@ it('signs W1 requests, limits calls, restricts search and revokes grants', async
       grant.close()
       expect((await call(grant.webMcpUrl)).statusCode).toBe(403)
     }
+    for (const model of ['qwen-4-35b-a3b-direct', 'inkling-2-mini-direct']) {
+      const grant = open(model)
+      expect(grant.nativeWebSearch).toBe(false)
+      expect((await call(grant.webMcpUrl)).json().result.tools.map((t: { name: string }) => t.name)).toContain('web_search')
+      grant.close()
+    }
     const gemma = open('gemma-4-31b-direct')
     expect((await call(gemma.webMcpUrl)).json().result.tools.map((t: { name: string }) => t.name)).toEqual(['web_fetch', 'web_open', 'web_search'])
     expect((await call(gemma.webMcpUrl, 'web_search')).body).toContain('summary')

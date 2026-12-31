@@ -88,8 +88,10 @@ it.each(['error', 'timeout', '{"answer":"invalid"}'])('keeps titled outputs on %
   expect(result.complete).toBe(false)
   expect(result.answer).toContain('Source A\nFirst 1')
   expect(result.answer).toContain('Source B\nSecond 2')
-  expect(rows).toMatchObject([{ kind: 'checker', status: 'error' }])
-  expect(options.usage.costUsd).toBe(0.375)
+  // Only a broken answer format is asked for again; a runner failure is not.
+  const calls = reply === 'error' || reply === 'timeout' ? 1 : 2
+  expect(rows).toMatchObject(Array.from({ length: calls }, () => ({ kind: 'checker', status: 'error' })))
+  expect(options.usage.costUsd).toBe(0.25 + calls * 0.125)
   if (reply === 'timeout') expect(cancel).toHaveBeenCalledOnce()
 })
 
@@ -105,6 +107,29 @@ it('assembles a nested text output into the requested table using only local pat
     results: [{ output: 'Nested 1' }] })
   expect(prompt).not.toContain(options.text)
   expect(rows).toMatchObject([{ kind: 'checker', parentStageId: 'P', depth: 1 }])
+})
+
+it('asks once more when the answer lost its JSON frame', async () => {
+  const { options, rows, send } = setup()
+  send.mockImplementationOnce((_, handlers) => {
+    void handlers.onDone('Sum\",\"complete\":true,\"missing\":[]}', { costUsd: 0.125 })
+    return { cancel: vi.fn() }
+  })
+  expect(await assemble(options)).toEqual(full)
+  expect(send).toHaveBeenCalledTimes(2)
+  expect(JSON.parse(send.mock.calls[1]![0].prompt).previousAnswerRejected).toContain('Некорректный JSON')
+  expect(rows.map(row => row.status)).toEqual(['error', 'completed'])
+  expect(options.usage.costUsd).toBe(0.5)
+})
+
+it('waits and asks once more when the provider refuses for too many requests', async () => {
+  const { options, send } = setup()
+  send.mockImplementationOnce((_, handlers) => {
+    handlers.onError('exceeded retry limit, last status: 429 Too Many Requests')
+    return { cancel: vi.fn() }
+  })
+  expect(await assemble({ ...options, busyPauseMs: 1 })).toEqual(full)
+  expect(send).toHaveBeenCalledTimes(2)
 })
 
 it('falls back without starting a call beyond the run limit', async () => {

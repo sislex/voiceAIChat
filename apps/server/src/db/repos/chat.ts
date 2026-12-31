@@ -1,4 +1,5 @@
 import { itemEvidence, labEvidence, type EvidenceQuery } from '../../studio/itemEvidence.js'
+import { boundedActivity } from '../../activityBounds.js'
 import type { TurnSnapshot, TurnSnapshotAfter } from '@voicechat/shared'
 import { stageSnapshotLimits } from '../../config.js'
 import { boundedResult, readyResults, type PlanStageResult } from '../planStageResults.js'
@@ -15,8 +16,8 @@ import type { ProcessingMode, StudioUsageQuery, TurnStage, TurnStagesResponse, T
 // Домен «chat»: таблицы conversations, messages, messages_fts, fts_state, speakers, conversation_context_events, conversation_draft_requests, conversation_turn_queue, conversation_turn_control, conversation_workspaces.
 // Файл получен разрезанием бывшего VoiceChatDb (apps/server/src/db/database.ts) по владению таблицами;
 // карта владения — ./ownership.ts, правила — docs/plans/db-repositories.md.
-import { type CodexThreadUsage, type Conversation, type ConversationScope, type ContextChangeEvent, type ConversationStatus, DEFAULT_CONVERSATION_STATUS, type DesktopMigrationBundle, type DesktopMigrationResult, type LlmProvider, type Message, type MessageAttachment, type MessageRole, type MessageSearchHit, type MessageSearchResult, type QueuedTurn, type QueueTurnPayload, type PermissionMode, type ReasoningEffort, type TurnMeta, type UsageBucket, type UsageByModel, type UsageByConversation, type UsageReport, type UsageTotals, type UsageUnit, type WorkspaceView, type ConversationGroup, codexThreadUsageOf, codexTurnUsage, isContextToggleable, REQUIRED_ONLY_CONTEXT_ID } from '@voicechat/shared'
-import { stripServiceData, type ClaudeLogEntry, type TurnRequestInfo } from '@voicechat/shared'
+import { type CodexThreadUsage, type Conversation, type ConversationScope, type ContextChangeEvent, type ConversationStatus, DEFAULT_CONVERSATION_STATUS, type DesktopMigrationBundle, type DesktopMigrationResult, type LlmProvider, type Message, type MessageAttachment, type MessageRole, type MessageSearchHit, type MessageSearchResult, type QueuedTurn, type QueueTurnPayload, type PermissionMode, type ReasoningEffort, type TurnMeta, type UsageBucket, type UsageByModel, type UsageByConversation, type UsageReport, type UsageTotals, type UsageUnit, type WorkspaceView, type ConversationGroup, codexThreadUsageOf, codexTurnUsage, isContextToggleable, REQUIRED_ONLY_CONTEXT_ID, WEB_MODE_CONTEXT_ID, SHADOW_DISPATCHER_ID } from '@voicechat/shared'
+import { stripServiceData, type TurnRequestInfo } from '@voicechat/shared'
 import { MAKE_KIND } from '@voicechat/make-contracts/make'
 import { MESSAGES_FTS_SQL } from '../schema.js'
 import { toFtsMatchQuery, toPgTsQuery } from '../fts.js'
@@ -27,7 +28,7 @@ import type { Values } from './chatSettings.js'
 import { InvalidChatSettings } from '../../chatSettingsValidation.js'
 import type { ConversationHistory, MachineStandBinding } from '@voicechat/shared'
 import { labPageFilter } from './labPage.js'
-import { labOutcome, type LabRunQuery, type ModePair, type PairWinner } from '@voicechat/shared'
+import { labOutcome, type LabRunQuery, type ModePair, type ModeTrial, type PairWinner } from '@voicechat/shared'
 import type { LabExperiment, LabExperimentSpec, LabExperimentStatus, LabRun, LabRunResult, LabRunStatus } from '@voicechat/shared'
 import type { ConversationContextUsage } from '@voicechat/shared'
 
@@ -217,21 +218,6 @@ function decodeSearchCursor(cursor: string | null | undefined): { score: number;
   if (!Number.isFinite(score) || !Number.isInteger(rowid)) return null
   return { score, rowid }
 }
-/** Limit the serialized UTF-8 entry, including duplicate raw/detail tool output. */
-function boundedActivity(entry: ClaudeLogEntry): ClaudeLogEntry {
-  const max = 64 * 1024
-  const size = Buffer.byteLength(JSON.stringify(entry))
-  if (size <= max) return entry
-  const result = { ...entry }
-  const marker = ` [обрезано ${Math.ceil(size / 1024)} КБ исходной записи]`
-  for (const key of ['raw', 'detail', 'summary', 'tool', 'toolUseId'] as const) {
-    const value = result[key]
-    if (!value) continue
-    result[key] = value.slice(0, 2048) + marker
-  }
-  return result
-}
-
 function compactRequest(request: TurnRequestInfo): TurnRequestInfo {
   const { messages, ...rest } = request
   return { ...rest, ...(messages && rest.messageCount === undefined ? { messageCount: messages.length } : {}) }
@@ -388,7 +374,7 @@ export class ChatRepo extends BaseRepo {
     if (!await this.experienceAccess(user, conversationId)) return null
     const rows = await this.sql.all<import('../../studio/experience.js').Observation>(
       `SELECT turn_id AS "turnId", stage_id AS "stageId", attempt, kind, status, recovery, claim_check AS "claimCheck"
-       FROM turn_stages WHERE conversation_id = ? AND kind <> 'summary'
+       FROM turn_stages WHERE conversation_id = ? AND kind <> 'summary' AND stage_id <> '${SHADOW_DISPATCHER_ID}'
        ORDER BY turn_started_at DESC, turn_id, attempt, ordinal`, [conversationId])
     const corrections = await this.sql.all<{ turnId: string; attempt: number; messageId: string }>(
       `SELECT turn_id AS "turnId", attempt, message_id AS "messageId" FROM studio_corrections c
@@ -499,6 +485,19 @@ export class ChatRepo extends BaseRepo {
         target.usageId, target.hash, ...(target.revision ? [target.revision] : [])])
   }
 
+  /** Finished plan stages of the user, newest first: what a new plan may cost. */
+  async pastPlanStages(userId: string, limit = 200): Promise<Array<{ model: string | null; costUsd: number | null; durationMs: number | null }>> {
+    const rows = await this.sql.all<{ model: string | null; durationMs: number | null; roleData: string | null }>(`
+      SELECT t.model, t.duration_ms AS "durationMs", t.role_data_json AS "roleData" FROM turn_stages t
+      JOIN conversations c ON c.id = t.conversation_id
+      WHERE c.user_id = ? AND t.kind = 'worker' AND t.status = 'completed'
+        -- Searches and page checks of ordinary turns are workers too, but many times cheaper than a stage of a plan.
+        AND EXISTS (SELECT 1 FROM turn_stages p WHERE p.turn_id = t.turn_id AND p.kind IN ('planner', 'checker') AND p.status <> 'skipped')
+      ORDER BY t.started_at DESC LIMIT ?`, [userId, limit])
+    return rows.map(row => ({ model: row.model, durationMs: row.durationMs,
+      costUsd: (row.roleData ? JSON.parse(row.roleData) as { costUsd?: number } : {}).costUsd ?? null }))
+  }
+
   async studioUsageStages(userId: string, query: StudioUsageQuery, now: number, turnId?: string): Promise<UsageStage[]> {
     // Only transfer the manifest and protected Skill arguments, never prompt or response bodies.
     const field = (name: string) => this.sql.engine === 'postgres'
@@ -521,6 +520,7 @@ export class ChatRepo extends BaseRepo {
         AND ${query.scope === 'work' ? 'NOT' : ''} EXISTS (
           SELECT 1 FROM lab_runs r JOIN lab_experiments e ON e.id = r.experiment_id
           WHERE r.conversation_id = c.id AND e.user_id = c.user_id)
+        AND t.stage_id <> '${SHADOW_DISPATCHER_ID}'
       ORDER BY t.turn_id, t.ordinal, t.attempt`,
       [now, userId, ...(turnId !== undefined ? [turnId] : [query.from, query.to]), ...(query.projectId ? [query.projectId] : [])])
   }
@@ -1290,7 +1290,7 @@ export class ChatRepo extends BaseRepo {
   }
 
   private get answeredByStage() {
-    return this.sql.engine === 'postgres' ? "(meta::jsonb->'answeredBy') IS NOT NULL" : "json_extract(meta, '$.answeredBy') IS NOT NULL"
+    return this.sql.engine === 'postgres' ? "COALESCE(meta::jsonb->'answeredBy', meta::jsonb->'dispatch') IS NOT NULL" : "COALESCE(json_extract(meta, '$.answeredBy'), json_extract(meta, '$.dispatch')) IS NOT NULL"
   }
 
   /** `ownThread` skips the replies written by separate stages: the provider thread of the conversation never saw them. */
@@ -1410,6 +1410,11 @@ export class ChatRepo extends BaseRepo {
     return row?.user_id ?? null
   }
 
+  private defaultProcessing: ProcessingMode = 'normal'
+
+  /** Processing of new chat and Make conversations; the administrator sets it with the mode trials. */
+  async setDefaultProcessing(processing: ProcessingMode): Promise<void> { this.defaultProcessing = processing }
+
   async createConversation(userId: string, title = 'Новый разговор', assistantKind: 'web-recorder' | 'playwright-reader' | 'console-reader' | 'make' | 'images' | null = null, projectId: string | null = null, requestedScope?: ConversationScope, requestedTenantId?: string): Promise<Conversation> {
     const scope = requestedScope ?? (assistantKind === 'make' ? 'make' : assistantKind === 'images' ? 'images' : assistantKind === 'console-reader' ? 'console' : assistantKind === 'playwright-reader' ? 'playwright-reader' : assistantKind === 'web-recorder' ? 'web-reader' : 'chat')
     if (scope === 'kanban' && !projectId) throw new Error('projectId is required for kanban')
@@ -1438,16 +1443,17 @@ export class ChatRepo extends BaseRepo {
       ? 'make'
       : assistantKind === 'console-reader'
         ? 'console'
-        : defaultMode === 'mode:chat' || defaultMode === 'mode:required' || preset?.assistantMode === 'chat'
+        : defaultMode === 'mode:chat' || defaultMode === 'mode:required' || defaultMode === 'mode:web' || preset?.assistantMode === 'chat'
           ? 'chat'
           : 'workspace'
     const builtin = settings.contextPresets.find(entry => entry.id === 'builtin:' + assistantMode && entry.assistantMode === assistantMode)
     const source = specializedMode ? builtin ?? preset : preset ?? builtin
-    const disabledContext = defaultMode === 'mode:required' && !specializedMode
-      ? [REQUIRED_ONLY_CONTEXT_ID]
+    const disabledContext = (defaultMode === 'mode:required' || defaultMode === 'mode:web') && !specializedMode
+      ? [REQUIRED_ONLY_CONTEXT_ID, ...(defaultMode === 'mode:web' ? [WEB_MODE_CONTEXT_ID] : [])]
       : source ? source.disabled.filter(id => isContextToggleable(id) && !settings.requiredContextItems?.includes(id)) : []
-    await this.sql.run(`UPDATE conversations SET disabled_context_json = ?, assistant_mode = ?, reasoning_effort = ?, deep_thinking = ? WHERE id = ? AND user_id = ?`, [JSON.stringify(disabledContext), assistantMode, settings.reasoningEffort, settings.deepThinking ? 1 : 0, id, userId])
-    return { id, ...(tenantId ? { tenantId } : {}), title, createdAt: ts, updatedAt: ts, messageCount: 0, claudeSessionId: null, execTarget: null, workdir: null, skillNames, llmEngineId: null, llmProvider: null, llmModel: null, reasoningEffort: settings.reasoningEffort, deepThinking: settings.deepThinking, permissionMode: null, processing: 'normal', kbContextMode: 'auto', assistantMode, disabledContext, scope, projectId, assistantKind, previewEngine: 'proxy', status: DEFAULT_CONVERSATION_STATUS, costUsd: null, costStatus: 'unknown', lastExecTarget: null }
+    const processing = scope === 'make' || scope === 'chat' ? this.defaultProcessing : 'normal'
+    await this.sql.run(`UPDATE conversations SET disabled_context_json = ?, assistant_mode = ?, reasoning_effort = ?, deep_thinking = ?, processing = ? WHERE id = ? AND user_id = ?`, [JSON.stringify(disabledContext), assistantMode, settings.reasoningEffort, settings.deepThinking ? 1 : 0, processing, id, userId])
+    return { id, ...(tenantId ? { tenantId } : {}), title, createdAt: ts, updatedAt: ts, messageCount: 0, claudeSessionId: null, execTarget: null, workdir: null, skillNames, llmEngineId: null, llmProvider: null, llmModel: null, reasoningEffort: settings.reasoningEffort, deepThinking: settings.deepThinking, permissionMode: null, processing, kbContextMode: 'auto', assistantMode, disabledContext, scope, projectId, assistantKind, previewEngine: 'proxy', status: DEFAULT_CONVERSATION_STATUS, costUsd: null, costStatus: 'unknown', lastExecTarget: null }
   }
 
   /** Allocate a Make repository conversation exactly once, with no synthetic chat message or Core project. */
@@ -1719,6 +1725,28 @@ export class ChatRepo extends BaseRepo {
        ORDER BY updated_at DESC LIMIT 50`, Array(2).fill('%' + query.replace(/[!%_]/g, '!  async listConversations(userId: string, opts?: {') + '%'))
   }
 
+  async sidebarProjectCounts(userId: string, tenantId: string, includeCompleted: boolean, excluded: string[]) {
+    const pg = this.sql.engine === 'postgres'
+    const excludedIds = pg
+      ? 'SELECT jsonb_array_elements_text(CAST(@excluded AS jsonb))'
+      : 'SELECT value FROM json_each(@excluded)'
+    const studio = pg
+      ? "c.title ~ '^studio[a-f0-9]{32}$'"
+      : "(length(c.title) = 38 AND substr(c.title, 1, 6) = 'studio' AND substr(c.title, 7) NOT GLOB '*[^a-f0-9]*')"
+    const rows = await this.sql.all(`SELECT c.project_id, COUNT(*) AS total
+      FROM conversations c
+      WHERE c.user_id = @userId AND c.tenant_id = @tenantId AND c.scope = 'chat'
+        AND c.archived_at IS NULL AND COALESCE(c.preview_url, '') = ''
+        AND COALESCE(c.assistant_kind, '') NOT IN ('console-reader', 'make', 'web-recorder')
+        AND NOT (${studio})
+        AND ${NOT_CANCELLED_TASK_CHAT}
+        AND (@includeCompleted = 1 OR ${NOT_DONE_TASK_CHAT})
+        AND NOT EXISTS (SELECT 1 FROM conversation_group_memberships gm WHERE gm.conversation_id = c.id)
+        AND c.id NOT IN (${excludedIds})
+      GROUP BY c.project_id`, [{ userId, tenantId, includeCompleted: includeCompleted ? 1 : 0, excluded: JSON.stringify(excluded) }]) as Array<{ project_id: string | null; total: number }>
+    return Object.fromEntries(rows.map(row => [row.project_id ?? '', Number(row.total)]))
+  }
+
   async listConversations(userId: string, opts?: {
     scope?: ConversationScope
     projectId?: string
@@ -1814,6 +1842,28 @@ export class ChatRepo extends BaseRepo {
   }
 
   /** Whether the owned conversation stores this message in any state (queued messages included). */
+  // Client-only replies never enter messages, search, summaries or model history.
+  async saveStartRejection(userId: string, conversationId: string, messageId: string, reason: string, time: string): Promise<Message | undefined> {
+    if (!await this.ownsConversation(userId, conversationId)) return
+    const createdAt = this.now()
+    const result = await this.sql.run(
+      `INSERT INTO message_start_rejections (message_id, reply_id, reason, created_at, time)
+       SELECT id, ?, ?, ?, ? FROM messages WHERE id = ? AND conversation_id = ? AND role <> 'ai' AND state = 'published'
+       ON CONFLICT(message_id) DO UPDATE SET reason = excluded.reason, created_at = excluded.created_at, time = excluded.time`,
+      [this.newId(), reason, createdAt, time, messageId, conversationId])
+    if (result.changes) return (await this.startRejections(userId, conversationId)).get(messageId)
+  }
+
+  async startRejections(userId: string, conversationId: string): Promise<Map<string, Message>> {
+    if (!await this.ownsConversation(userId, conversationId)) return new Map()
+    const rows = await this.sql.all<{ message_id: string; reply_id: string; reason: string; created_at: number; time: string }>(
+      `SELECT r.* FROM message_start_rejections r JOIN messages m ON m.id = r.message_id
+       WHERE m.conversation_id = ? AND m.state = 'published'`, [conversationId])
+    return new Map(rows.map(row => [row.message_id, {
+      id: row.reply_id, conversationId, role: 'ai', text: row.reason, time: row.time, createdAt: row.created_at
+    }]))
+  }
+
   async hasMessage(userId: string, conversationId: string, messageId: string): Promise<boolean> {
     if (!(await this.ownsConversation(userId, conversationId))) return false
     return (await this.sql.get(`SELECT 1 FROM messages WHERE id = ? AND conversation_id = ?`, [messageId, conversationId])) !== undefined
@@ -2191,6 +2241,44 @@ export class ChatRepo extends BaseRepo {
       'SELECT id, created_at, pair_json, auto_json, person_json FROM mode_pairs WHERE user_id = ? ORDER BY created_at DESC, id LIMIT ?', [userId, limit])
     return rows.map(row => ({ ...JSON.parse(row.pair_json) as Omit<ModePair, 'id' | 'createdAt' | 'auto' | 'person'>, id: row.id, createdAt: Number(row.created_at),
       auto: parseJsonValue<ModePair['auto']>(row.auto_json, null), person: parseJsonValue<ModePair['person']>(row.person_json, null) }))
+  }
+
+  async saveModeTrial(userId: string, trial: ModeTrial): Promise<void> {
+    await this.sql.run(`INSERT INTO mode_trials (id, user_id, created_at, status, service_cost_usd, trial_json) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET status = excluded.status, service_cost_usd = excluded.service_cost_usd, trial_json = excluded.trial_json`,
+    [trial.id, userId, trial.createdAt, trial.status, trial.serviceCostUsd, JSON.stringify(trial)])
+  }
+
+  /** Trials of every user, newest first; for the administrator. */
+  async listModeTrials(from: number, limit = 5000): Promise<ModeTrial[]> {
+    const rows = await this.sql.all<{ trial_json: string }>('SELECT trial_json FROM mode_trials WHERE created_at >= ? ORDER BY created_at DESC, id LIMIT ?', [from, limit])
+    return rows.map(row => JSON.parse(row.trial_json) as ModeTrial)
+  }
+
+  async modeTrialSpend(from: number): Promise<number> {
+    return Number((await this.sql.get<{ total: number }>('SELECT COALESCE(SUM(service_cost_usd), 0) AS total FROM mode_trials WHERE created_at >= ?', [from]))?.total ?? 0)
+  }
+
+  /** Trials a previous process left running, with their owners. */
+  async openModeTrials(): Promise<Array<{ userId: string; trial: ModeTrial }>> {
+    const rows = await this.sql.all<{ user_id: string; trial_json: string }>("SELECT user_id, trial_json FROM mode_trials WHERE status = 'running'")
+    return rows.map(row => ({ userId: row.user_id, trial: JSON.parse(row.trial_json) as ModeTrial }))
+  }
+
+  /** Repeats a stopped process left behind. */
+  async listTrialExperiments(): Promise<LabExperiment[]> {
+    const rows = await this.sql.all<Record<string, unknown>>(`SELECT * FROM lab_experiments WHERE spec_json LIKE '%"trial":{%'`)
+    return rows.map(row => this.labExperimentOf(row)).filter(experiment => experiment.spec.trial)
+  }
+
+  /** A trial keeps only its numbers: the repeat itself is not left in the laboratory of the user. */
+  async deleteLabExperiment(userId: string, experimentId: string): Promise<void> {
+    const owned = await this.sql.get('SELECT 1 FROM lab_experiments WHERE id = ? AND user_id = ?', [experimentId, userId])
+    if (!owned) return
+    const runs = await this.sql.all<{ conversation_id: string | null }>('SELECT conversation_id FROM lab_runs WHERE experiment_id = ?', [experimentId])
+    for (const { conversation_id: id } of runs) if (id) await this.deleteConversation(userId, id)
+    await this.sql.run('DELETE FROM lab_runs WHERE experiment_id = ?', [experimentId])
+    await this.sql.run('DELETE FROM lab_experiments WHERE id = ?', [experimentId])
   }
 
   /** The automatic verdict stays beside the choice of the person: the difference shows how often it is wrong. */
@@ -3060,7 +3148,8 @@ export class ChatRepo extends BaseRepo {
     execTarget?: string | null,
     attachments?: MessageAttachment[],
     requestedId?: string,
-    contextUsage?: ConversationContextUsage | null
+    contextUsage?: ConversationContextUsage | null,
+    answeredMessageId?: string
   ): Promise<Message> {
     if (!(await this.ownsConversation(userId, conversationId))) {
       throw new Error(`Разговор ${conversationId} не принадлежит пользователю`)
@@ -3127,6 +3216,10 @@ export class ChatRepo extends BaseRepo {
       if (meta) {
         meta = await this.storeServiceData(id, conversationId, meta)
         await this.sql.run('UPDATE messages SET meta = ? WHERE id = ?', [JSON.stringify(meta), id])
+      }
+      if (role === 'ai' && answeredMessageId) {
+        await this.sql.run(`DELETE FROM message_start_rejections WHERE message_id = ?
+          AND EXISTS (SELECT 1 FROM messages WHERE id = ? AND conversation_id = ?)`, [answeredMessageId, answeredMessageId, conversationId])
       }
       if (publishedSibling) await this.recomputeActiveBranch(conversationId)
       await touch.run(createdAt, contextUsage === undefined ? 0 : 1, contextUsage ? JSON.stringify(contextUsage) : null, conversationId)
@@ -3709,6 +3802,28 @@ export class ChatRepo extends BaseRepo {
     const byConversation = ((await this.sql.all(`${source} SELECT c.id AS conversationId, c.title, ${sums}
       ${joins} WHERE ${conversationWhere} GROUP BY c.id, c.title ORDER BY costUsd DESC, c.updated_at DESC`, [bind])) as SqlUsage<UsageByConversation>[]).map((row) => complete<UsageByConversation>(row))
     return { unit, conversationId: conversationId ?? null, totals, byBucket, byModel, byConversation }
+  }
+
+  /** Sums per user, UTC day, engine and model for the shared statistics of the installations. */
+  async dailyUsage(from: number, to: number): Promise<Array<UsageTotals & { user: string; day: number; engine: string; model: string }>> {
+    const j = this.j
+    const n = (key: string) => `COALESCE(${j.num('m.meta', key)},0)`
+    const postgres = this.sql.engine === 'postgres'
+    const model = `COALESCE(${j.text('m.meta', 'model')}, c.llm_model, '?')`
+    const source = postgres
+      ? `WITH usage_messages AS MATERIALIZED (SELECT m.conversation_id, m.engine, m.created_at, m.meta::jsonb AS meta FROM messages m
+          WHERE m.role = 'ai' AND m.meta IS NOT NULL AND m.created_at >= @from AND m.created_at < @to)` : ''
+    const day = postgres ? 'm.created_at - m.created_at % 86400000' : '(m.created_at / 86400000) * 86400000'
+    const rows = await this.sql.all(`${source} SELECT c.user_id AS user_name, ${day} AS day, COALESCE(m.engine, '') AS engine, ${model} AS model,
+      COUNT(*) AS messages, SUM(${n('inputTokens')}) AS inputTokens, SUM(${n('outputTokens')}) AS outputTokens,
+      SUM(${n('cacheReadTokens')}) AS cacheReadTokens, SUM(${n('costUsd')}) AS costUsd,
+      SUM(CASE WHEN mp.model IS NOT NULL THEN (${n('inputTokens')} * mp.input_per_million + ${n('cacheReadTokens')} * mp.cached_input_per_million +
+        ${n('cacheCreationTokens')} * mp.cache_write_per_million + ${n('outputTokens')} * mp.output_per_million) / 1000000.0 ELSE 0 END) AS costFromPrices
+      FROM ${source ? 'usage_messages' : 'messages'} m JOIN conversations c ON m.conversation_id = c.id
+      LEFT JOIN model_prices mp ON mp.provider = m.engine AND mp.model = ${model}
+      ${source ? '' : `WHERE m.role = 'ai' AND m.meta IS NOT NULL AND m.created_at >= @from AND m.created_at < @to`}
+      GROUP BY c.user_id, ${day}, COALESCE(m.engine, ''), ${model}`, [{ from, to }]) as Array<UsageTotals & { user_name: string; day: number; engine: string; model: string }>
+    return rows.map(({ user_name, ...row }) => ({ user: user_name, ...row }))
   }
 
   /**

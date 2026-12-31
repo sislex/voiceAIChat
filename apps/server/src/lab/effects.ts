@@ -40,6 +40,8 @@ export class LabEffects {
   get preventsRetry() { return this.blocked || !!this.isolation.allowedEffects?.length }
   /** The only stand of the conversation is a disposable copy: its files may be changed. */
   copy: { number: number } | null = null
+  /** A background repeat reads the files of the machine as the turn of the user did; it still changes nothing. */
+  liveReads = false
   private pending = new Set<Promise<unknown>>()
   private constructor(readonly id: string, readonly files: LabSandbox, readonly rehearsal: boolean, readonly replay: boolean, readonly machine?: string, readonly demo = false, readonly machineName?: string) {}
 
@@ -120,6 +122,7 @@ export class LabEffects {
       return dispatch(pinned)
     }
     if (this.copy && slot === 'makeMcpUrl' && copyTools.includes(name)) return dispatch()
+    if (this.liveReads && slot === 'remote' && (name === 'read' || name === 'grep')) return dispatch()
     let effect = labEffect(slot, name)
     const file = slot === 'remote' && ['read', 'grep', 'write', 'edit'].includes(name)
     if (!this.replay && file) {

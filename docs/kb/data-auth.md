@@ -1798,6 +1798,8 @@ USD за 1M обычных/кэшированных/записанных в кэ
 
 **Доверенные устройства и второй фактор.** Доверие привязано к **секрету устройства**, а не к его приметам: при входе сервер ставит `vc_device` (HttpOnly, SameSite=Lax, 400 дней), в `sessions.device_secret` пишет SHA-256 этого секрета, и `findTrustedDevice` сверяет именно хеш. Ранняя версия сверяла `device_key` (браузер + ОС + подсеть) — эту пару подделывает любой, кто украл пароль и сидит в той же сети, и второй фактор обходился. Клиент без cookie (первый вход, приватное окно, чужой браузер) проходит TOTP как обычно. Хеш наружу не отдаётся: `/api/session/list` и админский список вырезают `deviceSecret`, иначе ответ был бы подсказкой для подбора. `device_key` остался там, где угадываемость не опасна: распознавание нового устройства (`isNewDevice`), подсказка «ещё N сессий этого устройства» и группировка. Electron-оболочка опознаётся отдельным клиентом (`parseUserAgent` проверяет `Electron/` раньше Chrome) — иначе приложение неотличимо от вкладки браузера и делит с ней ключ устройства.
 
+**Second factor by e-mail.** Since Identity 1.7.0 a person can choose one-time codes and links from the mailbox instead of an authenticator app, and gets a welcome letter after sign-up. Identity owns the whole flow (`identity:docs/kb/sessions.md`); Core only proxies `/api/session/*`. Letters need `VC_SMTP_URL`: without it the option is not offered.
+
 **Что ещё умеет список.** `GET /api/session/list?ended=1` добавляет `ended` — недавно завершённые (отозванные и истёкшие) сессии с `endedAt`, пока их не убрал `pruneSessions`; без параметра лишнего чтения из базы нет. `POST /api/session/panic` — «это не я»: гасит все сессии без исключений, ставит `must_change_password` и пишет событие `session_panic`. Лимит одновременных сессий настраивается в админке (`PUT /api/admin/signup { sessionLimit }`, 0 — без ограничения) и хранится в `app_config` `sessions.maxPerUser`.
 
 **Место входа (гео).** `apps/server/src/users/geo.ts`: приватные адреса подписываются «локальная сеть» офлайн, публичные остаются без места, пока установка не задаст `VC_GEOIP_URL` (шаблон с `{ip}`) — адрес пользователя это персональные данные, и наружу по умолчанию не уходит. Ответ кешируется по подсети, ограничен таймаутом 2 с и fail-open; публичный адрес уточняется в фоне уже после выдачи сессии, чтобы вход не ждал внешний сервис.
@@ -2280,3 +2282,9 @@ mode `shared:sislexa-operator` («Sislexa: оператор») exists without a 
 shared by editing its grants. `options.confirmations` of the mode decides one-time confirmations; a conversation
 without a shared mode follows the deployment default. A new operator conversation without a machine starts on
 the production machine (`VC_OPERATOR_PROD_AGENT_ID`) when the user may use it.
+
+### Sign-in by address (Identity 1.9.0, 2026-12-31)
+
+The sign-in field accepts an account name or its confirmed address; limits and locks are counted by the
+resolved account. A password reset request says when no account has the address (404) instead of a neutral
+answer: this is an explicit owner decision, and the limit of 5 requests per IP in an hour stays.

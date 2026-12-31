@@ -46,3 +46,12 @@ it('reads the calls that the runner adds to the end of a Codex turn', () => {
     { startedAt: 5, durationMs: 7, inputTokens: 60, cacheReadTokens: 40, outputTokens: 10 }, { startedAt: 0, durationMs: 0, inputTokens: 0, cacheReadTokens: 0, outputTokens: 0 }] })
   expect(parseCodexLine('{"type":"turn.completed","usage":{"input_tokens":1}}')).not.toHaveProperty('calls')
 })
+
+it('lists the shadow dispatcher last and keeps it out of the totals', () => {
+  const trace = buildTurnTrace('c', 't', [
+    row({ kind: 'dispatcher', stageId: 'shadow-dispatcher', title: 'Диспетчер (в тени)', status: 'error', startedAt: 0, durationMs: 90_000, costUsd: .5 }),
+    row({ kind: 'model', stageId: 'model', startedAt: 1_000, durationMs: 2_000, costUsd: .03 })
+  ])
+  expect(trace).toMatchObject({ mode: 'normal', outcome: 'completed', calls: 1, startedAt: 1_000, durationMs: 2_000, costUsd: .03 })
+  expect(trace.stages.map(stage => [stage.title, stage.shadow ?? false])).toEqual([['Ответ модели', false], ['Диспетчер (в тени)', true]])
+})

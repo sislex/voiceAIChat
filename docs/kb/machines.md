@@ -117,6 +117,22 @@ or accepts text and an optional voice. The text path requires the conversation
 account's `voice.tts` capability, asks the existing Core `TtsClient` for WAV
 (using the default voice when omitted), then sends that WAV to the agent.
 
+An ordinary chat without a workspace (Chat/Required, the public minimal build) gets
+`machine_look` (`apps/server/src/mcp/machineLook.ts`), `machine_listen` and `machine_say`
+(`machineSound.ts`) in the conversation file channel: one camera photo or screenshot, up to 30 seconds of
+microphone as recognized text, up to 600 characters spoken aloud, on a computer the user owns. They have no commands or file access and ignore
+the administrator's right to other machines. The agent policy (each `remoteMedia` grant, `remoteScreen`
+`view` or `control`) decides; every call is journaled and the picture is attached to the answer.
+Sound also needs the account's `voice.stt` or `voice.tts` capability. Listening asks the agent for WAV
+(`media.record` with `format: 'wav'`, agent 0.34 or newer), feeds the STT runner and keeps no recording.
+Without a computer, connection or permission a tool returns a reason the model repeats to the user.
+
+`machine_act` (`machineAct.ts`) adds mouse and keyboard under `remoteScreen: control`: 1-10 steps, then a new
+screenshot, at most 60 series per turn. Points are pixels of the last picture the model saw; Core converts them to the
+agent frame, checks all of them before the first step and refuses a point without a picture. Stopping the turn stops
+the next step, and an interrupted drag releases the button. The tool text tells the model to ask before purchases,
+messages, deletion, installation and settings, and never to enter secrets; this is an instruction, not a server check.
+
 Core stores `remoteScreen` in the machine policy. Missing or invalid values mean
 `off`. Only the owner or an administrator can enable access via
 `POST /api/agents/:id/policy` or use the enabled features. Agent-originated
@@ -724,6 +740,12 @@ the failure message when a later rollback has no explanation. Socket replacement
 does not clear the attempt. Only an observed `old_stopped` marks the handoff as
 fully applied; an `applied` result or the new version being online does not prove
 that the old worker exited.
+
+`POST /api/agents/:id/uninstall` (owner only, agent 0.35.0+) removes the program from the
+machine and then the record. `registry.uninstallAgent` sends `agent.uninstall` and waits 60 s for
+`agent.uninstallResult`. A refusal, an old or offline agent (409) or a lost answer (504) keeps the
+record. `files_failed` still deletes it: autostart is gone and the agent has exited. The answer lists
+`kept` and `adminRequired` paths; `DELETE /api/agents/:id` still removes only the record.
 
 The owner can poll `GET /api/agents/:id/update` for `{ updateStatus }` (null
 before any attempt or report). The POST response includes the initial snapshot,

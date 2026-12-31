@@ -1,4 +1,17 @@
-export type ProcessingMode = 'normal' | 'roles'
+export type ProcessingMode = 'normal' | 'roles' | 'dispatcher'
+/** What the dispatcher chose for a turn: who answers and with which part of the conversation. */
+export interface TurnDispatch {
+  path: 'answer' | 'worker' | 'plan'
+  modeName?: string
+  skills: string[]
+  history: 'none' | 'recent' | 'search'
+  /** Earlier messages given to the worker. */
+  messages: number
+  data: string[]
+  reason: string
+  durationMs: number
+  costUsd: number | null
+}
 export type RoleKind = 'dispatcher' | 'planner' | 'worker' | 'checker'
 export type StageDataType = 'text' | 'files' | 'findings' | 'verdict' | 'table'
 
@@ -22,6 +35,17 @@ export interface TurnPlan {
   version: 1
   goal: string
   stages: PlanStage[]
+}
+
+/** Why a plan waits for the user, or why it did not, and what stages like these used to cost. */
+export interface PlanForecast {
+  reason: 'writes' | 'cost' | 'cheap' | 'unknown'
+  /** Above this price a plan that changes nothing is shown as well. */
+  limitUsd: number
+  costUsd?: number
+  durationMs?: number
+  /** How many earlier stages the numbers come from. */
+  samples?: number
 }
 
 export type PlanStageStatus = 'waiting' | 'queued' | 'running' | 'done' | 'needs_input' | 'error' | 'skipped' | 'cancelled'

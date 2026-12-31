@@ -19,6 +19,17 @@ beforeEach(() => { ({ app, db, agentRegistry } = harness) })
 
 
 describe('REST: conversations/messages/settings', () => {
+  it('counts project chats beyond the first page and excludes local pins', async () => {
+    const project = await db.projects.createProject(U, { name: 'Sislexa' })
+    const create = async (title: string) => (await inj({ method: 'POST', url: '/api/conversations', payload: { title, projectId: project.id } })).json()
+    const first = await create('One')
+    await create('Two')
+    expect((await inj({ method: 'GET', url: '/api/conversations?limit=1' })).json()).toHaveLength(1)
+    const totals = async (excluded: string[]) => (await inj({ method: 'POST', url: '/api/conversations/project-counts', payload: { excluded } })).json().counts
+    expect((await totals([]))[project.id]).toBe(2)
+    expect((await totals([first.id]))[project.id]).toBe(1)
+  })
+
   it('импорт desktop требует токен и идемпотентен', async () => {
     const payload = { conversations: [{ conversation: { id: 'legacy-c', title: 'Legacy', createdAt: 10, updatedAt: 20, claudeSessionId: null, execTarget: null }, messages: [{ id: 'legacy-m', conversationId: 'legacy-c', role: 'u1', text: 'hello', time: '10:00', createdAt: 15 }] }] }
     expect((await app.inject({ method: 'POST', url: '/api/migrations/desktop', payload })).statusCode).toBe(401)

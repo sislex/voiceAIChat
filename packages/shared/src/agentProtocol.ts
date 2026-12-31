@@ -66,6 +66,20 @@ export interface AgentUpdateResponse {
   updateStatus?: AgentUpdateStatus
 }
 
+/** Agents from this version remove themselves on request; older ones must be updated first. */
+export const AGENT_UNINSTALL_MIN_VERSION = '0.35.0'
+/** What the agent did with its own installation; user files are never deleted, only listed in `kept`. */
+export interface AgentUninstallReport {
+  ok: boolean
+  code?: 'unsupported_runtime' | 'unmanaged_autostart' | 'busy' | 'stands_running' | 'autostart_failed' | 'files_failed'
+  message?: string
+  kept: string[]
+  adminRequired: string[]
+  deferred: string[]
+}
+export type AgentUninstallResult = { t: 'agent.uninstallResult'; requestId: string } & AgentUninstallReport
+export interface AgentUninstallResponse { ok: true; message?: string; kept: string[]; adminRequired: string[] }
+
 /** Additive wire extensions until adopted by the pinned Agent owner archive. */
 export type AgentToServer = Exclude<OwnerAgentToServer, { t: 'agent.register' }>
   | import('./remoteMedia').RemoteMediaResponse
@@ -73,11 +87,13 @@ export type AgentToServer = Exclude<OwnerAgentToServer, { t: 'agent.register' }>
   | import('./github').GitRunResponseMessage
   | AgentRegister
   | AgentUpdateProgress
+  | AgentUninstallResult
   | import('./devProcess').DevProcessResponseMessage
 type OwnerServerToAgent = import('@sislexa/agent-contracts/agentProtocol').ServerToAgent
 type PolicyFrame = Extract<OwnerServerToAgent, { t: 'agent.registered' | 'agent.policy' }>
 export type ServerToAgent = Exclude<OwnerServerToAgent, PolicyFrame>
   | AgentDuplicate
+  | { t: 'agent.uninstall'; requestId: string }
   | (PolicyFrame & { policy: AgentPolicy; remoteMediaNotice?: string; remoteScreenNotice?: typeof import('./remoteScreen').REMOTE_SCREEN_NOTICE })
   | import('./remoteMedia').RemoteMediaRequest
   | import('./remoteScreen').RemoteScreenRequest

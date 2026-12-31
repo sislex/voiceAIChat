@@ -6,6 +6,7 @@ import { standProxyKanban } from './standProxyKanban.js'
 import { StandProxy, proxyPorts, registerStandProxy } from './standProxy.js'
 import { clientEvent } from './serviceData.js'
 import { Maintenance } from './maintenance.js'
+import { registerSignupAvailability, signupFetch } from './auth/signupAvailability.js'
 import { registerHttpCompression } from './httpCompression.js'
 import { BrowserChatSessions, browserOriginAllowed } from './auth/browserChat.js'
 import { integrationBearer, registerIntegrationTokenGuard } from './auth/integrationTokens.js'
@@ -36,6 +37,7 @@ import { ChatAccounting } from './billing/chatAccounting.js'
 import { registerSpeechRunner, speechProxyCapabilities } from './routes/speechRunner.js'
 import { registerModelProvider, runnerProviderProxy } from './routes/modelProvider.js'
 import { modelTokenAuthority } from './auth/modelTokens.js'
+import { ModelAvailability } from './llm/modelAvailability.js'
 import { registerModelRunner } from './routes/modelRunner.js'
 import { hasProductCapability } from '@sislexa/identity/contracts/accountAccess'
 import {createIdentityStoreClient} from '@sislexa/identity/client/rpc'
@@ -64,6 +66,7 @@ import { registerRest } from './routes/rest.js'
 import { registerStudioGraph } from './routes/studioGraph.js'
 import { createConversationSummaryService, type ConversationSummaryService } from './conversationSummary.js'
 import { registerAdminRoutes } from './routes/admin.js'
+import { SiteUsage, siteUsageOptions } from './siteUsage.js'
 import { registerTestPlanRoute } from './routes/testPlan.js'
 import { registerUiPerformanceRoutes } from './routes/uiPerformance.js'
 
@@ -215,6 +218,8 @@ import { registerKbMcp, kbToolBroker, KB_MCP_PATH } from './kb/kbMcp.js'
 import { registerStudioRuns } from './routes/studioRuns.js'
 import { checkLabSpec, labExperimentView, registerLabRoutes } from './routes/lab.js'
 import { createLab } from './lab/runner.js'
+import { ModeTrials } from './lab/modeTrials.js'
+import { registerModeTrials } from './routes/modeTrials.js'
 import { registerLabMcp } from './lab/effects.js'
 import { registerHistoryMcp, historyTurnBroker, HISTORY_MCP_PATH } from './mcp/historyMcp.js'
 import { PreviewActionRelay } from '@voicechat/web-reader-contracts'
@@ -730,8 +735,11 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     ? verifyToken(req.headers.authorization?.replace(/^Bearer /, '') ?? cookieToken(req.headers.cookie), sessionSecret)?.sid ?? null : null)
   await app.register(async identityApp => {
     if (oauth) { sessionAuthenticate = oauth.authenticate; return }
+    if (managedIdentity) registerSignupAvailability(identityApp)
     const identity = managedIdentity
-      ? await registerRemoteIdentity(identityApp, db, managedIdentity, sessionSecret, authOptions)
+      ? await registerRemoteIdentity(identityApp, db, {
+          ...managedIdentity, fetchImpl: signupFetch(managedIdentity.fetchImpl),
+        }, sessionSecret, authOptions)
       : await registerAuth(identityApp, db, sessionSecret, authOptions)
     sessionAuthenticate = identity.authenticate
     if (identityApp.hasDecorator('resetLoginLimiters')) app.decorate('resetLoginLimiters', identityApp.getDecorator('resetLoginLimiters'))
@@ -761,6 +769,8 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     }
     return browserSessions.issue(req, cookieToken(req.headers.cookie), grant === undefined ? undefined : id, authorityExpiresAt)
   })
+  // A public chat-only installation has no operator mode, whoever signs in there.
+  if (opts.config.chatTextOnly === true) await db.settings.disableOperatorModes()
   registerAccountAccess(app, db)
   // Model API settles the workspace token upstream, so meter individual chat users here.
   const localSpend: LocalSpend | undefined = opts.config.chatModelApi && opts.config.chatTextOnly && managedBilling
@@ -960,6 +970,17 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   }
   if (storageRuntime) app.addHook('onClose', async () => storageRuntime.close())
   registerFileStorageRoutes(app, fileStorage, async (userId, conversationId) => (await db.chat.getConversation(userId, conversationId))?.title)
+  const sharedUsage = siteUsageOptions(process.env)
+  const siteUsage = sharedUsage && new SiteUsage(db, { ...sharedUsage, log: error => app.log.warn({ err: error }, 'shared usage statistics are late') })
+  if (siteUsage) {
+    siteUsage.start()
+    app.addHook('onClose', async () => siteUsage.stop())
+  }
+  app.get<{ Querystring: { from?: string; to?: string } }>(REST.adminSiteUsage, { preHandler: requireAdmin }, async (req, reply) => {
+    const [from, to] = [req.query.from, req.query.to].map(value => value ? Number(value) : undefined)
+    if ([from, to].some(value => value !== undefined && !Number.isFinite(value))) return reply.code(400).send({ error: 'from and to must be timestamps' })
+    try { return { users: await siteUsage?.others(from, to) ?? [] } } catch { return reply.code(503).send({ error: 'dependency_unavailable' }) }
+  })
   // The upload registry is created further down; the admin route reaches the sweep through this holder.
   let conversationUploadsRemoved: ((userId: string, conversationId: string) => Promise<void>) | undefined
   let draftUploadSweep: ((options: { maxAgeMs?: number; apply?: boolean; userId?: string }) => Promise<DraftUploadReport>) | undefined
@@ -969,7 +990,10 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     const { registerDemoShop } = await import('./studio/demoShop.js')
     studioCart = registerDemoShop(app, db, opts.config, demoChecks?.demoProjects)
   }
+  const availability = new ModelAvailability(undefined, opts.config.llmRunnerClaudeUrl,
+    opts.config.chatModelApi ? async () => claude instanceof RemoteLlmClient ? claude.chatModels() : [] : undefined)
   await registerRest(app, db, opts.config.dataDir, {
+    availability,
     rolesMode: opts.config.rolesMode,
     studioRechecks: demoChecks ?? opts.studioRechecks,
     studioCart,
@@ -997,6 +1021,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     },
     draftUploads: options => draftUploadSweep ? draftUploadSweep(options) : Promise.resolve(null),
     conversationDeleted: async (userId, conversationId) => { await conversationUploadsRemoved?.(userId, conversationId) },
+    siteUsage,
     modelTokenUsage: (login, from, to) => accountingStore?.modelUsage(login, from, to) ?? [],
     fileStorage,
     chatModels: opts.config.chatModels,
@@ -1585,7 +1610,9 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     make: makeExternal || opts.config.makeMode !== 'off',
     kanban: kanbanRemote || Boolean(kanbanExternalUrl && kanbanServiceToken)
   }))
-  registerHistoryMcp(app, { db, secret: mcpSecret, storage: fileStorage })
+  registerHistoryMcp(app, { db, secret: mcpSecret, storage: fileStorage, machines: agentRegistry,
+    // Read per call: the recognition client is created further below.
+    speech: { tts: ttsClient, stt: () => sttClient, sttModel: () => machineWhisperModel() } })
   // Действия веб-превью (mcp__browser__*): relay «сервер → клиенты пользователя»,
   // сессии WS подписываются на подключении; сам MCP собирает модуль ридера ниже.
   const previewRelay = opts.previewRelay ?? new PreviewActionRelay()
@@ -1701,7 +1728,11 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     // Configuration is independent of a service outage, missing model or tariff denial.
     value.stt.configured = Boolean(sttClient || opts.sttEngine)
     value.tts.configured = Boolean(opts.ttsClient || (opts.config.ttsRunnerUrl && opts.config.ttsRunnerToken))
-    if (opts.config.rolesMode) value.rolesMode = true
+    if (opts.config.rolesMode) {
+      value.rolesMode = true; value.dispatcherMode = true
+      const started = (await modeTrials?.settings())?.defaultProcessing
+      if (started && started !== 'normal') value.defaultProcessing = started
+    }
     if (opts.config.rolesMode && opts.config.rolesExecute) {
       value.planExecution = true
       if (opts.config.rolesWrite) value.planWrites = true
@@ -2189,7 +2220,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     translate: { url: opts.config.translateRunnerUrl, token: opts.config.translateRunnerToken }
   } }
   registerSpeechRunner(app, { ...speechProxy, authenticate, token: modelTokens.token })
-  registerModelRunner(app, { db, webGrant, token: modelTokens.token, accounting, store: accountingStore, sessions: billingSessions,
+  registerModelRunner(app, { db, availability, webGrant, token: modelTokens.token, accounting, store: accountingStore, sessions: billingSessions,
     speechProxy: async req => speechProxyCapabilities(speechProxy, req.user?.account?.capabilities ?? []),
     ...(opts.config.modelApiProviderProxy && opts.config.modelApiProviderUrl && opts.config.llmRunnerToken
       ? { providerProxy: () => runnerProviderProxy(opts.config.modelApiProviderUrl!, opts.config.llmRunnerToken!) } : {}),
@@ -2198,10 +2229,12 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     concurrency: opts.config.modelApiConcurrency,
     requestsPerMinute: opts.config.modelApiRequestsPerMinute })
   // The laboratory is created after the turn manager it drives; it learns of failed turns through this hook.
+  let modeTrials: ModeTrials | undefined
   let labTurnFailed: ((conversationId: string, message: string) => void) | undefined
   // The laboratory is created after the operator tools are wired; they reach it through this reference.
   let labStart: ((userId: string, spec: LabExperimentSpec) => Promise<{ id: string }>) | undefined
   const turnManager: TurnManager = settledTurns = createTurnManager({
+    availability,
     rolesExecute: opts.config.rolesExecute, rolesWrite: opts.config.rolesWrite, planRuntime: agentRegistry, rolesParallel: opts.config.rolesParallel, rolesReadModel: opts.config.rolesReadModel,
     standCode: {
       code: (user, stand, input) => userStands.code(user, stand, input),
@@ -2315,6 +2348,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     },
     remoteFileTool: remoteFileBroker,
     onAuthError: (userId, provider, message) => { authStatus.reportRunError(userId, provider, message) },
+    onAnswerSaved: (userId, conversationId, turnId) => { modeTrials?.consider(userId, conversationId, turnId) },
     onTurnError: (_userId, conversationId, message) => { labTurnFailed?.(conversationId, message) }
   })
 
@@ -2433,7 +2467,13 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     const token = req.headers.authorization?.replace(/^Bearer /, '') ?? cookieToken(req.headers.cookie)
     return token && req.user ? billingSessions.register(req.user, verifyToken(token, sessionSecret)?.sid ?? null, token) : undefined
   })
-  void lab.recover().catch(error => app.log.warn({ err: error }, 'lab recovery failed'))
+  // The judge reads two whole answers: the cheap reading model is enough for it.
+  const judgePair = opts.config.rolesReadModel, judgeProvider = judgePair?.startsWith('codex:') ? 'codex' as const : 'claude' as const
+  modeTrials = new ModeTrials({ db, lab, check: checkLabSpec, release: VERSION ?? 'dev',
+    ...(judgePair ? { judge: { provider: judgeProvider, model: judgePair.slice(judgePair.indexOf(':') + 1), client: judgeProvider === 'codex' ? await codex : await claude } } : {}),
+    log: (error, message) => app.log.warn({ err: error }, message) })
+  registerModeTrials(app, db, modeTrials, !!lab.rolesEnabled)
+  void lab.recover().then(() => modeTrials!.recover()).catch(error => app.log.warn({ err: error }, 'lab recovery failed'))
   registerProjectStandPreviewRoutes(app, db, projectPreviews)
   registerApplicationTickets(app, { ...ticketOptions, manifest: deployment, tickets: ticketStore, authenticate, issuer: req => {
     const token = req.headers.authorization?.replace(/^Bearer /, '') ?? cookieToken(req.headers.cookie)

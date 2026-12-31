@@ -120,6 +120,24 @@ export interface UsageByConversation extends UsageTotals {
   title: string
 }
 
+/** Spending of the same account at one installation; the accounts of all sites share these statistics. */
+export interface UsageBySite {
+  site: string
+  /** The installation that answers the request. */
+  current: boolean
+  totals: UsageTotals
+  byModel: UsageByModel[]
+}
+
+/** Spending of one person at another installation, for the administrator. */
+export interface SiteUserUsage {
+  site: string
+  user: string
+  /** `public` people registered on a public site and do not exist in the main installation. */
+  account: 'home' | 'public'
+  totals: UsageTotals
+}
+
 /** Полный отчёт по токенам пользователя за период и необязательный разговор. */
 export interface UsageReport {
   unit: UsageUnit
@@ -128,6 +146,8 @@ export interface UsageReport {
   byBucket: UsageBucket[]
   byModel: UsageByModel[]
   byConversation: UsageByConversation[]
+  /** Present when the installation shares its users with others; whole UTC days, this installation included. */
+  sites?: UsageBySite[]
 }
 
 /** Строка сводки расхода пользователя для админского дашборда. */
@@ -295,7 +315,7 @@ export type SecurityGroup = 'all' | 'auth' | 'account' | 'machines' | 'login'
 const SECURITY_AUTH = new Set(['login', 'login_failed', 'login_locked', 'login_2fa_failed', 'login_new_device', 'logout', 'logout_all', 'session_revoked', 'session_evicted', 'session_panic', 'session_trusted', 'session_untrusted', 'session_renamed'])
 // Правка файла, checkout, коммит и push из панели кода — тоже про машину:
 // они меняют рабочую копию на чужом хосте, и владелец машины вправе это видеть.
-const SECURITY_MACHINES = new Set(['agent_connected', 'agent_duplicate', 'agent_rejected', 'agent_token_rotated', 'agent_token_revoked', 'agent_update_sent', 'git_workspace_mutation'])
+const SECURITY_MACHINES = new Set(['agent_connected', 'agent_duplicate', 'agent_rejected', 'agent_token_rotated', 'agent_token_revoked', 'agent_update_sent', 'agent_uninstalled', 'git_workspace_mutation'])
 
 /** К какой группе относится событие; всё, что не вход и не машины, — учётка. */
 export function securityGroup(type: string): Exclude<SecurityGroup, 'all'> {
@@ -317,7 +337,7 @@ export function filterSecurityGroup<T extends { type: string }>(events: T[], gro
 }
 
 /** Журнал безопасности (auth-roadmap п.7): входы, выходы, неудачи, блокировки, смена пароля, 2FA. */
-export type SecurityEventType = 'model_price_changed' | 'agent_connected' | 'agent_duplicate' | 'agent_rejected' | 'agent_token_rotated' | 'agent_token_revoked' | 'agent_update_sent' | 'signup_requested' | 'signup_verified' | 'login_new_device' | 'inactive_blocked' | 'reset_code_issued' | 'password_reset' | 'password_changed' | 'invite_created' | 'project_invited' | 'project_invite_accepted' | 'registered' | 'login' | 'login_failed' | 'login_locked' | 'login_2fa_failed' | 'logout' | 'logout_all' | 'session_revoked' | 'session_renamed' | 'session_trusted' | 'session_untrusted' | 'session_evicted' | 'session_panic' | 'password_set' | 'twofactor_enabled' | 'twofactor_disabled' | 'user_blocked' | 'user_unblocked' | 'git_workspace_mutation'
+export type SecurityEventType = 'model_price_changed' | 'agent_connected' | 'agent_duplicate' | 'agent_rejected' | 'agent_token_rotated' | 'agent_token_revoked' | 'agent_update_sent' | 'agent_uninstalled' | 'signup_requested' | 'signup_verified' | 'login_new_device' | 'inactive_blocked' | 'reset_code_issued' | 'password_reset' | 'password_changed' | 'invite_created' | 'project_invited' | 'project_invite_accepted' | 'registered' | 'login' | 'login_failed' | 'login_locked' | 'login_2fa_failed' | 'logout' | 'logout_all' | 'session_revoked' | 'session_renamed' | 'session_trusted' | 'session_untrusted' | 'session_evicted' | 'session_panic' | 'password_set' | 'twofactor_enabled' | 'twofactor_disabled' | 'user_blocked' | 'user_unblocked' | 'git_workspace_mutation'
 export interface SecurityEvent { id: number; at: number; user: string; type: SecurityEventType; ip: string; userAgent: string; details: string }
 
 /** Метрики машины для админки и Prometheus (machines-roadmap п.5). */

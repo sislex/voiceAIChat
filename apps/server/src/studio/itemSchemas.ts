@@ -2,6 +2,9 @@ import { z } from 'zod'
 import { STAND_ACTIONS } from '@voicechat/shared'
 import { mediaInputs } from '../agents/remoteMedia.js'
 import { screenInputs } from '../agents/remoteScreen.js'
+import { machineActInput } from '../mcp/machineAct.js'
+import { machineLookInput } from '../mcp/machineLook.js'
+import { machineListenInput, machineSayInput } from '../mcp/machineSound.js'
 
 // Registration defaults for offline inspection. A turn's tools/list takes
 // precedence for conditional parameters and account-specific limits.
@@ -28,6 +31,10 @@ const shapes: Record<string, z.ZodRawShape> = {
   studio_submit: {report:z.string().trim().min(1).max(12000)},
   chat_files_write: { name: z.string().min(1).max(200), mimeType: z.string().max(128), text: z.string().optional(), base64: z.string().optional() },
   chat_image_generate: { prompt: z.string().trim().min(1).max(8000), size: z.string().max(12).optional(), source: z.string().max(1200).optional() },
+  machine_look: machineLookInput,
+  machine_act: machineActInput,
+  machine_listen: machineListenInput,
+  machine_say: machineSayInput,
   chat_files_list: { offset: z.number().int().min(0).default(0) },
   chat_files_read: { path: z.string().max(1200), offset: z.number().int().min(0).default(0) },
   history_search: { query: z.string().min(1), limit: z.number().int().min(1).max(20).default(10) },
@@ -58,6 +65,8 @@ const shapes: Record<string, z.ZodRawShape> = {
   release_train_status: { trainId: z.string().regex(TRAIN_ID).optional(), agentId: z.string().max(128).optional() },
   release_ship: { applications: z.array(z.string().regex(TRAIN_APP)).min(1).max(12).optional(), coreUi: z.boolean().optional(), summary: z.string().min(3).max(500).optional(), agentId: z.string().max(128).optional(), confirmationCode: z.string().max(32).optional() },
   release_ship_status: { waitSeconds: z.number().int().min(0).max(240).optional() },
+  site_release: { agentId: z.string().max(128).optional(), confirmationCode: z.string().max(32).optional() },
+  site_release_status: { waitSeconds: z.number().int().min(0).max(240).optional(), agentId: z.string().max(128).optional() },
   pr_create: { repository: z.string().regex(PR_REPOSITORY), head: z.string().regex(BRANCH), base: z.string().regex(BRANCH).optional(), title: z.string().min(3).max(200), body: z.string().max(20_000).optional() },
   pr_status: { repository: z.string().regex(PR_REPOSITORY), number: z.number().int().positive() },
   pr_merge: { repository: z.string().regex(PR_REPOSITORY), number: z.number().int().positive(), sha: z.string().regex(/^[0-9a-f]{40}$/).optional(), confirmationCode: z.string().max(32).optional() },

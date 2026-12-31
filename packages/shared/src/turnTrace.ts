@@ -1,4 +1,4 @@
-import type { ModelCall, StageRequest, TurnStage } from './turnStages'
+import { SHADOW_DISPATCHER_ID, type ModelCall, type StageRequest, type TurnStage } from './turnStages'
 import { estimateCostUsd } from './pricing'
 
 /** What the model did for one answer: stages, the calls inside them and their price. */
@@ -27,7 +27,7 @@ export interface TraceCall {
   error: string | null
   detail: TraceDetail
 }
-export interface TraceStage { id: string; title: string; role: TurnStage['kind']; durationMs: number; costUsd: number | null; calls: TraceCall[] }
+export interface TraceStage { id: string; title: string; role: TurnStage['kind']; shadow?: true; durationMs: number; costUsd: number | null; calls: TraceCall[] }
 export type TraceMode = 'normal' | 'hybrid1' | 'hybrid2' | 'direct_change' | 'roles'
 /** Modes in which the request of an answer can be repeated. */
 /** `direct` is the one-call change of project files; it needs the files from before the answer. */
@@ -109,7 +109,9 @@ function callsOf(row: TurnStage, tools: TurnStage[]): Array<Omit<TraceCall, 'num
 }
 
 export function buildTurnTrace(conversationId: string, turnId: string, rows: TurnStage[]): TurnTrace {
-  const ordered = [...rows].sort((a, b) => a.startedAt - b.startedAt || a.ordinal - b.ordinal)
+  const sorted = [...rows].sort((a, b) => a.startedAt - b.startedAt || a.ordinal - b.ordinal)
+  // The shadow is listed last and is left out of the outcome, the time and the price of the turn.
+  const ordered = sorted.filter(row => row.stageId !== SHADOW_DISPATCHER_ID), shadow = sorted.filter(row => row.stageId === SHADOW_DISPATCHER_ID)
   const models = ordered.filter(row => row.kind !== 'tool' && row.kind !== 'assembly' && row.status !== 'skipped')
   const tools = ordered.filter(row => row.kind === 'tool')
   const stages = new Map<string, TraceStage>()
@@ -126,7 +128,10 @@ export function buildTurnTrace(conversationId: string, turnId: string, rows: Tur
   const list = [...stages.values()]
   const startedAt = ordered[0]?.startedAt ?? 0
   const answered = models.filter(row => row.kind === 'model').at(-1) ?? models.at(-1)
-  return { request: null, model: answered?.model ?? null, outcome: models.at(-1)?.status ?? 'completed', conversationId, turnId, startedAt, durationMs: Math.max(0, ...ordered.map(row => row.startedAt + (row.durationMs ?? 0) - startedAt)), costUsd: sum(list.map(stage => stage.costUsd)),
+  const total = { costUsd: sum(list.map(stage => stage.costUsd)), calls: number }
+  for (const row of shadow) list.push({ id: `${row.stageId}:${row.attempt}`, title: row.title ?? 'Диспетчер (в тени)', role: row.kind, shadow: true, durationMs: row.durationMs ?? 0, costUsd: row.costUsd ?? null,
+    calls: callsOf(row, []).map(call => ({ ...call, number: ++number })) })
+  return { request: null, model: answered?.model ?? null, outcome: models.at(-1)?.status ?? 'completed', conversationId, turnId, startedAt, durationMs: Math.max(0, ...ordered.map(row => row.startedAt + (row.durationMs ?? 0) - startedAt)), costUsd: total.costUsd,
     mode: models.some(row => row.planStageId?.startsWith('change-')) ? 'direct_change' : models.some(row => ['planner', 'worker', 'checker'].includes(row.kind)) ? 'roles' : models.some(row => row.request?.outline !== undefined) ? 'hybrid2' : models.some(row => row.kind === 'dispatcher') ? 'hybrid1' : 'normal',
-    calls: number, stages: list }
+    calls: total.calls, stages: list }
 }

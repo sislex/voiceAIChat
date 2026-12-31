@@ -919,6 +919,7 @@ describe('VoiceChatDb — настройки', () => {
       // Новых полей в сохранённом конфиге нет — безопасные значения включены по умолчанию.
       chatInstructions: DEFAULT_SETTINGS.chatInstructions,
       directCodeChange: true,
+      planApprovalUsd: 0.3,
       loginNewDeviceEmails: true,
       contextPresets: [],
       defaultContextPresetId: null,

@@ -1,7 +1,7 @@
 import { maskGithubSecrets } from '../github/security.js'
 import type { AgentInstance, AgentHealth, AgentDuplicate } from '@voicechat/shared'
 import { DEFAULT_AGENT_POLICY, isMediaErrorCode, mediaNotice, allowsRemoteMedia, type RemoteMediaCommand, type RemoteMediaResult, type RemoteMediaResponse, allowsRemoteScreen, type RemoteScreenCommand, type RemoteScreenResponse, type RemoteScreenResult, type AgentPolicy, type ServerToAgent, screenNotice } from '@voicechat/shared'
-import type { GitRunRequest, GitRunResult, GitRunResponseMessage } from '@voicechat/shared'
+import type { AgentUninstallReport, AgentUninstallResult, GitRunRequest, GitRunResult, GitRunResponseMessage } from '@voicechat/shared'
 import { parseWindowStatus, supportsWindowEnsure, type AgentWindowFrame, type AgentWindowStatus, type WindowRunnerRelease } from './browserWindowProtocol.js'
 import { CoreTunnel } from './coreTunnel.js'
 import type { VpnService, VpnEnvironment } from '../machines/vpn/service.js'
@@ -201,6 +201,24 @@ export class AgentRegistry {
       const timer=setTimeout(()=>{this.handoffs.delete(requestId);resolve('failed')},request.timeoutMs+5000)
       this.handoffs.set(requestId,{agentId,resolve:status=>{clearTimeout(timer);this.handoffs.delete(requestId);resolve(status)}})
       agent.socket.send(JSON.stringify({t:'agent.switchOperator',requestId,...request}))
+    })
+  }
+
+  private readonly uninstalls = new Map<string, { agentId: string; finish: (report: AgentUninstallReport | Error) => void }>()
+  /** The agent answers after its files are gone and leaves right away; losing it earlier is a failure. */
+  uninstallAgent(agentId: string, timeoutMs = 60_000): Promise<AgentUninstallReport> {
+    const agent = this.online.get(agentId)
+    if (!agent) return Promise.reject(new Error('agent_offline'))
+    const requestId = this.newId()
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => this.uninstalls.get(requestId)?.finish(new Error('uninstall_timeout')), timeoutMs)
+      this.uninstalls.set(requestId, { agentId, finish: report => {
+        clearTimeout(timer)
+        this.uninstalls.delete(requestId)
+        if (report instanceof Error) reject(report)
+        else resolve(report)
+      } })
+      agent.socket.send(JSON.stringify({ t: 'agent.uninstall', requestId } satisfies ServerToAgent))
     })
   }
 
@@ -1306,7 +1324,7 @@ export class AgentRegistry {
   }
 
   /** Обрабатывает сообщение от агента (exec.* и fs.result/fs.error). */
-  async handleMessage(agentId: string, msg: AgentToServer | AgentUpdateProgress | RemoteMediaResponse | RemoteScreenResponse | GitRunResponseMessage | AgentWindowFrame | {t:'agent.switchOperatorResult';requestId:string;status:'switched'|'failed'}): Promise<void> {
+  async handleMessage(agentId: string, msg: AgentToServer | AgentUpdateProgress | AgentUninstallResult | RemoteMediaResponse | RemoteScreenResponse | GitRunResponseMessage | AgentWindowFrame | {t:'agent.switchOperatorResult';requestId:string;status:'switched'|'failed'}): Promise<void> {
     if (msg.t === 'agent.updateProgress' || msg.t === 'agent.updateResult') {
       const progress = msg.t === 'agent.updateProgress'
       if (progress && !AGENT_UPDATE_PHASES.includes(msg.phase)) return
@@ -1330,6 +1348,18 @@ export class AgentRegistry {
         ...(phase && phases ? { phases: [...new Set([...phases, phase])] } : {})
       })
       this.emitChange()
+      return
+    }
+    if (msg.t === 'agent.uninstallResult') {
+      const pending = this.uninstalls.get(msg.requestId)
+      const paths = (value: unknown): string[] => Array.isArray(value) ? value.filter(item => typeof item === 'string').slice(0, 100).map(item => item.slice(0, 1000)) : []
+      if (pending?.agentId === agentId) {
+        pending.finish({
+          ok: msg.ok === true, kept: paths(msg.kept), adminRequired: paths(msg.adminRequired), deferred: paths(msg.deferred),
+          ...(typeof msg.code === 'string' ? { code: msg.code } : {}),
+          ...(typeof msg.message === 'string' ? { message: msg.message.slice(0, 1000) } : {})
+        })
+      }
       return
     }
     if (msg.t === 'browserWindow.status') {

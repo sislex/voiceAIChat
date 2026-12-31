@@ -2945,6 +2945,43 @@ and remaining USD limit. The executor must enforce that limit and return result 
 `budget_exhausted`, which leaves work pending. There is no default paid Lab executor.
 The worker serializes drains per database instance. Tests live in `studio/freshness.test.ts`.
 
+## Background mode trials (2026-12-30)
+
+`lab/modeTrials.ts` repeats a user's request in another processing mode after the
+answer is saved (`onAnswerSaved` in `turns.ts`) and compares the two answers. The
+contract and the statistics are in `packages/shared/src/modeTrials.ts`; the table
+`mode_trials` keeps numbers, type, complexity, a neutral topic and the verdict,
+never the texts of the request or the answers.
+
+- A `code_change` or `interface` request with no file changes on either side is `limited`
+  (`comparableTrial`): without a laboratory stand the repeat cannot edit Make files and only
+  offers a plan. The route applies the rule to records saved before it.
+- Settings live in app config `mode-trials.v1`: on/off, `defaultProcessing` of new
+  chat and Make conversations, `compareWith`, share of requests and a daily
+  budget (UTC day). They are off by default. `GET /api/admin/mode-trials` and
+  `PUT /api/admin/mode-trials/settings` are for the administrator.
+- A repeat is a laboratory run with `spec.trial` and `rehearsal`: writing calls are
+  imitated, files of a Make stand are a copy from before the answer, and
+  `read`/`grep` on the machine are passed through (`LabEffects.liveReads`).
+- `servicePaid` turns skip the billing account and the chat limits and send no events
+  to the user. The conversation is archived at once and deleted after the run
+  together with its experiment, so it never reaches the usage report.
+- One repeat runs at a time, up to 20 wait in memory. Skipped requests are stored
+  with a reason (command, stopped answer, budget, queue).
+- Files attached to the request are read from its own conversation (`attachmentSource`,
+  honoured only with `labRun`); a file that cannot be read fails the repeat. The judge
+  is told how many files there were but does not see them.
+- Time, price and tool calls of both sides come from turn stages (`buildTurnTrace`, without
+  the thread summary): `meta.durationMs` of an answer given by the dispatcher is a few
+  milliseconds. The repeat uses the model the user chose, not the dispatcher's one.
+- An unanswered form at the end of the copied history is dismissed by the runner;
+  otherwise the turn fails with «Lab conversation busy».
+- The judge is the `VC_ROLES_READ_MODEL` model. It sees both answers in random order
+  without mode names. A repeat that needed a real action is `limited`: it gets
+  a type and complexity but no winner and stays out of the averages. So is every
+  request judged to be an `operation`: the user's turn acts, the repeat only rehearses.
+- `recover()` closes trials left by a stopped process and removes their runs.
+
 ## Instruction laboratory (2026-12-23)
 
 `retryRun` in `lab/admission.ts` copies technical check outcomes from
@@ -3777,6 +3814,17 @@ last `release_ship` journal entry and the release list: `done` when a release cr
 otherwise `interrupted` with the release to deploy by hand. Reason: in the laboratory the local model qwen-3.6 passed
 the five-tool chain 2 of 6 times, while sol and terra passed 6 of 6.
 
+`site_release` (confirm) updates sislexa.by to the Core version of production; `site_release_status` (read) reports
+`state` with both versions. The build machine runs `~/.sislexa/bin/sislexa-by-update`, installed from
+`scripts/operator/site-update.py`: it builds the production commit, pushes it to the private registry, switches the
+site through its agent and returns the previous version when the new one is not healthy.
+
+The site keeps its files in the production storage service on machine m6, on the disk `sislexa.by`
+(`deploy/public/compose.storage-external.yml`): people see all their disks in the storage UI and share one quota.
+
+Agent update: `updatesItself` in `routes/agents.ts` sends Windows agents older than 0.34.1 through the installer,
+because they download a new version but never switch to it; newer ones replace themselves on `agent.update`.
+
 
 ## Mode capabilities: instructions, skills, scenarios, dispatcher (2026-12-25)
 
@@ -3943,7 +3991,15 @@ The authenticated Studio variables API stores names in personal, project, shared
 
 ## Capability catalog after dispatch
 
-After a successful dispatcher result, including an empty selection, the selected scenario, its linked skills and separately selected skills remain full prompt entries. Other scenarios and skills form a compact catalog: one `id — title` row each plus one instruction to fetch the needed entry with `capability_load`. If dispatch is disabled, skipped or unusable, there is no selection and the original catalog with `when` descriptions remains. `apps/server/src/prompt/chatInstructionFilter.ts` supplies the same rendered entries to turn assembly and the context inspector; model-stage snapshots retain the actual outbound system and prompt strings.
+After any dispatcher choice, an empty one included, the catalog of the turn is one line of ids (`catalogIds` in
+`instructionsForMakeTesting`): the dispatcher has read every description. The titles of the interface testing mode took 6.4 KB of every call: 13 % of a Make turn's input and 33 % of a chat turn's.
+
+A scenario whose skills exceed 8,000 characters together (`SCENARIO_INLINE_LIMIT`) carries only the skills that its steps
+name by id; the others are listed with their `when` and loaded on demand (`deferredSkills` in shared `capabilities.ts`). In the
+interface testing mode `defect-recheck` took 27,700 characters, sent again with every call; now 4,400. To keep a skill inline,
+name its id in a step.
+
+After a successful dispatcher result, including an empty selection, the selected scenario, its linked skills and separately selected skills remain full prompt entries. Other scenarios and skills form one line of ids with the instruction to fetch an entry through `capability_load` only when it is needed. If dispatch is disabled, skipped or unusable, there is no selection and the original catalog with `when` descriptions remains. `apps/server/src/prompt/chatInstructionFilter.ts` supplies the same rendered entries to turn assembly and the context inspector; model-stage snapshots retain the actual outbound system and prompt strings.
 
 `capability_load` is independent of the dispatcher selection. `apps/server/src/kb/kbMcp.ts` resolves the requested ID against the conversation's complete effective mode, so an unselected scenario or skill can still be loaded in full. Unknown IDs return the complete available-ID list.
 
@@ -4008,6 +4064,64 @@ Comparing on real work:
   on the same input. Their answers stay in the journal (`role_data_json.answer`, stage id `research-1-trial1`) and never
   reach the main model; a trial the turn outlived is recorded as cancelled. `VC_STAGE_TRIALS_WAIT=1` waits for them
   (measurements only). Every trial is paid for, so both are for development stands.
+- Processing mode `dispatcher` (`Conversation.processing`, offered while `dispatcherMode` is in the system capabilities, i.e.
+  with `VC_ROLES_MODE`): one cheap call (`roles/shadowDispatch.ts`, the `dispatcher.model` of the mode or the default) reads
+  the request, the last four messages, the names of modes and skills and the user's earlier limits. `answer` with a sure
+  ready text is stored as the reply without another model; `worker` starts the chosen model without a provider thread, with
+  the chosen skills in full and only the chosen messages (`prompt/chosenHistory.ts`: none, the last six, or the last four
+  plus four found by word stems); `plan` goes to the planner of the roles mode. Prohibitions and permissions of the user are
+  added by the server word for word whatever was chosen. An unreadable choice is asked for once
+  more; a failed or unsure one takes the ordinary route or the chosen model. The reply keeps the choice in `meta.dispatch`; such replies count as made outside the provider thread, so the next
+  ordinary turn is told about them. When the user picked no mode, the dispatcher may
+  take one for this turn only: an available mode of the same conversation kind, never an operator one. Its texts, skills and
+  context switches apply; the model, the confirmations and the stored conversation mode do not change. A mode under a studio
+  incident is left out. `meta.dispatch.modeName` names the mode that was used.
+- It names at most three skills (`MAX_SKILLS`): the full text of a skill is about 7 KB and is paid for at every step.
+  The others stay in the catalog, and the worker takes one with `capability_load` when the work needs it.
+- After the dispatcher chose a change of code, `changeCode` (`sure`) starts the first file search together with its gate when
+  the stand is clear from the request; a refused gate then costs that one cheap search, counted in the turn.
+- A request that asks to wait for a confirmation («до моего подтверждения ничего не выполняй», `asksToWait`) always gets its
+  plan shown first, even a cheap one that only reads.
+- `callRole` repeats a planner or checker call once after 15 s when the provider answered 429; the dispatcher call is not
+  repeated, because the turn goes on without its choice.
+- A provider refusal with 429 has its own reason `provider_busy`. A turn without tool calls waits 15 s and repeats once, the
+  dispatcher choosing again; after the second refusal the advice is to take another model; clients that do not
+  know the reason show it as unknown.
+- `model_unavailable`: the runner answered, but the machine with a local model (Qwen, Inkling on m5) did not. The turn is not
+  repeated, the question stays in the queue as failed, and the stored error is a sentence for the user (`modelUnavailableMessage`).
+  Another Core receives the same sentence through the model API and recognises it.
+- A step of `changeCode` refused because the last answer of its thread is still closing waits 4 s and repeats in the same
+  thread; starting the search anew cost a second full read of the code.
+- `history: search` ranks passages of about 600 characters by BM25 (`prompt/chosenHistory.ts`), with the words of the user
+  weighted higher, and hands over only the passages that matched. On ten questions about old agreements of an 1893-message
+  conversation the counting of common words found 3 of 10, the passages 6 of 10 by the question alone.
+  An answer of the dispatcher that leans on a conversation longer than the four messages it saw goes to a worker with this
+  search instead, and so does every whole question the dispatcher wanted to answer from the latest messages. The 40 best passages go to the chosen model at once: a separate pick by the cheap model saved 0.04 USD but
+  added 7 s and dropped needed passages.
+  The worker is told they are excerpts: a decision missing from them is asked for, not declared absent.
+- The dispatcher also lists `parts`: separate areas the request names. Three or more with some data to read make the path
+  `plan` whatever path the model named (`PLAN_PARTS`), because it often sends such work to one worker, which then reads
+  everything in one growing context. A part counts only when it is real work with its own result: the same small change in
+  several places, properties of one object, dependent steps and a choice between variants name no parts. A `report` skips the short answer from code: its few fragments never suffice.
+  A change of code in a Make conversation is the exception: it goes straight to the direct change, several places at once,
+  unless the user speaks of a plan or a confirmation (`namesPlan`). The planner used to answer that no plan was needed.
+- The checker of a plan is asked once more when its answer is not the promised JSON (`roles/assemble.ts`); before, one
+  slip of the format replaced the summary with the raw outputs of the stages.
+- A `plan` choice always reaches the planner (`needsPlan` in `roles/route.ts`). `roles/forecast.ts` decides whether the
+  plan waits for the user: it does when a stage writes, or when the median price of the user's finished stages of earlier plans on the same
+  model, times the stages, exceeds `Settings.planApprovalUsd` (default 0.3). Fewer than five earlier stages give no price,
+  and only a writing plan waits. The numbers and the reason go to `TurnMeta.planForecast`. Prices of plan stages live in
+  `turn_stages.role_data_json`, not in `cost_usd`. `VC_ROLES_REQUIRE_APPROVAL=0` still never waits.
+- In this mode a question about the code of a stand (`data` is only `project_code` and `stand`, no attachments, not a
+  change) needs no tool loop: `roles/codeAnswer.ts` lets the cheap reading model name the places in two calls and the chosen
+  model answer from them in one, with one request for more code allowed. No single stand, no place found or too little code
+  returns the turn to the ordinary worker. A question about what a page shows (`open_page`) goes the same way: the page
+  check stage looks, with the login the user named earlier for that stand, and the chosen model answers from its report.
+  A choice without any data or skills (an agreement from the talk, a text to write) is one call of the chosen model without tools.
+  Other workers of this mode get the cheap page check and search tools of the roles mode. `VC_CODE_ANSWER=0` turns all
+  three short answers off.
+- `VC_SHADOW_DISPATCHER=1` records the same choice beside turns of the other modes (stage `shadow-dispatcher`). It is
+  never waited for, never changes the turn and is left out of the turn's price, time and usage statistics.
 - A pair is one Make request run in the ordinary and the roles mode at once, each on its own stand. Core keeps the
   statistics: `GET/POST /api/lab/pairs`, `POST /api/lab/pairs/:id/choice` (`routes/modePairs.ts`, table `mode_pairs`,
   contract and rules in `packages/shared/src/modePairs.ts`). The rule drops a variant with new errors, then takes the
@@ -4041,6 +4155,41 @@ decides whether the request material is prepared, otherwise stages stop with mis
 
 Measured on production with gpt-6.1-terra: short self-contained tasks gain no quality from
 stages and cost 4-6 times more; see the comparison in the hybrid mode plan.
+
+### Screenshots in the one-call code change (2026-12-29)
+
+A request with one to four pictures no longer leaves the one-call edit (`roles/codeChange.ts`). The reading
+model gets the pictures once (`screenshotText`, stage `worker-change-image`) and returns the section, the marked place and the
+visible labels as text. The search and the editor work with that text; the picture itself is not sent again.
+The ordinary route follows when the picture itself is needed (`clear: false`: a design to repeat, colours to match), when an
+attachment is not a picture or was not loaded, or when the runner does not accept input images. `chatInputImages` with
+The gate of the change runs beside this call and is only told that a picture is attached.
+`SCREENSHOT_SIDES` tries 1600, 1280, 1024 and 768 pixels and takes the largest that fits 128 KiB, the limit of the model API.
+Paths and sign-in details are taken only from the words of the user, never from the description of a picture.
+
+A step of the one-call edit that the provider refused with 429 is repeated once after 15 seconds; a lost connection is repeated at
+once. If the second look at the edit still fails, the edit stays and the report says that the comparison with the request did not happen.
+The page check takes the login of the stand from the request, and otherwise from the latest message of the user in this
+conversation that names the same stand by number or address (`earlierLogin`).
+The report says «ПРОВЕРЕНО», «ПРОВЕРЕНО ЧАСТИЧНО» (some points had nothing to look at) or «НЕ ПРОВЕРЕНО»; only the last one, or an answer
+that asks for more, returns the turn to the ordinary route, and the report goes with it so the work is not repeated. The check
+takes the skills the dispatcher chose instead of choosing again. Up to five places on pages (`PAGE_CHECK_POINTS`) are one check
+and not a plan: stages with the browser run one after another anyway. When the request speaks of a window height, of
+accessibility or of a screen reader (`needsChromium`), the server opens the stand in a Chromium window before the check
+(`openStandWindow`, the Make tool `make_stand_window`) and closes it afterwards; a window that was already open stays. The check acts on the page
+without seeing the conversation, so `pageCheckStage` gives it the earlier prohibitions of the user (`userLimits`) as constraints.
+
+What each stage of this mode takes and returns. A stage gets nothing else; the server checks the answer.
+
+| Stage | Input | Answer | When the answer is refused |
+|---|---|---|---|
+| Choice (`shadowDispatch`) | request, last 4 messages, names of modes and skills, limits | JSON `ShadowChoice`; unknown ids dropped | asked once more, then the ordinary route |
+| Page check (`pageCheckStage`) | request, page or stand, login, limits, up to 2 skills | `result` with a verdict in the first line, or `needs_input` | the report goes to the ordinary route |
+| Search in code (`answerFromCode`, `changeCode`) | question, map of files, found lines | JSON with paths and line ranges; the server reads the source itself | the ordinary route |
+| Change (`changeCode`) | request, context, source of the places | edit blocks, `НУЖНО:` or `ИТОГ:`; types and tests run by the server | one repair, then the ordinary route with a note |
+| Answer (`answerFrom*`) | request, report or source, chosen messages, limits, wishes about style | text for the user, or `НУЖНО:` | the ordinary route |
+
+Only the answer knows the language and style the user asked for.
 
 ## Role plans with file changes
 

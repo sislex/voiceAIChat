@@ -11,7 +11,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { REST, MACHINE_STORAGE_FORMAT_VERSION, chatStorageDirectories, type ChatStorageView, recommendedChatStoragePath, managedChatAttachmentsPath, managedChatArtifactsPath, managedChatTemporaryPath, MANAGED_ENVIRONMENT_DIRECTORIES, validateStorageRelativePath, isMachineStoragePathAllowed, normalizeMachineStoragePath, agentOsFromPlatform, installCommand, installScriptUrl, windowsInstallCommand } from '@voicechat/shared'
 import { compareVersions, AGENT_VERSION, type FsCopyResult, BATCH_MAX_MACHINES, BATCH_OUTPUT_LIMIT, type BatchExecItem, type BatchExecResult, LOGIN_ENROLLMENT_TTL_MS, loginEnrollmentDeepLink } from '@sislexa/agent-contracts'
 import { executeMedia, mediaInputs } from '../agents/remoteMedia.js'
-import { isMediaPolicy, isMediaErrorCode, MEDIA_BODY_LIMIT, type RemoteMediaMethod, REMOTE_SCREEN_MODES, type AgentPolicy, type RemoteScreenMethod } from '@voicechat/shared'
+import { AGENT_UNINSTALL_MIN_VERSION, type AgentUninstallReport, type AgentUninstallResponse, isMediaPolicy, isMediaErrorCode, MEDIA_BODY_LIMIT, type RemoteMediaMethod, REMOTE_SCREEN_MODES, type AgentPolicy, type RemoteScreenMethod } from '@voicechat/shared'
 import { auditMachineAction, executeScreen, screenInputs } from '../agents/remoteScreen.js'
 import type { VoiceChatDb } from '../db/database.js'
 import { uid } from "@sislexa/identity/server/users/auth"
@@ -86,6 +86,14 @@ export function detachedUnixUpdate(command: string): string {
 }
 
 /**
+ * Whether an agent can replace itself on request. Supervised handoff exists since 0.30, but Windows agents
+ * before 0.34.1 download the new version and never switch to it (0.33.1 on a PC, 2026-12-30), so the
+ * installer updates them.
+ */
+export const updatesItself = (os: string | null, version: string): boolean =>
+  compareVersions(version, os === 'windows' ? '0.34.1' : '0.30.0') >= 0
+
+/**
  * Обновление агента на машине: тот же установщик, что при первой установке, запущенный detached,
  * чтобы пережить смерть старого агента. Общий для владельца (`/api/agents/:id/update`) и админки
  * (`/api/admin/machines/:id/update`). Ошибки возвращаются как {status, error} — роут решает, как ответить.
@@ -104,8 +112,7 @@ export async function updateAgentOnMachine(registry: MachinesService, id: string
   if (current && compareVersions(current, served.version) >= 0) {
     return { ok: true, os: os ?? 'unknown', alreadyCurrent: true, output: 'Версия актуальна' }
   }
-  // 0.30 added supervised handoff on Windows as well as Unix.
-  if (current && compareVersions(current, '0.30.0') >= 0 && registry.requestUpdate) {
+  if (current && updatesItself(os, current) && registry.requestUpdate) {
     const policy = registry.policyOf(id)
     if (!policy?.allowNetwork || !policy.allowWrite) {
       return { status: 502, error: 'Обновление запрещено политикой. Разрешите машине сеть и запись файлов.' }
@@ -672,6 +679,33 @@ export async function registerAgentRoutes(
     if (!await db.machines.deleteAgent(u, id)) return reply.code(404).send({ error: 'not found' })
     registry.disconnect(id)
     return { ok: true }
+  })
+
+  // Removes the program from the machine first: a refusal or a lost connection keeps the record and the agent usable.
+  app.post<{ Params: { id: string } }>('/api/agents/:id/uninstall', async (req, reply) => {
+    const u = uid(req)
+    const id = req.params.id
+    if (!await ownsAgent(u, id)) return reply.code(404).send({ error: 'not found' })
+    const version = registry.versionOf(id)
+    if (!registry.isOnline(id) || !version) {
+      return reply.code(409).send({ error: 'Машина не в сети — удалить агента с неё можно, только когда он подключён.' })
+    }
+    if (compareVersions(version, AGENT_UNINSTALL_MIN_VERSION) < 0) {
+      return reply.code(409).send({ error: `Агент ${version} не умеет удалять себя. Сначала обновите его до ${AGENT_UNINSTALL_MIN_VERSION} или новее.` })
+    }
+    const name = registry.nameOf(id) ?? id
+    let report: AgentUninstallReport
+    try { report = await registry.uninstallAgent(id) } catch {
+      return reply.code(504).send({ error: 'Машина не подтвердила удаление агента. Проверьте, в сети ли она, и повторите.' })
+    }
+    // With files_failed autostart is already gone and the agent exits, so the record would never come back online.
+    if (!report.ok && report.code !== 'files_failed') {
+      return reply.code(409).send({ error: report.message ?? 'Агент отказался удалять себя с машины.', code: report.code })
+    }
+    await db.machines.deleteAgent(u, id)
+    registry.disconnect(id)
+    await db.identity.logSecurityEvent({ user: u, type: 'agent_uninstalled', details: name })
+    return { ok: true, kept: report.kept, adminRequired: report.adminRequired, ...(report.message ? { message: report.message } : {}) } satisfies AgentUninstallResponse
   })
 
   app.post<{ Params: { id: string }; Body: { policy: Partial<AgentPolicy> } }>(

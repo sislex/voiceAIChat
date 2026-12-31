@@ -34,10 +34,13 @@ type Options = {
   skip?: string
   /** The dispatcher of the mode already chose the skills of this turn: see goesPastDispatcher. */
   dispatched?: boolean
+  /** The dispatcher of the conversation decided that the request needs a plan. */
+  needsPlan?: boolean
   dispatcher?: Target
   planner: Target
   builtin: (id: string) => string
-  approval?: boolean
+  /** Whether a plan waits for the user; a function decides by the plan itself. */
+  approval?: boolean | ((plan: TurnPlan) => Promise<boolean>)
   browser?: boolean
   /** A self-contained page check may run without the conversation. */
   clean?: boolean
@@ -47,6 +50,8 @@ type Options = {
   prices?: Parameters<typeof codexTurnCostUsd>[2]
   onSpend?: (usage: TurnMeta) => void
   timeoutMs?: number
+  /** The wait before the one repeat of a step refused for too many requests. */
+  busyPauseMs?: number
   reasoningEffort?: ReasoningEffort
 }
 
@@ -180,16 +185,32 @@ export function addSpend(total: TurnMeta, data: TurnMeta) {
   }
 }
 
-export type RoleCallOptions = Pick<Options, 'userId' | 'budget' | 'stages' | 'builtin' | 'prices' | 'onSpend' | 'timeoutMs' | 'reasoningEffort'>
+export type RoleCallOptions = Pick<Options, 'userId' | 'budget' | 'stages' | 'builtin' | 'prices' | 'onSpend' | 'timeoutMs' | 'reasoningEffort' | 'busyPauseMs'>
 
-export function callRole(options: RoleCallOptions, role: keyof typeof ROLE_TIMEOUT_MS,
+/** A provider that refused for the number of requests refuses an immediate repeat too. */
+export const BUSY_PAUSE_MS = 15_000
+export const providerBusy = (message: string) => /\b429\b|too many requests/i.test(message)
+
+export async function callRole(options: RoleCallOptions, role: keyof typeof ROLE_TIMEOUT_MS,
   target: Target, prompt: string, systemPrompt: string,
   stage: ReturnType<TurnStages['begin']>, usage: TurnMeta, prior: TurnMeta): Promise<string> {
-  return sendRole(options, target.client, {
+  const ask = () => sendRole(options, target.client, {
     userId: options.userId, model: target.model, sessionId: null, prompt, systemPrompt,
     systemPromptMode: 'replace', executionDisabled: true, textOnly: true, permissionMode: 'plan',
     reasoningEffort: role === 'dispatcher' ? 'low' : options.reasoningEffort
   }, stage, usage, prior, options.timeoutMs ?? ROLE_TIMEOUT_MS[role])
+  try { return await ask() } catch (error) {
+    // The dispatcher has a cheaper way out: the turn goes on without its choice.
+    if (role === 'dispatcher' || !providerBusy(String(error)) || options.budget.stopped || options.budget.limit()) throw error
+    await new Promise<void>(resolve => {
+      const { signal } = options.budget.cancellation
+      const done = () => { clearTimeout(timer); signal.removeEventListener('abort', done); resolve() }
+      const timer = setTimeout(done, options.busyPauseMs ?? BUSY_PAUSE_MS)
+      signal.addEventListener('abort', done, { once: true })
+    })
+    if (options.budget.stopped) throw Error('cancelled')
+    return ask()
+  }
 }
 
 export function sendRole(options: Pick<Options, 'budget' | 'stages' | 'onSpend'>, client: LlmClient,
@@ -282,7 +303,7 @@ export async function routeRoles(options: Options): Promise<RoleRoute> {
   const planAsked = asksPlan(options.text)
   // A dispatcher that cannot answer is still worth its price when a long request may need a plan.
   const dispatchSkipped = !!options.skip && !options.clean && (planAsked || options.text.length <= DIRECT_LIMIT)
-  let planner = planAsked
+  let planner = planAsked || !!options.needsPlan
   for (const role of ['dispatcher', 'planner'] as const) {
     if (options.budget.stopped || options.budget.limit()) break
     if (role === 'dispatcher' && options.dispatched) continue
@@ -352,7 +373,7 @@ export async function routeRoles(options: Options): Promise<RoleRoute> {
         row.outcome = 'planned'
         row.planStageCount = value.plan.stages.length
         row.planDepth = planWaves(value.plan).length
-        if (options.approval === false) break
+        if (typeof options.approval === 'function' ? !await options.approval(value.plan) : options.approval === false) break
       } else row.outcome = 'answered'
       let text = value.kind === 'answer' ? value.text : [value.plan.goal,
         ...value.plan.stages.map((s, i) => (i + 1) + '. ' + s.title)].join('\n')

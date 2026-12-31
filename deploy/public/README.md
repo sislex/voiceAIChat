@@ -170,8 +170,10 @@ must be reachable from the Core container.
 | `postgres` | `postgres:16-alpine` | Core and Identity share database `sislexa`; storage uses its own database `storage` (created by `postgres-init.sql`), because Core's embedded storage tables have the same `storage_*` names |
 | `caddy` | `caddy:2-alpine` | automatic Let's Encrypt for `PUBLIC_DOMAIN` and `www.` |
 
-Defaults (`scripts/public-build.mjs`, `DEFAULTS`): models `codex:gpt-6.1-terra,codex:gpt-5.6-luna`,
-daily limit $0.10 per user (`100000` micro-USD, `Europe/Minsk`), storage quota 50 MB per user.
+Defaults (`scripts/public-build.mjs`, `DEFAULTS`): models `claude:haiku,claude:sonnet,codex:gpt-6.1-terra,codex:gpt-5.6-luna,claude:qwen-4-35b-a3b-direct,claude:inkling-2-mini-direct`,
+daily limit $0.10 per user (`100000` micro-USD, `Europe/Minsk`), storage quota 50 MB per user. The mode «Sislexa: оператор» does not exist here (`VC_CHAT_TEXT_ONLY=true`),
+not even for administrators. Chat instructions about the terminal, files, Git, pictures and tasks are not sent, and Claude
+models get the chat instructions instead of those of the CLI: a first short question must not eat the daily limit.
 
 ## Commands
 
@@ -203,6 +205,51 @@ Install options: `--mode docker|dev`, `--state DIR` (default `.public/<mode>`), 
 The LLM runner must be reachable from the server (`PUBLIC_RUNNER_URL`) and must report
 `accountingVersion: 1`; billing settles every turn through it. Without SMTP, confirmation and
 password reset links are only written to the Identity log.
+
+## Shared Identity of the public sites
+
+Several public domains can share one user base, kept apart from production. The Identity in
+`deploy/identity-public` runs on the production host with its own database:
+
+- registration is open only there; a person registered on a public site signs in on every public
+  domain but never on production, because production does not know the account;
+- production accounts sign in on the public sites: the password is checked read-only against the
+  production database (`docs/home-accounts.md` in `sislex/identity`);
+- chats, projects, files and Make stay in the database of each site.
+
+1. On the production host copy `deploy/identity-public` to a private directory and run
+   `scripts/prod/identity-public-provision.sh <directory> <identity image> <site URL> <host> <site addresses>`,
+   then `docker compose --env-file state/.env up -d` in that directory. Port 8444 answers only the
+   listed addresses. Give the personal tariff `standard` of the new database only `chat.use`.
+2. Issue a token per consumer (`core`, `billing`) with the component runtime CLI inside the
+   `identity-public` container. Tokens live up to a year and are revoked one by one with the same CLI.
+3. On the site put the tokens into `components/{core,billing}/outgoing/identity.token`, the session
+   secret into `identity-session.secret`, and the Caddy root certificate (together with the model API
+   certificate, if used) into `identity-ca.crt`; set the Identity address in both component configs and
+   `PUBLIC_IDENTITY_URL` in the state `.env`; start Compose with
+   `-f deploy/public/docker-compose.yml -f deploy/public/compose.identity-external.yml`.
+
+4. Statistics are shared as well. `state/identity/sites.json` maps each `core` token id to its installation:
+   `{"<token id>": {"site": "sislexa.by"}, "<production token id>": {"site": "Sislexa", "home": true}}`.
+   Production joins with its own `core` token: `VC_SITE_USAGE_URL=http://identity-public:8798` and
+   `VC_SITE_USAGE_TOKEN` in its `.env`. Only daily sums per account and model are sent, never texts.
+
+While the production host is down nobody can sign in on the public sites. The admin switch for open
+registration of the site has no effect here: use `IDENTITY_PUBLIC_SIGNUP`. After changing the
+production mail password run the provisioning script again.
+
+## Files in the shared storage
+
+A public site can keep its files in the storage service of the main installation, on a disk of its own; people see
+all their disks in the storage UI and have one quota (`sislex/storage`, `docs/kb/auth.md`).
+
+1. Add the site to `STORAGE_SITES` of the storage service with `storage/app.token` and `storage/core-service.token`
+   from the state directory of the site.
+2. Copy the existing files with `import-disk` (`sislex/storage`, `docs/kb/metadata.md`).
+3. Set `PUBLIC_STORAGE_SERVICE_URL` in the state `.env` and add `-f deploy/public/compose.storage-external.yml` to the
+   Compose command; the bundled storage containers do not start. Do not name `storage` in `up`: that enables them.
+
+While that service is unreachable the site chats without files.
 
 ## Operations
 

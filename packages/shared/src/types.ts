@@ -1066,9 +1066,9 @@ export const CLAUDE_MODELS: ClaudeModelInfo[] = [
   { id: 'claude-opus-4-7', label: 'Opus 4.7' },
   { id: 'claude-opus-4-6', label: 'Opus 4.6' },
   { id: 'claude-sonnet-4-6', label: 'Sonnet 4.6' },
-  // Local models name their engine: they are not Claude, they run in Ollama on our machine m5 (owner, 2026-12-24).
-  { id: 'qwen-4-35b-a3b-direct', label: 'Qwen 4 35B A3B — Ollama на m5', hint: 'Not a Claude model: qwen4:35b-a3b in Ollama on our own machine m5, called by the runner itself; no provider charge' },
-  { id: 'inkling-2-mini-direct', label: 'Inkling 2 mini 26B — Ollama на m5', hint: 'Not a Claude model: inkling-2-mini:26b in Ollama on our own machine m5, called by the runner itself; no provider charge' },
+  // Models on our own machine m5 are signed with Sislexa as the provider: they are not Claude (owner, 2026-12-30).
+  { id: 'qwen-4-35b-a3b-direct', label: 'Qwen 4 35B A3B — Sislexa', hint: 'Not a Claude model: qwen4:35b-a3b in Ollama on our own machine m5, called by the runner itself; no provider charge' },
+  { id: 'inkling-2-mini-direct', label: 'Inkling 2 mini 26B — Sislexa', hint: 'Not a Claude model: inkling-2-mini:26b in Ollama on our own machine m5, called by the runner itself; no provider charge' },
 ]
 
 /** Resolve pinned versions before legacy family aliases. Leave retired defaults unset. */
@@ -1315,7 +1315,9 @@ export interface SessionUsage extends TurnUsage {
 /** Метаданные завершённого хода Claude (из result-события stream-json). */
 export interface TurnMeta extends TurnUsage {
   answeredBy?: { role: import('./roles').RoleKind; provider: string; model: string }
+  dispatch?: import('./roles').TurnDispatch
   plan?: import('./roles').TurnPlan
+  planForecast?: import('./roles').PlanForecast
   planRun?: import('./roles').PlanRunState
   sourceMessageId?: string
   /** The recorded turn of this answer: its stages stay reachable after newer answers. */
@@ -1754,6 +1756,8 @@ export interface Settings {
   deepThinking: boolean
   /** Ordinary Make conversations: a direct request to change the code of a stand runs as search → edit → check, without a tool loop. Absent means on. */
   directCodeChange?: boolean
+  /** The dispatcher shows a plan that changes nothing only when similar work used to cost more than this, USD. */
+  planApprovalUsd?: number
   /** Модель Codex (`codex exec -m`); '' — модель по умолчанию из конфига codex. */
   codexModel: string
   /** id машины-агента по умолчанию для новых разговоров; null — сервер. */
@@ -2159,6 +2163,7 @@ export const DEFAULT_SETTINGS: Settings = {
   // Chat files go to the storage service when it is configured; a machine is an explicit choice.
   chatFilesBackend: 'storage',
   directCodeChange: true,
+  planApprovalUsd: 0.3,
   // Empty until the user picks a model; a turn without a choice is refused.
   model: '',
   whisperModel: 'large-v3-turbo',
@@ -2309,6 +2314,7 @@ export function sanitizeSettingsPatch(raw: unknown): Partial<Settings> {
   oneOf('reasoningEffort', REASONING_EFFORTS)
   bool('deepThinking')
   bool('directCodeChange')
+  if (typeof input.planApprovalUsd === 'number' && Number.isFinite(input.planApprovalUsd)) patch.planApprovalUsd = Math.min(100, Math.max(0, input.planApprovalUsd))
   oneOf('aiAssistProvider', ['claude', 'codex'] as const)
   for (const key of ['diarization', 'autoSpeak', 'showConsole', 'onboarded', 'bargeIn', 'handsFree', 'loginNewDeviceEmails', 'machineCommandSystemNotifications'] as const) bool(key)
   for (const key of ['voice', 'codexModel', 'aiAssistModel'] as const) text(key)

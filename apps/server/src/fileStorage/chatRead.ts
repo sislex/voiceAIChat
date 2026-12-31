@@ -235,15 +235,23 @@ export async function writeChatFile(ports: Ports, context: ChatFileContext,
 }
 
 /** Small visual fallback fits the model API's 1 MiB request envelope. */
-export async function chatInputImages(attachments: LlmAttachment[]): Promise<LlmAttachment[]> {
+/** Small text of an interface disappears at 768 pixels: a screenshot takes the largest side that fits the limit of one image. */
+export const SCREENSHOT_SIDES = [1600, 1280, 1024, 768]
+
+export async function chatInputImages(attachments: LlmAttachment[], sides = [768]): Promise<LlmAttachment[]> {
   const result: LlmAttachment[] = []
   for (const attachment of attachments) {
     if (result.length >= 4) break
     if (!/\.(png|jpe?g|webp|gif)$/i.test(attachment.runnerName) || attachment.dataBase64.length > 44 * 1024 * 1024) continue
     try {
-      const bytes = await sharp(Buffer.from(attachment.dataBase64, 'base64'), { limitInputPixels: 64 * 1024 * 1024, animated: false })
-        .rotate().resize(768, 768, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 65 }).toBuffer()
-      if (bytes.length > 128 * 1024) continue
+      let bytes: Buffer | undefined
+      for (const side of sides) {
+        bytes = await sharp(Buffer.from(attachment.dataBase64, 'base64'), { limitInputPixels: 64 * 1024 * 1024, animated: false })
+          .rotate().resize(side, side, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 65 }).toBuffer()
+        if (bytes.length <= 128 * 1024) break
+        bytes = undefined
+      }
+      if (!bytes) continue
       result.push({ serverPath: attachment.serverPath, runnerName: 'input-' + result.length + '.jpg', dataBase64: bytes.toString('base64'), preserveServerPath: true })
     } catch { /* The ordinary unavailable-file prompt describes this attachment. */ }
   }

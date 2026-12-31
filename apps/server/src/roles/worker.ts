@@ -1,5 +1,5 @@
 import {
-  capabilityInstructions, codexTurnCostUsd, estimateCostUsd, parseWorkerResult, ROLE_LIMITS,
+  capabilityInstructions, codexTurnCostUsd, estimateCostUsd, parseWorkerResult, ROLE_LIMITS, type CapabilitySelection,
   type LlmClient, type LlmProvider, type LlmRequest, type ModeCapabilities, type PlanStage,
   type TurnErrorReason, type TurnMeta, type WorkerResult
 } from '@voicechat/shared'
@@ -140,6 +140,8 @@ interface WorkerOptions {
   /** Keep the answer in the journal row. */
   keepAnswer?: boolean
   prices?: Parameters<typeof codexTurnCostUsd>[2]
+  /** Skills already chosen for this work; without them the dispatcher of the mode chooses. */
+  skillIds?: string[]
   mode?: {
     capabilities: ModeCapabilities
     dispatcher: { client: LlmClient; provider: LlmProvider; model: string }
@@ -164,6 +166,13 @@ async function workerSystem(options: WorkerOptions, parent: string, usage: TurnM
     ].join('\n') : '')
   if (!mode) return system
   const capabilities = { ...mode.capabilities, instructions: [], ...(stage.clean && { scenarios: [] }) }
+  const texts = (selection: CapabilitySelection) => {
+    if (stage.clean) selection.skillIds = selection.skillIds.slice(0, CLEAN_SKILLS)
+    const selected = capabilityInstructions(capabilities, '', selection, builtin)
+      .filter(item => item.id !== 'mode-catalog').map(item => item.text)
+    return [system, ...selected].join('\n\n')
+  }
+  if (options.skillIds) return texts({ skillIds: options.skillIds, instructionsOff: [], reason: '' })
   if (!dispatcherApplies(capabilities, stage.task)) return system
   const { client, model, provider } = mode.dispatcher
   const selectionStage = stages.begin('dispatcher', parent + '-dispatch', 1 + (options.priorAttempts ?? 0))
@@ -175,11 +184,7 @@ async function workerSystem(options: WorkerOptions, parent: string, usage: TurnM
   for (const key of ['inputTokens', 'outputTokens', 'cacheCreationTokens', 'cacheReadTokens', 'costUsd'] as const) {
     if (row[key] != null) usage[key] = row[key]
   }
-  if (!selection) return system
-  if (stage.clean) selection.skillIds = selection.skillIds.slice(0, CLEAN_SKILLS)
-  const selected = capabilityInstructions(capabilities, '', selection, builtin)
-    .filter(item => item.id !== 'mode-catalog').map(item => item.text)
-  return [system, ...selected].join('\n\n')
+  return selection ? texts(selection) : system
 }
 
 function parseOutput(output: string, stage: PlanStage) {

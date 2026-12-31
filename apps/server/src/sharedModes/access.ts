@@ -16,7 +16,7 @@ export async function sharedModeViewer(db: VoiceChatDb, userId: string): Promise
  * through an operator mode an active administrator owns and shared with them.
  */
 export async function operatorModeAllowed(db: VoiceChatDb, mode: SharedMode | null, viewer: SharedModeViewer & { active: boolean }): Promise<boolean> {
-  if (!viewer.active) return false
+  if (!viewer.active || !await db.settings.operatorModesEnabled()) return false
   if (!mode) return viewer.systemAdmin
   if (mode.assistantMode !== 'operator' || !sharedModeAvailable(mode, viewer)) return false
   // Only administrators edit the built-in mode, so its shares are administrator shares.

@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { detachedUnixUpdate, windowsDetachedUpdate } from './agents.js'
+import { detachedUnixUpdate, updatesItself, windowsDetachedUpdate } from './agents.js'
 
 describe('agent update command', () => {
   it('starts the installer in its own session on hosts with and without setsid', async () => {
@@ -26,6 +26,13 @@ describe('agent update command', () => {
 function readMarker(path: string): string | undefined {
   try { return readFileSync(path, 'utf8') } catch { return undefined }
 }
+
+it('updates Windows agents that cannot switch versions through the installer', () => {
+  expect(updatesItself('windows', '0.33.1')).toBe(false)
+  expect(updatesItself('windows', '0.34.1')).toBe(true)
+  expect(updatesItself('macos', '0.33.1')).toBe(true)
+  expect(updatesItself('linux', '0.29.0')).toBe(false)
+})
 
 describe('windows agent update command', () => {
   const url = 'https://h/api/agents/install-windows.cmd'

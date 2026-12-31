@@ -565,6 +565,15 @@ effective cwd to that machine's configured project directory, but does not add
 an arbitrary host-filesystem root. This boundary is implemented in
 `apps/server/src/mcp/remoteBashMcp.ts`.
 
+An operator conversation of a project works in several checkouts at once. For it `turns.ts` adds
+`repos=<host>/<account>` from the project's Git URL (never for other modes or delegated turns). Then
+`read`, `grep` and `edit` also accept an absolute path outside the roots when `mcp/projectCheckout.ts`
+confirms on the machine that the nearest existing folder is inside a Git work tree whose `origin`
+belongs to that account. Clones and worktrees of every repository of the account qualify; other
+folders, foreign repositories, symbolic links and `.git` do not. `edit` stays refused in plan mode.
+Elsewhere the refusal text says that consent in the chat does not extend the list and that the user
+changes the working folder in the chat settings.
+
 Consequently, the bridge cannot retrieve retained operator files outside the
 turn roots merely because their absolute path is known. The hash-only
 `historical_evidence_verify` path described above is not a material export:
@@ -606,6 +615,8 @@ provider credential. Management requests have a ten-second deadline; SSE tails
 keep their reconnect behavior. A Core instance without runner URLs can serve
 other modules, but reports model execution unavailable and history/MCP as 503.
 It never silently spawns a local CLI or seeds a credential profile.
+With `VC_*_RUNNER_URL` ending in `/api/model-runner` (models of another installation) the MCP list is
+empty without a request: that API lends models only.
 
 New Core-owned outputs are stored under `user-files/<base64url-user>`. Existing
 non-hidden profile outputs and `.generated_images`/`.codex/generated_images`
@@ -1147,6 +1158,11 @@ stage checks for redaction, truncation and composite requests still apply.
 результат в БД. Клиент при подключении получает `claude.active` со списком
 незакрытых ходов и накопленным частичным текстом — так восстанавливается стрим
 после F5. Модель хода зажимается по роли пользователя (`clampModelForRole`).
+
+The activity of a live turn is bounded as it will be stored (64 KB per entry), and a snapshot carries at most
+about 1 MB of details (`activityBounds.ts`): every action stays listed, the oldest lose `raw` and `detail`.
+Without the budget a turn full of screenshots held 75 MB (2026-12-30): each connection exceeded the 8 MB
+socket limit, was dropped and came back, and the snapshots kept the production Core at 100 % CPU.
 
 ## Web tools in chat turns
 
@@ -2283,3 +2299,19 @@ deployment and `VC_M5_DIRECT_MODELS` of the runner. The old price row stays for 
 ## Dispatcher choice and the main-model catalog
 
 The dispatcher continues to receive scenario and skill descriptions. For the main model, `apps/server/src/prompt/chatInstructionFilter.ts` passes its selection and the server rollback decision to Shared. `shortCapabilityCatalogEnabled()` in `apps/server/src/prompt/capabilitySource.ts` is enabled by default; only the literal environment value `VC_SHORT_CAPABILITY_CATALOG=false` restores the full catalog after a selection. A skipped or failed dispatch produces no selection and therefore also keeps the full catalog.
+
+### Built-in «Веб» mode (2026-12-31)
+
+`prompt/webMode.ts` holds the instruction `web` («У тебя есть доступ в интернет…», builtin id
+`builtin.mode.web-access`). It is added only when web tools are connected (`webEnabled`):
+
+- **Chat** includes it together with the inherited Required sources;
+- **«Веб»** (`mode:web`) is Required plus this instruction: `POST …/context-configuration` with
+  `{requiredOnly: true, web: true}` stores `required-only` and the marker `web-mode`;
+- **Required** leaves it out, Workspace and Make do not get it.
+
+A person can turn it off as the snapshot item `instruction-web`. `web_fetch` takes one `url` or up to 10 `urls`.
+Models on our own machines (`gemma-*` and every `*-direct`, see `needsWebSearchTool`) get `web_search` from Core,
+because they have no provider search. A public site needs `PUBLIC_MODEL_API_WEB=true`; without it the model
+honestly answers that it has no internet access.
+

@@ -178,6 +178,7 @@ export class HttpMachines implements MachinesService {
   }
   updatePolicy(agentId: string, policy: AgentPolicy): void { this.fire('updatePolicy', agentId, policy) }
   disconnect(agentId: string): void { this.fire('disconnect', agentId) }
+  uninstallAgent(agentId: string) { return this.rpc<import('@voicechat/shared').AgentUninstallReport>('uninstallAgent', [agentId], 75_000) }
 
   // --- события ---
   onChange(cb: () => void): () => void { return this.changeListeners.add(cb) }

@@ -1763,6 +1763,12 @@ Production acceptance verified the exact UI artifact, Users/Account, tool panels
 image storage, provider grants/revocation, companion execution, installer hashes,
 Desktop login and Codex completion. Temporary probes were cleaned up.
 
+## Lazy chunks after an update
+
+A tab opened before an update asks for chunks of the former release («Не удалось открыть экран» under every message on
+sislexa.by, 2026-12-30). Core copies the bundled `/assets` to `<data>/browser-ui/bundled-assets` at start and serves
+missing names from there; a file is dropped two weeks after the last release that contained it (`browserUi/keptAssets.ts`).
+
 ## Independent browser UI installation
 
 The browser release mechanism is installed by a normal Core deployment. After
@@ -4389,6 +4395,13 @@ The subsequent train releases the remaining owners without republishing Make.
 
 ## Public minimal build (sislexa.by)
 
+`https://sislexa.by` runs on s1 since 2026-12-30: Compose project `sislexa-public`,
+files in `/root/.sislexa/public/{deploy,state}`, prebuilt images (no builds on the host).
+Registration stays off (`signup.enabled=0`) until mail and a model key are configured.
+On Linux the services (uid 1000) must own their private state files, or all of them
+restart with `EACCES /run/sislexa/config.json`; `giveFilesToServices` in
+`scripts/public-build.mjs` does this before every `up`. `.env` stays with root.
+
 `VC_CHAT_TEXT_ONLY=true` prohibits workspace tools but permits the conversation's
 read-only Storage tools. With `VC_CHAT_MODEL_API=true`, these use the application's
 existing live tool transit; without transit, visual input fallback requires the
@@ -5275,3 +5288,144 @@ When the key is missing or invalid, secret creation and update return HTTP 503 w
 <!-- release-train:39294e9a-00a8-409a-8eca-247f9d98e866 -->
 
 <!-- release-train:2341b6f2-421c-4559-9c85-e752f3f236ec -->
+
+<!-- release-train:a364d82d-b374-44f9-aedc-63eb66738bad -->
+- sislex/playwrightreader: 1.2.15
+
+<!-- release-train:a5b99b5e-1894-41b7-ae0e-ac787a5f050b -->
+- sislex/playwrightreader: 1.2.16
+- sislex/webreader: 1.3.14
+
+<!-- release-train:b7262a56-1d98-4fd2-9bd1-14e101e9d06f -->
+- sislex/playwrightreader: 1.2.17
+- sislex/webreader: 1.3.15
+
+<!-- release-train:122c19c6-517f-481e-93c7-b897e90e0b99 -->
+- sislex/make: 1.8.64
+- sislex/playwrightreader: 1.2.18
+- sislex/webreader: 1.3.16
+
+<!-- release-train:1d12ee85-2a13-4df7-b810-08f6c7e6e63e -->
+- sislex/make: 1.8.65
+- sislex/playwrightreader: 1.2.19
+- sislex/webreader: 1.3.17
+
+<!-- release-train:5bc66abf-5760-4d5a-8481-057f007dc362 -->
+- sislex/make: 1.8.66
+- sislex/playwrightreader: 1.2.20
+- sislex/webreader: 1.3.18
+
+<!-- release-train:7fbc1932-fade-4fd3-a518-ad8e84608dec -->
+- sislex/make: 1.8.67
+- sislex/playwrightreader: 1.2.21
+- sislex/webreader: 1.3.19
+
+<!-- release-train:97254db0-2ae6-41ec-9548-1fc8e0944423 -->
+- sislex/make: 1.8.68
+- sislex/playwrightreader: 1.2.22
+- sislex/webreader: 1.3.20
+
+<!-- release-train:7350d9f9-dcac-4524-8c10-e1541dd0ffe6 -->
+- sislex/make: 1.8.69
+- sislex/playwrightreader: 1.2.23
+- sislex/webreader: 1.3.21
+
+<!-- release-train:8997b533-f431-4344-ba5b-0e39e6b97b90 -->
+- sislex/make: 1.8.70
+- sislex/playwrightreader: 1.2.24
+- sislex/webreader: 1.3.22
+
+<!-- release-train:a0fbb9d2-81c5-4292-90ae-f7803e9f0fdc -->
+- sislex/make: 1.8.71
+- sislex/playwrightreader: 1.2.25
+- sislex/webreader: 1.3.23
+
+<!-- release-train:bbc52d3a-5716-4965-9523-0f8a86dc8868 -->
+- sislex/make: 1.8.72
+- sislex/playwrightreader: 1.2.26
+- sislex/webreader: 1.3.24
+
+<!-- release-train:769cdb66-8924-430e-a2ec-41f608cc3fa1 -->
+- sislex/make: 1.8.73
+- sislex/playwrightreader: 1.2.27
+- sislex/webreader: 1.3.25
+
+<!-- release-train:d29bbe1d-0fb6-4992-b44b-7818d02822c9 -->
+- sislex/make: 1.8.74
+- sislex/playwrightreader: 1.2.28
+- sislex/webreader: 1.3.26
+
+<!-- release-train:742bcc1b-ea2b-44e0-86a4-ad54d67198df -->
+- sislex/make: 1.8.75
+- sislex/playwrightreader: 1.2.29
+- sislex/webreader: 1.3.27
+
+<!-- release-train:f2e3c3f5-4a5f-4a3e-a5ee-8d6f7e47401e -->
+- sislex/make: 1.8.76
+- sislex/playwrightreader: 1.2.30
+- sislex/webreader: 1.3.28
+
+<!-- release-train:2e0cd2a3-50aa-4913-85c8-0a21e496b799 -->
+
+<!-- release-train:4ac1b7cb-4666-4cba-8f62-0075937c078e -->
+- sislex/make: 1.8.77
+- sislex/playwrightreader: 1.2.31
+- sislex/webreader: 1.3.29
+
+<!-- release-train:224a7126-9223-4369-b55a-a664a4f1a5b2 -->
+- sislex/make: 1.8.78
+- sislex/playwrightreader: 1.2.32
+- sislex/webreader: 1.3.30
+
+## Shared Identity of the public sites
+
+`deploy/identity-public` is a separate Compose project on the production host: the Identity of sislexa.by and later
+domains with its own database `identity_public`, reachable on port 8444 from the site addresses only. People
+registered there do not exist for production; production accounts are checked read-only through the role
+`identity_home_reader`. Each site keeps its own chats, projects, files and Make. A production release does not touch
+this project. Its service is named `identity-public`: Compose publishes service names in every joined network, and the
+former name `identity` sent half of the production requests to the wrong Identity (401, 2026-12-30). Statistics of shared accounts are shared too: `apps/server/src/siteUsage.ts` sends daily sums per account and
+model (no texts) every five minutes to the same service, `/api/me/usage` adds `sites`, and administrators read people
+of other sites at `/api/admin/users/site-usage`. It is on when `VC_SITE_USAGE_URL` and a token are set. Set-up, tokens and limits: `deploy/public/README.md`, section «Shared Identity of the public sites».
+
+<!-- release-train:bc917ce1-90ea-43af-95c3-318fbcd3173e -->
+
+<!-- release-train:d8bad281-1a83-478a-be83-2a1c263ff3f4 -->
+
+<!-- release-train:d665d90f-0441-4c11-83dc-58016fde53bf -->
+
+<!-- release-train:4ab4aa75-e890-47e0-b817-fce757fca594 -->
+
+<!-- release-train:1c9d1c15-0468-4fd8-a790-61ab7d081f75 -->
+
+<!-- release-train:b8a6fcc8-85d5-411b-bbc8-d710f341379d -->
+
+<!-- release-train:3c60a6fe-c255-4be4-bb2f-1003c196aa47 -->
+
+<!-- release-train:0b18877c-bda8-47a7-8e8f-a2eb195a7270 -->
+
+<!-- release-train:e7942143-a89c-47d2-ac7b-c6d8adf25c71 -->
+
+<!-- release-train:1e199794-73ec-4bb4-abbc-f7c76bf305d0 -->
+
+<!-- release-train:d1094488-d6ca-4291-96dd-5fc2f04d1da1 -->
+
+<!-- release-train:6978e87c-9fa8-4a68-89bf-2605b9c44728 -->
+
+<!-- release-train:ce50f4f5-837b-4d92-8f65-ccaa1751e649 -->
+
+<!-- release-train:e1537255-5573-4d24-9b67-5eec2931c673 -->
+
+<!-- release-train:4b8f3fc5-3e36-4aba-a1ed-0e0f9484d32f -->
+
+<!-- release-train:deb4a1c5-2ccc-49e5-b44f-a8602adf4927 -->
+
+<!-- release-train:21a13b3e-73f4-4ec5-83db-2412ac02a283 -->
+
+<!-- release-train:55f02c3f-5c9d-4917-9c3e-fcb8c012639d -->
+
+<!-- release-train:9ae04a8a-07c1-4143-a669-5786938a32f4 -->
+
+<!-- release-train:49a87f3c-4fa0-4e14-b9be-cccb8264562e -->
+
+<!-- release-train:04a359ad-2335-4294-9881-fea555c2a5ef -->

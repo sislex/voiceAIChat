@@ -1,0 +1,31 @@
+// The built-in «Веб» mode: one instruction that tells the model it can read the internet.
+// The Chat mode includes it, so a chat without a machine still answers «какая погода в Минске».
+import { WEB_INSTRUCTION_CONTEXT_ID, WEB_MODE_CONTEXT_ID, type ChatInstruction, type Conversation } from '@voicechat/shared'
+
+export const WEB_MODE_TEXT = [
+  'У тебя есть доступ в интернет. Не отвечай, что его нет.',
+  'Если для ответа нужны свежие сведения (погода, курсы, новости, расписания, цены, версии) или пользователь дал ссылку, сначала получи данные инструментами, потом отвечай.',
+  '- web_fetch скачивает страницы: одну ссылку передай в url, несколько сразу — списком в urls (до 10). Длинную страницу дочитывай через offset.',
+  '- web_open открывает страницу в браузере. Используй его, если web_fetch вернул пустой текст или странице нужен JavaScript.',
+  '- Точный адрес неизвестен — найди его поиском. Для погоды подойдёт https://wttr.in/Город?format=j2 (прогноз на три дня).',
+  'Если страница не открылась, попробуй другой источник. Отвечай на языке пользователя, даже если страница на другом: переведи и подписи, и числа с единицами. В конце коротко назови источники ссылками.'
+].join('\n')
+
+const PREFIX = 'instruction-'
+
+/** Adds the instruction where web tools are connected: in the Chat and «Веб» modes. */
+export function withWebMode(items: ChatInstruction[], conversation: Pick<Conversation, 'assistantKind' | 'assistantMode'> | null | undefined,
+  webEnabled: boolean, disabled: Pick<ReadonlySet<string>, 'has'>, builtin?: (id: string) => string): ChatInstruction[] {
+  if (!webEnabled || conversation?.assistantMode !== 'chat' || conversation.assistantKind === 'make' || disabled.has('mcp-web')) return items
+  return [...items, {
+    id: WEB_INSTRUCTION_CONTEXT_ID.slice(PREFIX.length), title: 'Веб', enabled: true,
+    description: 'Мод «Веб»: чтение ссылок и поиск свежих сведений. Входит в мод Chat.',
+    text: builtin?.('builtin.mode.web-access') ?? WEB_MODE_TEXT
+  }]
+}
+
+/** `required-only` turns off every optional instruction; the «Веб» marker keeps this one. */
+export function applyWebMode(disabled: Set<string>, requiredOnly: boolean): void {
+  if (disabled.has(WEB_MODE_CONTEXT_ID)) disabled.delete(WEB_INSTRUCTION_CONTEXT_ID)
+  else if (requiredOnly) disabled.add(WEB_INSTRUCTION_CONTEXT_ID)
+}

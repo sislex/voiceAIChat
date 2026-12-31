@@ -4,6 +4,7 @@ import { CHAT_TITLE_INSTRUCTION } from '../chatTitle.js'
 import { OPERATOR_CAPABILITY_SET } from '../operator/operatorCapabilities.js'
 import { OPERATOR_WITHOUT_PROJECT_NOTE } from '../turnGuards.js'
 import { checkerText, dispatcherText, plannerText, plannerWriteText, workerText, writerText } from '../roles/prompts.js'
+import { WEB_MODE_TEXT } from './webMode.js'
 import { toolDefaults } from './builtinTools.js'
 
 export type Definition = Omit<BuiltinItem, 'revision' | 'hash' | 'overridden'> & { defaultText: string }
@@ -22,6 +23,7 @@ add("builtin.tail", "instruction", "apps/server/src/turns.ts", "Выше — и�
 add("builtin.mode.text", "modeText", "apps/server/src/turns.ts", "В этом ходе у тебя нет инструментов, доступа к файлам и командной строке. Отвечай только текстом и не изображай вызовы инструментов (invoke, Bash, Read и подобные); ")
 add('builtin.no-tools-answer', 'instruction', 'apps/server/src/turns.ts', 'если просьба требует инструмента — скажи об этом и ответь текстом, насколько возможно.', true)
 add("builtin.mode.web", "modeText", "apps/server/src/turns.ts", "Используй только предоставленные инструменты. Shell и локальные файлы недоступны.")
+add('builtin.mode.web-access', 'modeText', 'apps/server/src/prompt/chatInstructionFilter.ts', WEB_MODE_TEXT, true, ['web_fetch'])
 add("builtin.mode.files", "modeText", "apps/server/src/turns.ts", "Разрешены только инструменты файлов и изображений текущей беседы. Shell, сеть и рабочие инструменты недоступны.")
 add("builtin.history", "instruction", "apps/server/src/turns.ts", "Этот разговор длинный. Если для ответа нужны прежние детали, используй mcp__history__history_search и затем mcp__history__history_get вместо догадок.", true, ["mcp__history__history_search","mcp__history__history_get"])
 add("builtin.remote", "instruction", "apps/server/src/turns.ts", "Вложения: remote.image {path: uploadId}. Перенос файлов (если Make raw API доступен): attachment_to_make, machine_to_make, make_to_machine. Байты переносит сервер. Файлы проекта изменяй только инструментами Make. Машина ограничена папкой чата; bash поддерживает только pwd и ls, grep — буквальный поиск в одном файле.")

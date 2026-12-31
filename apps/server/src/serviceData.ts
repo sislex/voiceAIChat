@@ -11,7 +11,14 @@ export function clientMessage(message: Message, _enabled: boolean): Message {
 
 /** Completed diagnostics are available only from the single-message endpoint. */
 export async function clientMessages(db: VoiceChatDb, userId: string, conversationId: string, messages?: Message[]): Promise<Message[]> {
-  return (messages ?? await db.chat.listMessages(userId, conversationId)).map(message => clientMessage(message, false))
+  const history = messages ?? await db.chat.listMessages(userId, conversationId)
+  if (!history.some(message => message.role !== 'ai')) return history.map(message => clientMessage(message, false))
+  const rejected = await db.chat.startRejections(userId, conversationId)
+  return history.flatMap(message => {
+    const reply = rejected.get(message.id)
+    const visible = clientMessage(message, false)
+    return reply ? [visible, reply] : [visible]
+  })
 }
 
 export async function clientEvent(_db: VoiceChatDb, _userId: string, event: ServerMessage): Promise<ServerMessage> {

@@ -105,3 +105,10 @@ it('bounds management requests when an authenticated runner does not respond', a
   const client = new RunnerFsClient({ claudeBaseUrl: srv.url, token: 'private-token', requestTimeoutMs: 30 })
   await expect(client.listMcpServers('alice')).rejects.toThrow(/timeout|aborted/i)
 })
+
+it('reports no MCP servers when models come from the API of another installation', async () => {
+  const srv = await start(() => { throw new Error('must not be asked') })
+  started.push(srv)
+  const client = new RunnerFsClient({ claudeBaseUrl: srv.url + '/api/model-runner', token: 'private-token' })
+  await expect(client.listMcpServers('alice')).resolves.toEqual([])
+})

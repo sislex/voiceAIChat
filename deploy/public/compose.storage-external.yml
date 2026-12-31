@@ -1,0 +1,16 @@
+# Overlay: files live in the storage service of the main installation, on the disk of this site
+# (Storage KB auth.md, «Several installations»). The service must list this site in STORAGE_SITES with
+# the credentials from the state directory. The bundled storage containers stay defined but do not start.
+services:
+  voicechat:
+    environment:
+      VC_FILE_STORAGE_URL: ${PUBLIC_STORAGE_SERVICE_URL:?Set the address of the shared storage service}
+      VC_FILE_STORAGE_NODES: "[]"
+  caddy:
+    depends_on: !override [voicechat]
+    environment:
+      PUBLIC_STORAGE_UPSTREAM: ${PUBLIC_STORAGE_SERVICE_URL:?Set the address of the shared storage service}
+  storage:
+    profiles: ["bundled-storage"]
+  storage-node:
+    profiles: ["bundled-storage"]

@@ -13,6 +13,7 @@ import { z } from 'zod'
 import { registerScreenTools, type ScreenTurn } from './remoteScreenMcp.js'
 import type { VoiceChatDb } from '../db/database.js'
 import { checkedBytes, confinedPath, makeFilePath, type MakeFileTransfer } from './makeFiles.js'
+import { inProjectCheckout } from './projectCheckout.js'
 import type { HistoricalEvidence } from './historicalEvidence.js'
 import type { FastifyInstance } from 'fastify'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
@@ -110,7 +111,8 @@ export function remotePath(cwd: string | undefined, inputPath: string, roots: re
   const allowed = [cwd, ...roots]
   const rejection = () => new Error(
     `Путь за пределами рабочей директории запрещён: разрешённые корни — ${allowed.join(', ')}; ` +
-      'передавай относительный путь от cwd или абсолютный внутри разрешённых корней'
+      'передавай относительный путь от cwd или абсолютный внутри разрешённых корней. ' +
+      'Согласие пользователя в чате этот список не меняет: другую рабочую папку выбирают в настройках чата, она действует со следующего сообщения'
   )
   if (inputPath.split(/[\\/]+/).includes('..')) throw rejection()
   let base = cwd
@@ -291,7 +293,7 @@ export function registerRemoteBashMcp(
     scope.addContentTypeParser('*', (_req, _payload, done) => {
       done(null, undefined)
     })
-    scope.post<{ Querystring: { agent?: string; k?: string; cwd?: string; root?: string | string[]; ro?: string; plan?: string; project?: string; files?: string; conv?: string; evidence?: string; run?: string; stage?: string; make?: string; turn?: string } }>(
+    scope.post<{ Querystring: { agent?: string; k?: string; cwd?: string; root?: string | string[]; ro?: string; plan?: string; project?: string; repos?: string; files?: string; conv?: string; evidence?: string; run?: string; stage?: string; make?: string; turn?: string } }>(
       REMOTE_BASH_MCP_PATH,
       async (req, reply) => {
         if (req.query.k !== secret) return reply.code(403).send({ error: 'forbidden' })
@@ -303,7 +305,16 @@ export function registerRemoteBashMcp(
         const machineTools = !makeScoped || Boolean(agentId && req.query.cwd)
         const safePath = async (target: { agentId: string; cwd?: string }, path: string) => makeScoped || planCopy
           ? confinedPath(registry, target.agentId, target.cwd, remotePath(target.cwd, path))
-          : remotePath(target.cwd, path, rootsFor(target))
+          : projectPath(target, path)
+        // `repos` is set by the server for operator turns: checkouts of the project's repositories may lie outside cwd.
+        const projectPath = async (target: { agentId: string; cwd?: string }, path: string): Promise<string> => {
+          try {
+            return remotePath(target.cwd, path, rootsFor(target))
+          } catch (error) {
+            if (target.cwd && req.query.repos && await inProjectCheckout(registry, target.agentId, path, req.query.repos)) return path
+            throw error
+          }
+        }
         /**
          * Without a working directory `read` and `grep` accept an absolute path: `bash`, even read-only,
          * already reads any file of the same machine, and refusing here left plan stages with no way to read.
@@ -343,9 +354,10 @@ export function registerRemoteBashMcp(
          */
         const resolveMachine = (machine?: string): { agentId: string; cwd?: string } => {
           const wanted = machine?.trim()
-          if (planCopy && wanted && wanted !== agentId &&
+          // The name also comes from the machine itself: a conversation without a project has no `machines` list.
+          if (planCopy && wanted && wanted !== agentId && wanted !== registry.nameOf(agentId) &&
               !machines.some(m => m.agentId === agentId && m.name === wanted))
-            throw Error('Для этапа доступна только машина рабочей копии плана')
+            throw Error('Для этапа доступна только машина рабочей копии плана: повтори вызов без параметра machine')
           if (planCopy || !wanted) return { agentId, cwd: req.query.cwd }
           const found = machines.filter((m) => m.agentId === wanted || m.name === wanted)
           if (!found.length) {

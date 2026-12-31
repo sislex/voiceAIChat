@@ -47,6 +47,15 @@ describe('page check', () => {
     expect(t.spent).toMatchObject([{ costUsd: 0.05 }])
   })
 
+  it('gives the check the earlier prohibitions of the user', async () => {
+    const t = setup(undefined, false, undefined, { plan: pageCheckStage(undefined, ['Платных запросов не отправляй.']) })
+    const result = t.run({ task: 'Проверь форму' })
+    await t.reply('да')
+    await result
+    expect(t.requests[0]!.prompt).toMatch(/Запреты:[\s\S]*Прямая просьба в задании важнее[\s\S]*- Платных запросов не отправляй\./)
+    expect(pageCheckStage()('Проверь форму').constraints).toEqual([])
+  })
+
   it('tells Codex to run known steps in one script', async () => {
     const claude = setup(), codex = setup(undefined, false, undefined, { provider: 'codex' })
     for (const t of [claude, codex]) { const result = t.run({ task: 'Проверь счётчик' }); await t.reply('да'); await result }
@@ -61,6 +70,19 @@ describe('page check', () => {
     expect(await t.run({ task: 'Проверь счётчик', plain: { timeoutMs: 30 } })).toMatchObject({ status: 'error' })
     expect(send).not.toHaveBeenCalled()
     expect(t.requests).toHaveLength(1)
+  })
+
+  it('takes the skills the caller chose and does not choose again', async () => {
+    const send = vi.fn(() => ({ cancel: vi.fn() }))
+    const skills = ['focus', 'width', 'table'].map(id => ({ id, title: id, when: '', text: 'Правило ' + id, tools: [] }))
+    const t = setup(undefined, false, undefined, { mode: { capabilities: { skills, scenarios: [], instructions: [], dispatcher: { enabled: true, model: '' } },
+      dispatcher: { provider: 'codex', model: 'luna', client: { send } }, allowed: () => true } as never })
+    const result = t.run({ task: 'Проверь фокус', skills: ['focus', 'width'] })
+    await t.reply('да')
+    await result
+    expect(send).not.toHaveBeenCalled()
+    expect(t.requests[0]!.systemPrompt).toContain('Правило focus')
+    expect(t.requests[0]!.systemPrompt).not.toContain('Правило table')
   })
 
   it('calls no model while the browser is not connected', async () => {

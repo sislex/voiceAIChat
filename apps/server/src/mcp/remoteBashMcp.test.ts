@@ -159,7 +159,7 @@ it.skipIf(process.platform === 'win32')('confines plan tools to the copy and all
     const output = command.startsWith('node -e ') ? execSync(command, { encoding: 'utf8', stdio: 'pipe' }) : ''
     return { exitCode: 0, timedOut: false, output }
   })
-  const app = await makeApp({ exec, fsRead, fsWrite, platformOf: () => 'darwin' } as unknown as AgentRegistry)
+  const app = await makeApp({ exec, fsRead, fsWrite, platformOf: () => 'darwin', nameOf: (id: string) => id === 'a1' ? 'MacBook' : undefined } as unknown as AgentRegistry)
   const query = '?k=' + SECRET + '&agent=a1&plan=1&cwd=' + encodeURIComponent(cwd) + '&root=' + encodeURIComponent(cwd)
   async function call(name: string, args: object, extra = '') {
     const res = await rpc(app, { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name, arguments: args } }, query + extra)
@@ -185,7 +185,7 @@ it.skipIf(process.platform === 'win32')('confines plan tools to the copy and all
       expect((await call('bash', { command })).isError, command).toBe(true)
     expect((await call('bash', { command: 'pwd', machine: 'other' })).isError).toBe(true)
     expect(exec).not.toHaveBeenCalled()
-    expect((await call('bash', { command: 'npm run check > /tmp/check.log' })).isError).toBeFalsy()
+    expect((await call('bash', { command: 'npm run check > /tmp/check.log', machine: 'MacBook' })).isError).toBeFalsy()
     expect(exec.mock.calls[0][1]).toContain("cd -- '" + cwd + "' || exit 1\nnpm run check")
     // A checking stage may build and test in the copy, yet Git and paths outside stay closed.
     expect((await call('bash', { command: 'npm test' }, '&ro=1')).isError).toBeFalsy()
@@ -607,6 +607,38 @@ describe('remoteBashMcp', () => {
     }, query)
     expect((response.json() as { result: { isError?: boolean } }).result.isError).toBe(true)
     expect(paths).toHaveLength(calls)
+  })
+
+  it.each(['read', 'edit', 'grep'])('an operator turn reaches a project checkout outside cwd with %s', async (name) => {
+    const touched: string[] = []
+    let origin = 'https://github.com/sislex/core-ui.git'
+    const registry = {
+      fsRead: async (_id: string, path: string) => { touched.push(path); return { dataBase64: Buffer.from('OLD').toString('base64') } },
+      fsWrite: async (_id: string, path: string) => { touched.push(path); return {} },
+      exec: async (_id: string, command: string) => {
+        if (command.includes('remote.origin.url')) return { exitCode: 0, output: 'true\n' + origin + '\n', timedOut: false }
+        touched.push(command)
+        return { exitCode: 0, output: '', timedOut: false }
+      },
+      cancelAll: () => {}
+    } as unknown as AgentRegistry
+    app = await makeApp(registry)
+    const call = async (query: string) => {
+      const response = await rpc(app, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name,
+        arguments: { path: 'F:\\worktrees\\ui\\a.ts', oldString: 'OLD', newString: 'NEW', pattern: 'OLD' } } }, `?k=${SECRET}&agent=a1&cwd=C:/work${query}`)
+      return (response.json() as { result: { isError?: boolean; content: Array<{ text: string }> } }).result
+    }
+    const refused = await call('')
+    expect(refused.isError).toBe(true)
+    expect(refused.content[0].text).toContain('в настройках чата')
+    expect(touched).toEqual([])
+    expect((await call('&repos=github.com%2Fsislex')).isError).toBeFalsy()
+    expect(touched.join()).toContain('ui')
+    if (name === 'edit') expect((await call('&repos=github.com%2Fsislex&ro=1')).isError).toBe(true)
+    touched.length = 0
+    origin = 'https://github.com/other/core-ui.git'
+    expect((await call('&repos=github.com%2Fsislex')).isError).toBe(true)
+    expect(touched).toEqual([])
   })
 
   it.each(['read', 'grep', 'edit'])('without a working directory %s takes only a full path and never edits', async (name) => {

@@ -1,15 +1,16 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { LlmClient, LlmRequest, StageRequest } from '@voicechat/shared'
+import type { LlmAttachment, LlmClient, LlmRequest, StageRequest } from '@voicechat/shared'
 import { TurnBudget } from '../turnRecovery.js'
 import { TurnStages } from '../turnStages.js'
-import { changeCode, pageNames, loginOf, parseEdits, pinnedPlaces, reviewText, worthOneCall, writesWholeEdits, type StandCodeAccess } from './codeChange.js'
+import { THREAD_BUSY_MESSAGE } from '../llm/sinks.js'
+import { changeCode, pageNames, earlierLogin, loginOf, parseEdits, pinnedPlaces, reviewText, worthOneCall, writesWholeEdits, type StandCodeAccess } from './codeChange.js'
 
 const EDIT = '@@@ src/a.ts\n<<<<<<< НАЙТИ\none\n=======\ntwo\n>>>>>>>\nИТОГ: Готово.\nСТРАНИЦА: открой главную'
 const GATE = '{"kind":"change","stand":2,"context":"не трогай b","check":true}'
 const FIRST = '{"files":["src/a.ts"],"patterns":["one"]}'
 const PLACES = '{"summary":"s","places":[{"path":"src/a.ts","from":1,"to":2}],"texts":[],"missing":[]}'
 
-function setup(answers: Record<string, string[]>, access: Partial<StandCodeAccess> = {}, page?: string[], text = 'Поменяй one на two', conversationId?: string) {
+function setup(answers: Record<string, string[]>, access: Partial<StandCodeAccess> = {}, page?: string[], text = 'Поменяй one на two', conversationId?: string, images?: () => Promise<LlmAttachment[] | undefined>, sure?: boolean) {
   const requests: LlmRequest[] = [], rows: Array<{ title?: string; request?: StageRequest }> = []
   // Most cases are about other steps: there the second look finds nothing.
   const target = (model: string) => {
@@ -19,6 +20,8 @@ function setup(answers: Record<string, string[]>, access: Partial<StandCodeAcces
       if (!review) requests.push(request)
       const text = review ? 'ГОТОВО' : answers[model]?.shift()?.replace(/^СВЕРКА:/, '')
       if (text === 'ОБРЫВ') { handlers.onSession?.('lost'); handlers.onError('Соединение с исполнителем Codex оборвалось до конца ответа — ход остановлен.'); return { cancel() {} } }
+      if (text === 'ЗАНЯТ') { handlers.onError(THREAD_BUSY_MESSAGE); return { cancel() {} } }
+      if (text === '429') { handlers.onError('Reconnecting... 1/5 (exceeded retry limit, last status: 429 Too Many Requests)'); return { cancel() {} } }
       if (text === undefined || text === 'ОШИБКА') { handlers.onError('no answer'); return { cancel() {} } }
       calls++
       handlers.onSession?.('session-' + model)
@@ -32,7 +35,7 @@ function setup(answers: Record<string, string[]>, access: Partial<StandCodeAcces
   const check = vi.fn<StandCodeAccess['check']>(async () => ({ ok: true, runs: [{ check: 'tests', dir: '.', status: 'ok', total: 3 }] }))
   const look = page && vi.fn(async () => ({ status: 'done' as const, text: page.shift()! }))
   const result = changeCode({
-    userId: 'u', text, conversationId, history: '', stands: [{ number: 2, name: 'Стенд', machineId: 'm', folder: '/s' }],
+    userId: 'u', text, conversationId, images, sure, busyPauseMs: 1, history: '', stands: [{ number: 2, name: 'Стенд', machineId: 'm', folder: '/s' }],
     access: { code, check, ...access }, dispatcher: target('luna'), reader: target('terra'), editor: target('astra'), page: look,
     stages: new TurnStages('c', 't', async stage => { rows.push(stage) }, () => {}), budget: new TurnBudget(), builtin: () => '', mask: value => value
   })
@@ -63,6 +66,13 @@ describe('one-call code change', () => {
     expect(loginOf('Сделай кнопку синей. Добавь тест.')).toBe('')
   })
 
+  it('takes the login given earlier only for the same stand', () => {
+    const said = ['Покажи список', 'На проде пароль другой: secret-1.', 'Стенд 12. Тестовый вход other / 9.', 'Объясни список бесед в стенде №2.\nТестовый вход admin / 123; перезапуск не нужен.']
+    expect(earlierLogin(said, { number: 2 })).toBe('Тестовый вход admin / 123;')
+    expect(earlierLogin(said, { number: 1 })).toBe('')
+    expect(earlierLogin(['http://localhost:31273 — пароль 123'], { number: 7, url: 'http://localhost:31273/#/chat' })).toContain('123')
+  })
+
   it('finds, edits and checks in four calls without the conversation', async () => {
     const run = setup({ luna: [GATE], terra: [FIRST, PLACES], astra: [EDIT] }, {}, ['ПРОШЛО: видно'])
     const result = await run.result
@@ -83,6 +93,23 @@ describe('one-call code change', () => {
     expect(new Set(given.map(item => item.instructions)).size).toBe(3)
     expect(run.requests.every(item => item.textOnly && item.executionDisabled)).toBe(true)
     expect(run.requests.map(item => !!item.keepSession)).toEqual([false, false, false, true])
+  })
+
+  it('starts the first search together with the gate once the dispatcher chose a change', async () => {
+    const run = setup({ luna: [GATE], terra: [FIRST, PLACES], astra: [EDIT] }, {}, ['ПРОШЛО: видно'], undefined, undefined, undefined, true)
+    expect(await run.result).toMatchObject({ done: true })
+    // The search did not wait for the context of the gate; the steps after it got it.
+    expect(run.requests.map(item => item.model)).toEqual(['luna', 'terra', 'terra', 'astra'])
+    expect(run.requests[1]!.prompt).not.toContain('не трогай b')
+    expect(run.requests[2]!.prompt).toContain('не трогай b')
+    const refused = setup({ luna: ['{"kind":"forward","reason":"вопрос"}'], terra: [FIRST] }, {}, undefined, undefined, undefined, undefined, true)
+    // The search that turned out unneeded is still paid for in the turn.
+    expect(await refused.result).toMatchObject({ done: false, usage: { inputTokens: 200 } })
+    expect(refused.requests).toHaveLength(2)
+    // The number in the request names another stand, so there is nothing to start early.
+    const other = setup({ luna: ['{"kind":"forward"}'], terra: [FIRST] }, {}, undefined, 'Стенд 7. Поменяй one на two', undefined, undefined, true)
+    await other.result
+    expect(other.requests).toHaveLength(1)
   })
 
   it('completes the edit when the second look finds a missed part and checks it again', async () => {
@@ -120,6 +147,15 @@ describe('one-call code change', () => {
     expect(next.requests.map(item => [item.model, item.sessionId])).toEqual([['luna', null], ['astra', 'session-astra'], ['terra', null], ['terra', null], ['astra', null]])
   })
 
+  it('waits for the thread of the last change instead of searching again', async () => {
+    const code = vi.fn<StandCodeAccess['code']>(async (_user, _stand, input) => input.op === 'apply' ? { done: input.edits.map(item => item.path), bad: [] }
+      : input.op === 'since' ? { files: [], text: '' } : { text: 'код', hits: '', tree: '' })
+    await setup({ luna: [GATE], terra: [FIRST, PLACES], astra: [EDIT] }, { code }, undefined, undefined, 'ending').result
+    const next = setup({ luna: [GATE.replace('}', ',"same":true}')], astra: ['ЗАНЯТ', EDIT] }, { code }, undefined, undefined, 'ending')
+    expect(await next.result).toMatchObject({ done: true })
+    expect(next.requests.map(item => [item.model, item.sessionId])).toEqual([['luna', null], ['astra', 'session-astra'], ['astra', 'session-astra']])
+  })
+
   it('repeats a step once when the connection lost its answer', async () => {
     const run = setup({ luna: [GATE], terra: [FIRST, 'ОБРЫВ', PLACES], astra: ['ОБРЫВ', EDIT] })
     expect(await run.result).toMatchObject({ done: true })
@@ -127,6 +163,32 @@ describe('one-call code change', () => {
     const down = setup({ luna: [GATE], terra: [FIRST, 'ОБРЫВ', 'ОБРЫВ', 'ОБРЫВ'], astra: ['ОБРЫВ', 'ОБРЫВ', PLACES, EDIT] })
     expect(await down.result).toMatchObject({ done: false })
     expect(down.code).not.toHaveBeenCalledWith('u', expect.anything(), expect.objectContaining({ op: 'apply' }))
+  })
+
+  it('repeats a refused second look and says when it did not happen', async () => {
+    const again = setup({ luna: [GATE], terra: [FIRST, PLACES], astra: [EDIT, 'СВЕРКА:429', 'СВЕРКА:' + EDIT.replace('ИТОГ: ', 'ИТОГ: Полностью. ')] })
+    const done = await again.result
+    expect(done.done && done.text).toContain('Полностью.')
+    expect(done.done && done.text).not.toContain('не выполнена')
+    expect(again.requests.filter(item => item.prompt === reviewText)).toHaveLength(2)
+    const refused = setup({ luna: [GATE], terra: [FIRST, PLACES], astra: [EDIT, 'СВЕРКА:429', 'СВЕРКА:429'] })
+    const result = await refused.result
+    expect(result.done && result.text).toContain('Сверка правки с просьбой не выполнена')
+  })
+
+  const shot: LlmAttachment = { serverPath: 'storage:a.png', runnerName: 'input-0.jpg', dataBase64: '/9j/' }
+  it('turns a screenshot into words once and never sends it to the editor', async () => {
+    const run = setup({ luna: [GATE], terra: ['{"clear":true,"text":"Раздел «Чаты», кнопка «Новый чат»"}', FIRST, PLACES], astra: [EDIT] }, {}, undefined, 'Поправь отступ, как на снимке', undefined, async () => [shot])
+    expect(await run.result).toMatchObject({ done: true })
+    // The gate starts beside the picture and knows there is one; only the reader receives it.
+    expect(run.requests.map(item => [item.model, item.attachments?.length ?? 0])).toEqual([['luna', 0], ['terra', 1], ['terra', 0], ['terra', 0], ['astra', 0]])
+    expect(run.requests[0]!.prompt).toContain('приложен снимок')
+    expect(run.code.mock.calls[0]![2]).toMatchObject({ op: 'map', task: expect.stringContaining('кнопка «Новый чат»') })
+  })
+  it.each([['the picture itself is needed', async () => [shot], ['{"clear":false}']], ['the attachment is not a picture', async () => undefined, []]])('goes the ordinary way when %s', async (_name, images, terra) => {
+    const run = setup({ luna: [GATE], terra: [...terra] }, {}, undefined, 'Сделай как на снимке', undefined, images)
+    expect(await run.result).toMatchObject({ done: false })
+    expect(run.code).not.toHaveBeenCalled()
   })
 
   it('leaves unclear requests to the ordinary route before reading any code', async () => {

@@ -5,7 +5,8 @@ import type { StageTool } from './roles/stageTool.js'
 import { afterEach, describe, it, expect, onTestFinished, vi } from 'vitest'
 import { TOOL_TRANSIT_UNAVAILABLE_MESSAGE } from './llm/remoteClient.js'
 import { LabEffects } from './lab/effects.js'
-import { createTurnManager, ProjectMainSnapshotCoordinator, isLostCodexThread, TOOL_FREE_TURN_HINT, USER_MESSAGE_MARK, CURRENT_MESSAGE_TAIL, currentMessageTail } from './turns.js'
+import { ModelAvailability } from './llm/modelAvailability.js'
+import { createTurnManager, modelNameHint, ProjectMainSnapshotCoordinator, isLostCodexThread, TOOL_FREE_TURN_HINT, USER_MESSAGE_MARK, CURRENT_MESSAGE_TAIL, currentMessageTail } from './turns.js'
 import { VoiceChatDb } from './db/database.js'
 import { STOPPED_EMPTY_NOTE, STOPPED_PARTIAL_NOTE } from './db/repos/chat.js'
 import { imageBlock, parseApplications } from '@voicechat/shared'
@@ -70,12 +71,13 @@ it('remembers preferences across chats and sends only current revisions', async 
   }
 })
 
-it.each(['required', 'chat', 'workspace', 'disabled', 'unconfigured', 'public'])('Web tools in %s mode', async mode => {
+it.each(['required', 'web', 'chat', 'workspace', 'disabled', 'unconfigured', 'public'])('Web tools in %s mode', async mode => {
   const db = await freshDb()
   try {
     const conv = await db.chat.createConversation(U, 'Weather')
     await db.chat.setConversationAssistantMode(U, conv.id, mode === 'workspace' ? 'workspace' : 'chat')
-    if (mode === 'required' || mode === 'disabled') await db.chat.setConversationContextEnabled(U, conv.id, 'required-only', false)
+    if (mode === 'web') await db.chat.setConversationContextEnabled(U, conv.id, 'web-mode', false)
+    if (['required', 'web', 'disabled'].includes(mode)) await db.chat.setConversationContextEnabled(U, conv.id, 'required-only', false)
     if (mode === 'disabled') await db.chat.setConversationContextEnabled(U, conv.id, 'mcp-web', false)
     const rec = recorder()
     const close = vi.fn()
@@ -90,6 +92,7 @@ it.each(['required', 'chat', 'workspace', 'disabled', 'unconfigured', 'public'])
     await turns.start({ userId: U, conversationId: conv.id, segments: [{ speakerId: 1, text: 'Погода?' }] })
     await turns.idle()
     const request = rec.last()!
+    expect(`${request.systemPrompt ?? ''}${request.prompt}`.includes('У тебя есть доступ в интернет')).toBe(['web', 'chat', 'public'].includes(mode))
     if (mode === 'public') {
       expect(request.webConversationId).toBe(conv.id)
       expect(request.webMcpUrl).toBeUndefined()
@@ -1324,6 +1327,10 @@ describe('turns: инструкции чата', () => {
   })
 })
 
+const createTurnManagerIdle = async (turns: ReturnType<typeof createTurnManager>, conversationId: string) => {
+  await turns.start({ userId: U, conversationId, segments: [{ speakerId: 1, text: 'Привет' }] })
+  await turns.idle()
+}
 describe('turns: персонализация', () => {
   it('updates the saved name between Codex turns and drops it outside advanced mode', async () => {
     const db = await freshDb()
@@ -1344,6 +1351,41 @@ describe('turns: персонализация', () => {
         expect(system.includes('Обращение к пользователю: Оля.')).toBe(contextMode === 'advanced' && preferredName === 'Оля')
         expect(system.includes('На вопрос об имени')).toBe(contextMode === 'advanced')
       }
+    } finally { await db.close() }
+  })
+
+  it('names the answering model, because earlier answers can belong to another one', async () => {
+    expect(modelNameHint('claude', 'qwen-4-35b-a3b-direct')).toContain('модель Qwen 4 35B A3B, её предоставляет Sislexa.')
+    expect(modelNameHint('claude', 'claude-sonnet-5-6')).toContain('модель Claude Sonnet 5.6.')
+    expect(modelNameHint('codex', 'gpt-6.1-terra')).toContain('модель gpt-6.1-terra.')
+    const db = await freshDb()
+    try {
+      const conv = await db.chat.createConversation(U, 'Чат')
+      await db.chat.setConversationAssistantMode(U, conv.id, 'chat')
+      await db.settings.saveSettings(U, { ...await db.settings.getSettings(U), llmProvider: 'claude', model: 'qwen-4-35b-a3b-direct' })
+      const rec = recorder()
+      await createTurnManagerIdle(createTurnManager({ db, claude: rec.client, chatTextOnly: true, chatModelApi: true }), conv.id)
+      expect(rec.last()?.systemPrompt).toContain('Сейчас отвечает модель Qwen 4 35B A3B, её предоставляет Sislexa.')
+    } finally { await db.close() }
+  })
+
+  it('a chat-only installation sends neither tool blocks nor the instructions of a coding CLI', async () => {
+    const db = await freshDb()
+    try {
+      const conv = await db.chat.createConversation(U, 'Чат')
+      await db.chat.setConversationAssistantMode(U, conv.id, 'chat')
+      const send = async (chatTextOnly: boolean) => {
+        const rec = recorder()
+        await createTurnManagerIdle(createTurnManager({ db, claude: rec.client, chatTextOnly, chatModelApi: true }), conv.id)
+        return rec.last()!
+      }
+      const small = await send(true), usual = await send(false)
+      expect(small.systemPromptMode).toBe('replace')
+      expect(usual.systemPromptMode).toBeUndefined()
+      expect(small.systemPrompt).toContain('questions')
+      expect(small.systemPrompt).not.toContain('explorer')
+      expect(usual.systemPrompt).toContain('explorer')
+      expect(small.systemPrompt!.length).toBeLessThan(usual.systemPrompt!.length / 1.5)
     } finally { await db.close() }
   })
 
@@ -1579,6 +1621,25 @@ describe('turns: машины проекта в remote MCP', () => {
 
     expect(rec.last()?.remote?.mcpUrl).toContain(`&project=${encodeURIComponent(project.id)}`)
     expect(rec.last()?.remote?.projectMachines).toEqual(['Сервер'])
+    db.close()
+  })
+
+  it('only an operator conversation of a project names the repository account', async () => {
+    const db = await freshDb()
+    const mac = await db.machines.createAgent(U, 'Мак')
+    const project = await db.projects.createProject(U, { name: 'P', gitUrl: 'https://github.com/sislex/core.git' })
+    await db.machines.linkMachine(U, project.id, mac.id)
+    const url = async (operator: boolean) => {
+      const conv = await db.chat.createConversation(U, 'Чат')
+      await db.chat.setConversationProject(U, conv.id, project.id)
+      await db.chat.setConversationExecTarget(U, conv.id, mac.id, '/Users/dev/proj')
+      if (operator) await db.chat.setConversationAssistantMode(U, conv.id, 'operator')
+      const rec = recorder()
+      await runTurn(rec.client, db, conv.id)
+      return rec.last()?.remote?.mcpUrl
+    }
+    expect(await url(true)).toContain('&repos=github.com%2Fsislex')
+    expect(await url(false)).not.toContain('&repos=')
     db.close()
   })
 
@@ -2245,7 +2306,7 @@ describe('turns: MCP-инструменты базы знаний и режим�
   })
 
   describe('a direct code change in an ordinary Make conversation', () => {
-    async function make(answers: { gate: string }, patch: Record<string, unknown> = {}, lost?: { up: boolean }) {
+    async function make(answers: { gate: string; dispatch?: string }, patch: Record<string, unknown> = {}, lost?: { up: boolean }, shot?: string) {
       const db = await freshDb()
       const conv = await db.chat.createConversation(U, 'Make', 'make')
       await db.chat.setConversationExecTarget(U, conv.id, null, undefined, undefined, 'codex', 'gpt-6.3-astra')
@@ -2269,17 +2330,19 @@ describe('turns: MCP-инструменты базы знаний и режим�
           }
           stages.push(req)
           const system = req.systemPrompt ?? ''
-          await h.onDone(system.includes('можно ли выполнить просьбу') ? answers.gate
+          await h.onDone(answers.dispatch && system.startsWith('You are the dispatcher of Sislexa') ? answers.dispatch
+            : system.includes('описываешь снимки экрана') ? '{"clear":true,"text":"Кнопка «Новый чат»"}'
+            : system.includes('можно ли выполнить просьбу') ? answers.gate
             : req.prompt.includes('Выбери, что нужно посмотреть') ? '{"files":["src/a.ts"],"patterns":["a"]}'
             : req.prompt.includes('Назови все места') ? '{"summary":"a","places":[{"path":"src/a.ts","from":1,"to":2}],"texts":[]}'
             : req.prompt.includes('строгий рецензент') ? 'ГОТОВО'
             : '@@@ src/a.ts\n<<<<<<< НАЙТИ\nx\n=======\ny\n>>>>>>>\nИТОГ: Кнопка синяя.\nСТРАНИЦА: нет', usage)
         })()
         return { cancel() {} }
-      } }
+      }, supportsInputImages: async () => true }
       const code = vi.fn(async (_user: string, _stand: unknown, input: { op: string }) => input.op === 'apply' ? { done: ['src/a.ts'], bad: [] } : { text: 'код', hits: '', tree: '' })
       const turns = createTurnManager({ db, claude: recorder().client, codex, rolesMode: true, rolesExecute: true, kb, kbMcpBaseUrl: KB_MCP, kbToolEnabled: true, kbTool: broker(),
-        makeMcpBaseUrl: 'http://stand/mcp/make?k=test',
+        makeMcpBaseUrl: 'http://stand/mcp/make?k=test', ...(shot ? { resolveUpload: () => shot } : {}),
         standCode: { code: code as never, check: async () => lost ? { ok: false, failures: [{ path: 'src/a.test.ts', test: 'a', message: 'expected y' }] }
           : { ok: true, runs: [{ check: 'tests', dir: '.', status: 'ok', total: 3 }] } } as never, ...(lost ? { chatModelApi: true, modelApiTools: () => lost.up } : {}) })
       const ask = async (text: string, lab = {}) => {
@@ -2309,6 +2372,43 @@ describe('turns: MCP-инструменты базы знаний и режим�
         // The copy already holds the kept files and is removed with the attempt.
         expect(run.code.mock.calls.map(call => call[2].op)).not.toContain('keep')
       } finally { await sandbox.close(0, async () => {}) }
+    })
+
+    it('reads a screenshot of the request once and changes the code from its words', async () => {
+      const { default: sharp } = await import('sharp')
+      const shot = join(mkdtempSync(join(tmpdir(), 'shot-')), 'screen.png')
+      await sharp({ create: { width: 2000, height: 1000, channels: 3, background: 'red' } }).png().toFile(shot)
+      const run = await make({ gate: change }, {}, undefined, shot)
+      const answer = await run.ask('Сделай кнопку со снимка синей', { attachments: ['up'] })
+      expect(answer.text).toContain('Кнопка синяя.')
+      expect(run.main).toHaveLength(0)
+      expect(run.stages.map(item => item.attachments?.length ?? 0)).toEqual([0, 1, 0, 0, 0, 0].slice(0, run.stages.length))
+      const sent = await sharp(Buffer.from(run.stages[1]!.attachments![0]!.dataBase64, 'base64')).metadata()
+      expect(sent).toMatchObject({ width: 1600, format: 'jpeg' })
+      expect(run.stages[2]!.prompt).toContain('Кнопка «Новый чат»')
+    })
+
+    it('changes several places without asking the planner, unless the user speaks of a plan', async () => {
+      const run = await make({ gate: change, dispatch: '{"path":"plan","parts":["menu","settings","input"],"history":"none","data":["project_code"],"format":"code_change","reason":"правка"}' })
+      await run.db.chat.setConversationProcessing(U, run.conv.id, 'dispatcher')
+      const answer = await run.ask('Исправь кнопки в меню, настройках и поле ввода')
+      expect(answer.text).toContain('Кнопка синяя.')
+      expect(answer.meta?.dispatch?.path).toBe('worker')
+      expect(run.stages.some(item => /план/i.test(item.systemPrompt?.slice(0, 200) ?? ''))).toBe(false)
+      run.stages.length = 0
+      await run.ask('Составь план и исправь кнопки в меню, настройках и поле ввода').catch(() => {})
+      expect(run.stages[1]!.systemPrompt).toMatch(/план/i)
+    })
+
+    it('checks a few places on pages without the planner', async () => {
+      const ask = async (parts: string[], text: string) => {
+        const run = await make({ gate: change, dispatch: JSON.stringify({ path: 'plan', parts, history: 'none', data: ['open_page'], format: 'report', reason: 'проверка' }) })
+        await run.db.chat.setConversationProcessing(U, run.conv.id, 'dispatcher')
+        await run.ask(text).catch(() => {})
+        return run.stages.some(item => /^Ты планировщик/.test(item.systemPrompt ?? ''))
+      }
+      expect(await ask(['menu', 'settings', 'input'], 'Проверь меню, настройки и поле ввода')).toBe(false)
+      expect(await ask(['a', 'b', 'c', 'd', 'e', 'f'], 'Проверь шесть экранов')).toBe(true)
     })
 
     it('makes the change apart from the thread and tells the thread about it with the next message', async () => {
@@ -2862,6 +2962,82 @@ describe('turns: управляемая персистентная очеред�
       })))
       expect(await db.chat.listQueuedTurns(U, id)).toMatchObject([{ status: 'failed' }])
     } finally { vi.unstubAllEnvs(); await db.close() }
+  })
+
+  it('waits and repeats a turn the provider refused for too many requests, once', async () => {
+    const db = await freshDb()
+    try {
+      const { id } = await db.chat.createConversation(U, 'Busy')
+      const msg = await db.chat.addMessage(U, id, 'u1', 'Run', '10:00')
+      const llm = controlled(), errors: string[] = []
+      const turns = createTurnManager({ db, claude: llm.client, busyPauseMs: 1, onTurnError: (_user, _id, message) => { errors.push(message) } })
+      await turns.start({ userId: U, conversationId: id, messageId: msg.id, segments: [{ speakerId: 1, text: msg.text }] })
+      await llm.handlers[0]!.onError('exceeded retry limit, last status: 429 Too Many Requests')
+      await vi.waitFor(() => expect(llm.requests).toHaveLength(2))
+      expect(errors).toEqual([])
+      await llm.handlers[1]!.onError('exceeded retry limit, last status: 429 Too Many Requests')
+      await turns.idle()
+      expect(llm.requests).toHaveLength(2)
+      expect(errors).toHaveLength(1)
+      expect((await db.chat.turnStages(U, id))?.stages.filter(row => row.kind === 'model')).toMatchObject([
+        { attempt: 1, errorReason: 'provider_busy', recovery: 'retry' }, { attempt: 2, errorReason: 'provider_busy', recovery: 'switch_model' }])
+    } finally { await db.close() }
+  })
+
+  it('keeps the question and refuses the other m5 model until one recovery attempt succeeds', async () => {
+    const db = await freshDb()
+    try {
+      let time = 0
+      const availability = new ModelAvailability(() => time)
+      const llm = controlled(), errors: string[] = []
+      const turns = createTurnManager({ db, claude: llm.client, availability })
+      turns.subscribe(message => { if (message.t === 'claude.error') errors.push(message.message) })
+      const qwen = 'qwen-4-35b-a3b-direct', inkling = 'inkling-2-mini-direct'
+      async function send(model: typeof qwen | typeof inkling) {
+        await db.settings.saveSettings(U, { ...await db.settings.getSettings(U), llmProvider: 'claude', model })
+        const { id } = await db.chat.createConversation(U, 'Local')
+        const msg = await db.chat.addMessage(U, id, 'u1', 'Question', '10:00')
+        await turns.start({ userId: U, conversationId: id, messageId: msg.id, segments: [{ speakerId: 1, text: msg.text }] })
+        return id
+      }
+      const first = await send(qwen)
+      await llm.handlers[0]!.onError('Model endpoint is unreachable: fetch failed')
+      await turns.idle()
+      expect((await db.chat.turnStages(U, first))?.stages.find(row => row.kind === 'model')).toMatchObject({
+        errorReason: 'model_unavailable', recovery: 'switch_model' })
+      expect(availability.blocked('claude', inkling)).toBe(true)
+      time = 59_999
+      const second = await send(inkling)
+      expect(llm.requests).toHaveLength(1)
+      expect(errors).toEqual([expect.stringContaining('Модель Qwen 4 сейчас недоступна'),
+        expect.stringContaining('Модель Inkling 2 mini сейчас недоступна')])
+      expect(await db.chat.listMessages(U, second)).toContainEqual(expect.objectContaining({ text: 'Question' }))
+      time++
+      await send(inkling)
+      await send(qwen)
+      expect(llm.requests).toHaveLength(2)
+      await llm.handlers[1]!.onDone('Recovered')
+      await turns.idle()
+      expect(availability.blocked('claude', qwen)).toBe(false)
+    } finally { await db.close() }
+  })
+
+  it('tells the user that the machine with the model is off without repeating the turn', async () => {
+    const db = await freshDb()
+    try {
+      const { id } = await db.chat.createConversation(U, 'Offline model')
+      const msg = await db.chat.addMessage(U, id, 'u1', 'Run', '10:00')
+      const llm = controlled(), errors: string[] = []
+      const turns = createTurnManager({ db, claude: llm.client, onTurnError: (_user, _id, message) => { errors.push(message) } })
+      await turns.start({ userId: U, conversationId: id, messageId: msg.id, segments: [{ speakerId: 1, text: msg.text }] })
+      await llm.handlers[0]!.onError('Model endpoint is unreachable: fetch failed')
+      await turns.idle()
+      expect(llm.requests).toHaveLength(1)
+      expect(errors).toEqual([expect.stringMatching(/^Модель .+ сейчас недоступна/)])
+      expect((await db.chat.turnStages(U, id))?.stages.find(row => row.kind === 'model')).toMatchObject({
+        errorReason: 'model_unavailable', recovery: 'switch_model' })
+      expect(await db.chat.listQueuedTurns(U, id)).toMatchObject([{ status: 'failed' }])
+    } finally { await db.close() }
   })
 
   it.each(['pending', 'completed', 'cancel', 'limit'])('never repeats a tool-bearing attempt (%s)', async mode => {
@@ -4596,6 +4772,149 @@ describe('Studio routing on saved requests', () => {
   }
 
 
+  it('records the shadow dispatcher beside a turn that neither waits for it nor changes', async () => {
+    const plain = await run('Prepare report date: today')
+    process.env.VC_SHADOW_DISPATCHER = '1'
+    const db = await freshDb()
+    try {
+      const { id } = await db.chat.createConversation(U, 'Shadow')
+      await db.chat.setConversationExecTarget(U, id, null, undefined, undefined, 'codex', 'gpt-6.2-astra')
+      const sent: LlmRequest[] = []
+      let release = () => {}
+      const client: LlmClient = { send(request, handlers) {
+        sent.push(request)
+        if (request.systemPrompt?.startsWith('You are the dispatcher of Sislexa')) release = () => handlers.onDone('{"path":"worker","history":"none","data":[],"reason":"отчёт"}')
+        else handlers.onDone('Готово')
+        return { cancel() {} }
+      } }
+      const turns = createTurnManager({ db, claude: client, codex: client })
+      await turns.start({ userId: U, conversationId: id, segments: [{ speakerId: 1, text: 'Prepare report date: today' }] })
+      await vi.waitFor(async () => expect((await db.chat.listMessages(U, id)).at(-1)?.text).toBe('Готово'))
+      release()
+      await turns.idle()
+      await vi.waitFor(async () => {
+        const stages = (await db.chat.turnStages(U, id))!.stages
+        expect(stages.filter(stage => stage.stageId === 'shadow-dispatcher')).toEqual([expect.objectContaining({ kind: 'dispatcher', status: 'completed' })])
+      })
+      expect(sent.filter(request => !request.systemPrompt?.startsWith('You are the dispatcher'))).toHaveLength(1)
+      expect(plain.requests.every(request => !request.systemPrompt?.startsWith('You are the dispatcher of Sislexa'))).toBe(true)
+    } finally { delete process.env.VC_SHADOW_DISPATCHER; await db.close() }
+  })
+
+  describe('processing by the dispatcher', () => {
+    const isDispatcher = (request: LlmRequest) => !!request.systemPrompt?.startsWith('You are the dispatcher of Sislexa')
+    const talk = async (choice: string | null) => {
+      const db = await freshDb()
+      const { id } = await db.chat.createConversation(U, 'Dispatcher')
+      await db.chat.setConversationExecTarget(U, id, null, undefined, undefined, 'codex', 'gpt-6.2-astra')
+      const sent: LlmRequest[] = []
+      const client: LlmClient = { send(request, handlers) {
+        sent.push(request)
+        if (isDispatcher(request)) {
+          if (choice === null) handlers.onError('dispatcher is down')
+          else handlers.onDone(choice)
+        } else {
+          handlers.onSession?.('thread-1')
+          handlers.onDone('Готово')
+        }
+        return { cancel() {} }
+      } }
+      const turns = createTurnManager({ db, claude: client, codex: client, rolesMode: true })
+      const ask = async (text: string) => {
+        const message = await db.chat.addMessage(U, id, 'u1', text, '10:00')
+        await turns.start({ userId: U, conversationId: id, messageId: message.id, segments: [{ speakerId: 1, text }] })
+        await turns.idle()
+        return (await db.chat.listMessages(U, id)).at(-1)!
+      }
+      await ask('Стенд 6 не перезапускай. Кодовое слово янтарь.')
+      sent.length = 0
+      await db.chat.setConversationProcessing(U, id, 'dispatcher')
+      return { db, id, sent, ask }
+    }
+
+    it('answers a simple request itself with one call', async () => {
+      const { db, id, sent, ask } = await talk('{"path":"answer","history":"none","data":[],"reason":"счёт","answer":"4"}')
+      try {
+        const answer = await ask('Сколько будет 2+2?')
+        expect(sent).toHaveLength(1)
+        expect(answer.text).toBe('4')
+        expect(answer.meta?.dispatch).toMatchObject({ path: 'answer', messages: 0, reason: 'счёт' })
+        expect(answer.meta?.answeredBy?.role).toBe('dispatcher')
+        expect((await db.chat.turnStages(U, id))!.stages.map(stage => stage.stageId)).not.toContain('shadow-dispatcher')
+      } finally { await db.close() }
+    })
+
+    it('gives the worker only the chosen messages, the limits of the user and no thread', async () => {
+      const { db, id, sent, ask } = await talk('{"path":"worker","history":"none","data":[],"reason":"текст"}')
+      try {
+        const answer = await ask('Напиши тост')
+        expect(sent).toHaveLength(2)
+        const worker = sent[1]!
+        expect(worker.model).toBe('gpt-6.2-astra')
+        expect(worker.sessionId ?? null).toBeNull()
+        const content = worker.prompt + worker.systemPrompt
+        expect(content).toContain('Стенд 6 не перезапускай.')
+        expect(content).not.toContain('янтарь')
+        expect(content).toContain('Напиши тост')
+        expect(answer.meta?.dispatch).toMatchObject({ path: 'worker', history: 'none', messages: 0 })
+        // The next ordinary turn continues its own thread and is told what happened outside it.
+        await db.chat.setConversationProcessing(U, id, 'normal')
+        sent.length = 0
+        await ask('Ещё один')
+        const next = sent.at(-1)!
+        expect(next.sessionId).toBe('thread-1')
+        expect(next.prompt).toContain('Напиши тост')
+      } finally { await db.close() }
+    })
+
+    it('adds the latest messages when they are asked for', async () => {
+      const { db, sent, ask } = await talk('{"path":"worker","history":"recent","data":[],"reason":"ссылка"}')
+      try {
+        expect((await ask('Какое было слово?')).meta?.dispatch).toMatchObject({ history: 'recent', messages: 2 })
+        expect(sent[1]!.prompt).toContain('янтарь')
+      } finally { await db.close() }
+    })
+
+    it('takes another mode for one request, but never over the mode the user chose', async () => {
+      const { db, id, sent, ask } = await talk('{"path":"worker","mode":"shared:letters","history":"none","data":[],"reason":"письмо"}')
+      const mode = (key: string, extra: Partial<import('@voicechat/shared').SharedMode> = {}): import('@voicechat/shared').SharedMode => ({ id: 'shared:' + key, name: key, description: 'about ' + key, assistantMode: 'workspace', disabled: [],
+        model: 'codex:gpt-6-luna', instructions: `Rules of ${key}.`, options: { confirmations: true, requireMachine: false }, grants: [], version: 1, createdBy: U, createdAt: 1, updatedAt: 1, ...extra })
+      try {
+        for (const item of [mode('letters'), mode('own'), mode('foreign', { createdBy: 'someone' }), mode('rights', { assistantMode: 'operator' })]) await db.settings.saveSharedMode(item, null)
+        const answer = await ask('Напиши письмо')
+        expect(sent[0]!.prompt).toContain('shared:letters: letters — about letters')
+        expect(sent[0]!.prompt).not.toMatch(/foreign|rights/)
+        expect(sent[1]!.prompt + sent[1]!.systemPrompt).toContain('Rules of letters.')
+        // The mode suggests a model, the user already chose one.
+        expect(sent[1]!.model).toBe('gpt-6.2-astra')
+        expect(answer.meta?.dispatch?.modeName).toBe('letters')
+        expect((await db.chat.getConversation(U, id))!.sharedModeId ?? null).toBeNull()
+
+        await db.chat.setConversationAssistantMode(U, id, 'workspace', 'shared:own')
+        sent.length = 0
+        const pinned = await ask('Напиши письмо')
+        expect(sent[0]!.prompt).not.toContain('shared:letters')
+        expect(sent[1]!.prompt + sent[1]!.systemPrompt).not.toContain('Rules of letters.')
+        expect(pinned.meta?.dispatch?.modeName).toBe('own')
+      } finally { await db.close() }
+    })
+
+    it('goes the ordinary way when the dispatcher fails or is not sure', async () => {
+      const failed = await talk(null)
+      try {
+        const answer = await failed.ask('Какое было слово?')
+        expect(answer.text).toBe('Готово')
+        expect(answer.meta?.dispatch).toBeUndefined()
+      } finally { await failed.db.close() }
+      const unsure = await talk('{"path":"answer","history":"recent","data":[],"unsure":true,"reason":"неясно","answer":"наверное"}')
+      try {
+        const answer = await unsure.ask('Какое было слово?')
+        expect(answer.text).toBe('Готово')
+        expect(answer.meta?.dispatch?.path).toBe('worker')
+      } finally { await unsure.db.close() }
+    })
+  })
+
   it('chooses the texts of the mode for a roles request too long for the role dispatcher', async () => {
     const { requests } = await run('Prepare report date: today. ' + 'x'.repeat(400), undefined, true)
     expect(requests).toHaveLength(2)
@@ -4714,7 +5033,7 @@ describe('existing turn stage recording', () => {
         expect(model.system.value).toBe(sent.systemPrompt ?? '')
         expect(model.prompt.value).toBe(sent.prompt)
         const content = model.system.value + model.prompt.value
-        expect(content).toContain('extra — Extra')
+        expect(content).toContain('Остальные сценарии и навыки загружай через capability_load, только если без них не обойтись: extra.')
         expect(content).not.toContain('extra condition')
         expect(content).not.toContain('extra body')
         expect(model.tools.value).toEqual(['read'])

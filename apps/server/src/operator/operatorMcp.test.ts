@@ -647,6 +647,21 @@ describe('operator mode tools', () => {
       createdAt: 1, releasedAt: null, checkoutPath: null, steps: [], deletedAt: null, archivedAt: null }
   }
 
+  it('updates the public site on the build machine and waits for the end', async () => {
+    let polls = 0
+    const exec = vi.fn(async (_agent: string, command: string) => command.includes('--start')
+      ? { exitCode: 0, timedOut: false, output: '{"state": "running", "prod": "0.1.9", "site": "0.1.8"}' }
+      : { exitCode: 0, timedOut: false, output: JSON.stringify({ state: ++polls < 3 ? 'running' : 'done', prod: '0.1.9', site: '0.1.9', log: [] }) })
+    await makeApp({ requireConfirmations: false, shipPollMs: 1, machines: { exec, canUse: async () => true } as never })
+    expect((await call('site_release')).json).toMatchObject({ error: 'build_machine_required' })
+    expect((await call('site_release', { agentId: 'm6' })).json).toMatchObject({ state: 'running', agentId: 'm6' })
+    // The machine of the last site release is remembered.
+    expect((await call('site_release_status')).json).toMatchObject({ state: 'done', site: '0.1.9' })
+    expect(polls).toBe(3)
+    exec.mockResolvedValue({ exitCode: 127, timedOut: false, output: '' })
+    expect((await call('site_release', { agentId: 'm6' })).json).toMatchObject({ error: 'site_update_missing' })
+  })
+
   it('releases and deploys in one call and reports the chain until the new version is live', async () => {
     resetOperatorShips()
     const row = { ...readyRelease(), createdAt: Date.now() + 1_000_000 }

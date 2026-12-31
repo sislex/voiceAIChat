@@ -78,9 +78,12 @@ export function kanbanAutopilot(conversation: Pick<Conversation, 'assistantAuton
 export function turnChatInstructions(
   effective: readonly ChatInstruction[],
   conversation: Pick<Conversation, 'assistantKind' | 'assistantAutonomy'> | null | undefined,
-  kanbanTurn: boolean
+  kanbanTurn: boolean,
+  /** A chat-only installation has no terminal, files, repository, pictures of a machine or tasks to talk about. */
+  chatOnly = false
 ): ChatInstruction[] {
   const byKind = instructionsForAssistantKind(effective, conversation?.assistantKind ?? null)
+    .filter(item => !chatOnly || !item.kind || item.kind === 'questions')
   if (!kanbanTurn || !conversation || !kanbanAutopilot(conversation)) return byKind
   return byKind.filter((item) => item.kind !== 'taskLaunch')
 }

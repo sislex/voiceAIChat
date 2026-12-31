@@ -38,7 +38,15 @@ export function visibleOutput(raw?: string, commit?: string) {
 }
 
 export async function assemble(options: AssembleOptions): Promise<CheckResult> {
+  const first = await check(options)
+  // One slip in the answer format must not throw away the finished stages of the whole plan.
+  return typeof first === 'string' ? await check(options, first) as CheckResult : first
+}
+
+/** An error of the answer format is returned as text once, so that the caller can ask again. */
+async function check(options: AssembleOptions, formatError?: string): Promise<CheckResult | string> {
   const { plan, parent, run, outputs, target, budget } = options
+  let again: string | undefined
   const result = parent?.result ?? { type: 'text', requirements: [] }
   const states = new Map(run.stages.map(state => [state.id, state]))
   const ready: { id: string; title: string; type: string; output: string }[] = []
@@ -77,7 +85,8 @@ export async function assemble(options: AssembleOptions): Promise<CheckResult> {
   try {
     const system = options.builtin('builtin.roles.checker') + (run.changes
       ? '\nНе упоминай статус правок и их подтверждение, сервер укажет это сам.' : '')
-    const prompt = JSON.stringify({ request: parent?.task ?? (plan.stages.some(s => s.material) ? plan.goal : options.text), plan, results: ready, missing, result, changes: run.changes?.files })
+    const prompt = JSON.stringify({ request: parent?.task ?? (plan.stages.some(s => s.material) ? plan.goal : options.text), plan, results: ready, missing, result, changes: run.changes?.files,
+      ...(formatError ? { previousAnswerRejected: formatError + '. Верни JSON-объект целиком, начиная с {"answer":' } : {}) })
     Object.assign(snapshot, { input: prompt, system, composite: true })
     row.inputBytes = Buffer.byteLength(system + prompt)
     if (!options.metered) run.runs++
@@ -85,7 +94,10 @@ export async function assemble(options: AssembleOptions): Promise<CheckResult> {
     snapshot.output = output
     row.outputBytes = Buffer.byteLength(output)
     const parsed = parseCheckResult(output)
-    if (!parsed.ok) throw Error(parsed.error)
+    if (!parsed.ok) {
+      if (!formatError) again = parsed.error
+      throw Error(parsed.error)
+    }
     const value = { ...parsed.value, answer: insertResults(parsed.value.answer, ready, plan) }
     if (!value.answer.trim()) throw Error('empty answer')
     const gaps = [...new Set([...missing, ...value.missing])]
@@ -98,7 +110,7 @@ export async function assemble(options: AssembleOptions): Promise<CheckResult> {
     row.outcome = 'failed'
     row.errorMessage = redact(message).slice(0, 2048)
     row.errorReason = message === 'timeout' ? 'timeout' : errorReason(message)
-    return fallback('Не удалось проверить результаты')
+    return again ?? fallback('Не удалось проверить результаты')
   } finally {
     finishRole(options, target, stage, usage, options.usage)
   }
