@@ -40,6 +40,20 @@ export function firstAllowedProvider(access: UserLlmAccess[]): LlmProvider | nul
   return (['claude', 'codex'] as LlmProvider[]).find((provider) => isProviderAllowed(access, provider) && allowedModels(access, provider).length > 0) ?? null
 }
 
+/** GET /api/chat/models and /api/model-runner/v1/models. Only false signals
+ * a temporary outage. Missing availability never changes model access. */
+export interface ChatModel {
+  kind: LlmProvider
+  id: string
+  label: string
+  hint?: string
+  available?: boolean
+}
+
+export interface ChatModelsResponse {
+  models: ChatModel[]
+}
+
 export interface ChatModelMenuItem {
   provider: LlmProvider
   id: string

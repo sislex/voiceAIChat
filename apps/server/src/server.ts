@@ -37,6 +37,7 @@ import { ChatAccounting } from './billing/chatAccounting.js'
 import { registerSpeechRunner, speechProxyCapabilities } from './routes/speechRunner.js'
 import { registerModelProvider, runnerProviderProxy } from './routes/modelProvider.js'
 import { modelTokenAuthority } from './auth/modelTokens.js'
+import { ModelAvailability } from './llm/modelAvailability.js'
 import { registerModelRunner } from './routes/modelRunner.js'
 import { hasProductCapability } from '@sislexa/identity/contracts/accountAccess'
 import {createIdentityStoreClient} from '@sislexa/identity/client/rpc'
@@ -989,7 +990,10 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     const { registerDemoShop } = await import('./studio/demoShop.js')
     studioCart = registerDemoShop(app, db, opts.config, demoChecks?.demoProjects)
   }
+  const availability = new ModelAvailability(undefined, opts.config.llmRunnerClaudeUrl,
+    opts.config.chatModelApi ? async () => claude instanceof RemoteLlmClient ? claude.chatModels() : [] : undefined)
   await registerRest(app, db, opts.config.dataDir, {
+    availability,
     rolesMode: opts.config.rolesMode,
     studioRechecks: demoChecks ?? opts.studioRechecks,
     studioCart,
@@ -2216,7 +2220,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     translate: { url: opts.config.translateRunnerUrl, token: opts.config.translateRunnerToken }
   } }
   registerSpeechRunner(app, { ...speechProxy, authenticate, token: modelTokens.token })
-  registerModelRunner(app, { db, webGrant, token: modelTokens.token, accounting, store: accountingStore, sessions: billingSessions,
+  registerModelRunner(app, { db, availability, webGrant, token: modelTokens.token, accounting, store: accountingStore, sessions: billingSessions,
     speechProxy: async req => speechProxyCapabilities(speechProxy, req.user?.account?.capabilities ?? []),
     ...(opts.config.modelApiProviderProxy && opts.config.modelApiProviderUrl && opts.config.llmRunnerToken
       ? { providerProxy: () => runnerProviderProxy(opts.config.modelApiProviderUrl!, opts.config.llmRunnerToken!) } : {}),
@@ -2230,6 +2234,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   // The laboratory is created after the operator tools are wired; they reach it through this reference.
   let labStart: ((userId: string, spec: LabExperimentSpec) => Promise<{ id: string }>) | undefined
   const turnManager: TurnManager = settledTurns = createTurnManager({
+    availability,
     rolesExecute: opts.config.rolesExecute, rolesWrite: opts.config.rolesWrite, planRuntime: agentRegistry, rolesParallel: opts.config.rolesParallel, rolesReadModel: opts.config.rolesReadModel,
     standCode: {
       code: (user, stand, input) => userStands.code(user, stand, input),
