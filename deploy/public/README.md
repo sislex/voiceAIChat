@@ -264,3 +264,8 @@ While that service is unreachable the site chats without files.
   Billing's stored policy together and restarts Billing.
 - Back up the `postgres`, `core-data`, `billing-data` and `storage-blobs` volumes
   and the state directory.
+
+## Legal pages
+
+`/terms` and `/privacy` are plain files in `deploy/public/legal`, served by Caddy before Core. The Google consent
+screen and the sign-in form link to them. Update the date in the page together with its text.

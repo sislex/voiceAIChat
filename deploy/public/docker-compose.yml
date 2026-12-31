@@ -216,6 +216,7 @@ services:
       - "${PUBLIC_HTTPS_PORT:-443}:443"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./legal:/srv/legal:ro
       - caddy-data:/data
       - caddy-config:/config
     logging: *logging
