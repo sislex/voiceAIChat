@@ -968,11 +968,6 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
             message = reason === 'daily_user_budget_exhausted' ? 'Дневной лимит исчерпан. Он обновляется ежедневно в полночь.'
               : reason === 'weekly_user_budget_exhausted' ? 'Недельный лимит исчерпан. Он обновляется в понедельник в полночь.'
               : 'Месячный лимит исчерпан. Он обновляется первого числа месяца в полночь.'
-            const access = deploymentModelAccess(await deps.db.identity.getUserLlmAccess(userId), deps.chatModels)
-            if (['qwen-4-35b-a3b-direct', 'inkling-2-mini-direct'].some(id =>
-              deploymentModel(access, 'claude', id, deps.chatModels) === id)) {
-              message += ' В списке моделей могут быть доступны бесплатные модели Sislexa.'
-            }
           }
         } catch { message='Не удалось проверить лимиты. Повторите запрос позже.' }
 
