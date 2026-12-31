@@ -3,7 +3,17 @@
 {$PUBLIC_SITE} {
 	{$PUBLIC_TLS_LINE}
 	encode zstd gzip
-	reverse_proxy voicechat:8787
+	# Legal pages are plain files: the sign-in screen, Google and the bank link to these addresses.
+	@legal path /terms /privacy
+	handle @legal {
+		root * /srv/legal
+		rewrite * {path}.html
+		header Cache-Control "public, max-age=300"
+		file_server
+	}
+	handle {
+		reverse_proxy voicechat:8787
+	}
 }
 
 {$PUBLIC_WWW_SITE} {
