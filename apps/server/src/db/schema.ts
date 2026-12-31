@@ -427,6 +427,14 @@ CREATE TABLE IF NOT EXISTS messages (
   FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS message_start_rejections (
+  message_id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+  reply_id TEXT NOT NULL UNIQUE,
+  reason TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  time TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS message_service_data (
   message_id TEXT PRIMARY KEY,
   conversation_id TEXT NOT NULL,

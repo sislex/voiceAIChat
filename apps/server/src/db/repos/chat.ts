@@ -1818,6 +1818,28 @@ export class ChatRepo extends BaseRepo {
   }
 
   /** Whether the owned conversation stores this message in any state (queued messages included). */
+  // Client-only replies never enter messages, search, summaries or model history.
+  async saveStartRejection(userId: string, conversationId: string, messageId: string, reason: string, time: string): Promise<Message | undefined> {
+    if (!await this.ownsConversation(userId, conversationId)) return
+    const createdAt = this.now()
+    const result = await this.sql.run(
+      `INSERT INTO message_start_rejections (message_id, reply_id, reason, created_at, time)
+       SELECT id, ?, ?, ?, ? FROM messages WHERE id = ? AND conversation_id = ? AND role <> 'ai' AND state = 'published'
+       ON CONFLICT(message_id) DO UPDATE SET reason = excluded.reason, created_at = excluded.created_at, time = excluded.time`,
+      [this.newId(), reason, createdAt, time, messageId, conversationId])
+    if (result.changes) return (await this.startRejections(userId, conversationId)).get(messageId)
+  }
+
+  async startRejections(userId: string, conversationId: string): Promise<Map<string, Message>> {
+    if (!await this.ownsConversation(userId, conversationId)) return new Map()
+    const rows = await this.sql.all<{ message_id: string; reply_id: string; reason: string; created_at: number; time: string }>(
+      `SELECT r.* FROM message_start_rejections r JOIN messages m ON m.id = r.message_id
+       WHERE m.conversation_id = ? AND m.state = 'published'`, [conversationId])
+    return new Map(rows.map(row => [row.message_id, {
+      id: row.reply_id, conversationId, role: 'ai', text: row.reason, time: row.time, createdAt: row.created_at
+    }]))
+  }
+
   async hasMessage(userId: string, conversationId: string, messageId: string): Promise<boolean> {
     if (!(await this.ownsConversation(userId, conversationId))) return false
     return (await this.sql.get(`SELECT 1 FROM messages WHERE id = ? AND conversation_id = ?`, [messageId, conversationId])) !== undefined
@@ -3102,7 +3124,8 @@ export class ChatRepo extends BaseRepo {
     execTarget?: string | null,
     attachments?: MessageAttachment[],
     requestedId?: string,
-    contextUsage?: ConversationContextUsage | null
+    contextUsage?: ConversationContextUsage | null,
+    answeredMessageId?: string
   ): Promise<Message> {
     if (!(await this.ownsConversation(userId, conversationId))) {
       throw new Error(`Разговор ${conversationId} не принадлежит пользователю`)
@@ -3169,6 +3192,10 @@ export class ChatRepo extends BaseRepo {
       if (meta) {
         meta = await this.storeServiceData(id, conversationId, meta)
         await this.sql.run('UPDATE messages SET meta = ? WHERE id = ?', [JSON.stringify(meta), id])
+      }
+      if (role === 'ai' && answeredMessageId) {
+        await this.sql.run(`DELETE FROM message_start_rejections WHERE message_id = ?
+          AND EXISTS (SELECT 1 FROM messages WHERE id = ? AND conversation_id = ?)`, [answeredMessageId, answeredMessageId, conversationId])
       }
       if (publishedSibling) await this.recomputeActiveBranch(conversationId)
       await touch.run(createdAt, contextUsage === undefined ? 0 : 1, contextUsage ? JSON.stringify(contextUsage) : null, conversationId)

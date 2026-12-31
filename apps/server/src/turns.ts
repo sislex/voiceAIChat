@@ -689,8 +689,15 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     let originalRequest = req
     const conversationId = req.conversationId
     const userId = req.userId
-    async function rejectStart(message: string): Promise<void> {
-      await retainFailedQueuedTurn(originalRequest, message)
+    async function rejectStart(message: string, persist = false): Promise<void> {
+      if (originalRequest.fromQueue) await retainFailedQueuedTurn(originalRequest, message)
+      else if (persist && !req.labRun && !req.delegation && !req.runPlan && !req.answerWithModel) {
+        const id = req.messageId ?? await deps.db.chat.lastUserMessageId(userId, conversationId)
+        if (id) {
+          const notice = await deps.db.chat.saveStartRejection(userId, conversationId, id, message, timeHHMM())
+          if (notice) broadcast({ t: 'chat.message', conversationId, message: notice }, userId)
+        }
+      }
       broadcast({ t: 'claude.error', conversationId, message }, userId)
     }
     if (req.delegation) {
@@ -722,7 +729,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // Заблокированный пользователь не может запускать ходы (страховка сверх WS-гейта).
     const account = await deps.db.identity.getUser(userId)
     if (!account || account.blocked) {
-      await rejectStart('Учётная запись недоступна.')
+      await rejectStart('Учётная запись недоступна.', true)
       return
     }
     const isolation = labEffects(conversationId)
@@ -739,7 +746,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const entitlements = await deps.db.identity.getAccountAccess(userId, conv?.tenantId)
     if (entitlements && deps.deployment) entitlements.capabilities = effectiveCapabilities(entitlements.capabilities, deps.deployment)
     if (!conv || !entitlements?.capabilities.includes(capabilityForConversation(conv)) || conv.scope === 'kanban' && !entitlements.capabilities.includes('projects.use')) {
-      await rejectStart(conv ? TARIFF_DENIED : CONVERSATION_GONE)
+      await rejectStart(conv ? TARIFF_DENIED : CONVERSATION_GONE, !!conv)
       return
     }
     const saved = req.runPlan !== undefined ? await savedPlan(deps, req) : undefined
@@ -751,20 +758,20 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     }
     // Роль observer (auth-roadmap п.17) — только чтение: ходы модели не запускает.
     if (account.role === 'observer') {
-      await rejectStart('Роль «наблюдатель» не может запускать ходы модели — попросите администратора выдать роль developer или tester.')
+      await rejectStart('Роль «наблюдатель» не может запускать ходы модели — попросите администратора выдать роль developer или tester.', true)
       return
     }
     // Месячный лимит расхода LLM (п.17): суммируем стоимость ответов пользователя с начала календарного месяца.
     if (account.llmLimitUsd !== null && account.llmLimitUsd >= 0) {
       if (accountedTurn) {
-        await rejectStart('Для учётной записи установлен денежный лимит. Текущий CLI не поддерживает жёсткий потолок стоимости запроса.')
+        await rejectStart('Для учётной записи установлен денежный лимит. Текущий CLI не поддерживает жёсткий потолок стоимости запроса.', true)
         return
       }
       const monthStart = new Date(); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0)
       const mine = (await deps.db.chat.usageSummary(monthStart.getTime())).find((u) => u.name === userId)
       const spent = mine ? Math.max(mine.totals.costUsd, mine.totals.costFromPrices ?? 0) : 0
       if (spent >= account.llmLimitUsd) {
-        await rejectStart(`Достигнут месячный лимит расхода LLM: ${spent.toFixed(2)} из ${account.llmLimitUsd.toFixed(2)}. Лимит меняет администратор.`)
+        await rejectStart(`Достигнут месячный лимит расхода LLM: ${spent.toFixed(2)} из ${account.llmLimitUsd.toFixed(2)}. Лимит обновится первого числа следующего месяца. Лимит меняет администратор.`, true)
         return
       }
     }
@@ -957,14 +964,22 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         checkingLimits.set(userId,req)
         try {
           const reason=await deps.checkChatLimits(userId,req.billingSession)
-          if (reason) message = reason==='daily_user_budget_exhausted' ? 'Дневной лимит исчерпан.'
-            : reason==='weekly_user_budget_exhausted' ? 'Недельный лимит исчерпан.' : 'Месячный лимит исчерпан.'
+          if (reason) {
+            message = reason === 'daily_user_budget_exhausted' ? 'Дневной лимит исчерпан. Он обновляется ежедневно в полночь.'
+              : reason === 'weekly_user_budget_exhausted' ? 'Недельный лимит исчерпан. Он обновляется в понедельник в полночь.'
+              : 'Месячный лимит исчерпан. Он обновляется первого числа месяца в полночь.'
+            const access = deploymentModelAccess(await deps.db.identity.getUserLlmAccess(userId), deps.chatModels)
+            if (['qwen-4-35b-a3b-direct', 'inkling-2-mini-direct'].some(id =>
+              deploymentModel(access, 'claude', id, deps.chatModels) === id)) {
+              message += ' В списке моделей могут быть доступны бесплатные модели Sislexa.'
+            }
+          }
         } catch { message='Не удалось проверить лимиты. Повторите запрос позже.' }
 
       }
       if (message) {
         starting.delete(conversationId)
-        await rejectStart(message)
+        await rejectStart(message, message !== ACCOUNTING_PENDING_MESSAGE)
         return
       }
     }
@@ -2606,7 +2621,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
               chatOutput.files.length ? chatOutput.files : undefined,
               turn.journal?.messageId,
               // The thread of the conversation did not take part in such a turn and keeps its size.
-              roleAnswer && directChange ? undefined : conversationContextUsage(answerProvider, merged.model ?? resolvedModel, merged, now()) ?? null
+              roleAnswer && directChange ? undefined : conversationContextUsage(answerProvider, merged.model ?? resolvedModel, merged, now()) ?? null,
+              req.messageId
             )
             if (direct && !disabledContext.has('personalization')) {
               await rememberPreferences(deps.db, userId, conversationId, req.messageId,

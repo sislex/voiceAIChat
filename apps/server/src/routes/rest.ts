@@ -2222,6 +2222,14 @@ export async function registerRest(
     }
     try {
       const userId = uid(req)
+      // A refused start has no model branch. Hide its notice during retry, but
+      // retain it durably until the answer is committed (including on disconnect).
+      if (req.body.action === 'retry') {
+        const rejected = await db.chat.startRejections(userId, req.params.id)
+        if ([...rejected.values()].some(reply => reply.id === req.params.messageId)) {
+          return (await clientMessages(db, userId, req.params.id)).filter(message => message.id !== req.params.messageId)
+        }
+      }
       const messages = await db.chat.branchMessage(userId, req.params.id, req.params.messageId, req.body.action, req.body.text)
       const projected = await clientMessages(db, userId, req.params.id, messages)
       await opts.publishChatHistory?.(userId, req.params.id, projected)
