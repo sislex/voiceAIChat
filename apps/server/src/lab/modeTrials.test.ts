@@ -215,7 +215,7 @@ it('repeats a request of Make in a copy of its files, as a Make conversation wit
   await db.chat.addMessage('ann', id, 'u0', 'Here is the page', '12:00', undefined, undefined, undefined, shot('shot-1'))
   await db.chat.addMessage('ann', id, 'u0', 'Move the button', '12:01', undefined, undefined, undefined, shot('shot-2'))
   await db.chat.addMessage('ann', id, 'ai', 'Moved', '12:02', 'claude', { turnId: 'turn-1', durationMs: 1_000, costUsd: .1, model: 'claude-sonnet-5-6', makeSnapshotId: 'before' })
-  let repeat: Awaited<ReturnType<typeof db.chat.getConversation>>
+  let repeat: Awaited<ReturnType<typeof db.chat.getConversation>> = null
   during = async request => {
     repeat = await db.chat.getConversation('ann', request.conversationId)
     const relay = vi.fn(async () => 'done')
