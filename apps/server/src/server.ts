@@ -162,7 +162,8 @@ import { StandDeliveries } from './makeBridge/standDeliveries.js'
 import { StandDeliveryCoordinator, type StandDeliveryIntegration } from './makeBridge/standDeliveryCoordinator.js'
 import { registerStandDeliveryRoutes } from './routes/standDeliveries.js'
 import { MakeRequestAuthority } from './makeBridge/requestAuthority.js'
-import { createRemoteMake, type MakeTrialFiles, type MakeTrialOperation } from './makeBridge/remote.js'
+import { createRemoteMake } from './makeBridge/remote.js'
+import type { MakeTrialOperation } from '@voicechat/make-contracts'
 import { createSharedServiceAuthority } from './auth/sharedServiceCallers.js'
 import { AttemptFiles } from './lab/attemptFiles.js'
 import { externalMcpUrls, externalServiceFetch, externalTaskMakeSources } from './sharedServices/externalService.js'
@@ -1455,7 +1456,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   const makeExternalUrl = externalApplicationUrl('make')
   const makeServiceToken = ticketOptions.serviceTokens?.make
   const makeExternal = !!(makeExternalUrl && makeServiceToken)
-  const make: { service: MakeService & { trialFiles?: MakeTrialFiles }; hub: MakeHub; register?: (app: FastifyInstance) => void } = makeExternal
+  const make: { service: MakeService; hub: MakeHub; register?: (app: FastifyInstance) => void } = makeExternal
     ? externalMake(makeExternalUrl!, makeServiceToken!)
     : opts.config.makeMode === 'off' ? disabledMake() : makeRemote
     ? createRemoteMake({ makeUrl: opts.config.makeUrl!, token: managedMake?.token ?? opts.config.internalToken!, fetchImpl: managedMake?.fetchImpl, mcpSecret, mcpBaseUrl: makeMcpBaseUrl })

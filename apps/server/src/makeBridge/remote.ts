@@ -6,7 +6,7 @@
 
 import {
   INTERNAL_MAKE_SERVICE_PATH, MakeHub, buildTaskMakeSources, createRpcClient,
-  type MakeBrowserTarget, type MakeService, type MakeWorkspaceFocus
+  type MakeBrowserTarget, type MakeService, type MakeTrialResult, type MakeWorkspaceFocus
 } from '@voicechat/make-contracts'
 import type { AdminMakeStats } from '@voicechat/shared'
 import type { MakeFileInfo } from '@voicechat/make-contracts/make'
@@ -19,15 +19,9 @@ export interface RemoteMakeOptions {
   fetchImpl?: typeof fetch
 }
 
-/** Files of an answer for its background repeat; the owner of the contract is `MakeService.trialFiles`. */
-export type MakeTrialOperation =
-  | { op: 'copy'; from: string; to: string; snapshotId?: string }
-  | { op: 'changes'; conversationId: string; snapshotId: string }
-  | { op: 'drop'; conversationId: string }
-export interface MakeTrialResult { snapshotId?: string; changes?: Array<{ path: string; status: string; added: number; removed: number }>; diff?: string; cut?: boolean }
-export type MakeTrialFiles = (operation: MakeTrialOperation) => Promise<MakeTrialResult>
+export type MakeTrialFiles = NonNullable<MakeService['trialFiles']>
 
-export interface RemoteMake { service: MakeService & { trialFiles?: MakeTrialFiles }; hub: MakeHub }
+export interface RemoteMake { service: MakeService; hub: MakeHub }
 
 export function createRemoteMake(opts: RemoteMakeOptions): RemoteMake {
   const rpc = createRpcClient({ baseUrl: opts.makeUrl, token: opts.token, path: INTERNAL_MAKE_SERVICE_PATH, fetchImpl: opts.fetchImpl })
@@ -37,8 +31,7 @@ export function createRemoteMake(opts: RemoteMakeOptions): RemoteMake {
     promptContext: (conversationId) => rpc<string>('promptContext', conversationId),
     browserTarget: (conversationId) => rpc<MakeBrowserTarget | null>('browserTarget', conversationId),
     turnSnapshot: (turn) => hub.turnSnapshot(turn),
-    // The method list of the installed contracts may still be older than the running Make.
-    trialFiles: operation => (rpc as (method: string, ...args: unknown[]) => Promise<MakeTrialResult>)('trialFiles', operation),
+    trialFiles: operation => rpc<MakeTrialResult>('trialFiles', operation),
     listFiles: (conversationId) => rpc<MakeFileInfo[]>('listFiles', conversationId),
     taskSources: (args) => buildTaskMakeSources({ ...args, baseUrl: opts.mcpBaseUrl, secret: opts.mcpSecret }),
     adminStats: () => rpc<AdminMakeStats>('adminStats'),
