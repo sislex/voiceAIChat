@@ -262,8 +262,11 @@ function balances(r: Rules, account: Account, verified: boolean, at: number, row
     if (free && siteSpent >= r.siteMonthly - r.siteReserve) return 'Месячный предел сайта для бесплатного тарифа исчерпан. Выберите Qwen или Inkling либо дождитесь нового месяца.'
     if (sonnet(model) && weekly || budget(model) > r.poolReserve || bucket(model) === 'cheap' && remaining > r.dailyReserve) return
     if (bucket(model) === 'cheap') return 'Дневной лимит исчерпан. Выберите Qwen или Inkling или проверьте остаток завтра.'
-    return free ? 'Подарок недоступен или исчерпан. Выберите Qwen или Inkling либо смените тариф.'
-      : 'Месячный запас исчерпан. Выберите Qwen или Inkling либо дождитесь нового месяца.'
+    // Name only what answers right now: the daily limit may still cover the cheap models.
+    const others = remaining > r.dailyReserve || budget('haiku') > r.poolReserve ? 'Haiku, Luna, Qwen или Inkling' : 'Qwen или Inkling'
+    if (!free) return `Месячный запас исчерпан. Выберите ${others} либо дождитесь нового периода.`
+    if (!verified) return `Подтвердите почту в профиле: за это даётся подарок на сильные модели. Сейчас доступны ${others}.`
+    return `${sonnet(model) ? 'Бесплатный ответ этой недели и подарок использованы' : 'Подарок на сильные модели использован'}. Выберите ${others} либо смените тариф.`
   }
   function estimate(model: string) {
     if (bucket(model) === 'local') return null
