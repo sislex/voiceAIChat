@@ -85,7 +85,7 @@ const shapes: Record<string, z.ZodRawShape> = {
   operator_machine_exec: { command: z.string().min(1).max(20_000), agentId: z.string().min(1).max(128).regex(/^[\p{L}\p{N}_ .-]+$/u).optional(), timeoutSeconds: z.number().int().min(1).max(600).optional() },
   runner_status: {},
   local_models: {},
-  lab_experiment_start: { spec: z.record(z.string(), z.unknown()) },
+  lab_experiment_start: { spec: z.record(z.string(), z.unknown()), confirmedBudgetUsd: z.number().finite().nonnegative().optional() },
   lab_experiment_status: { experimentId: z.string().max(64).optional() },
   operator_journal: { limit: z.number().int().min(1).max(100).optional() },
   runtime_context: {},

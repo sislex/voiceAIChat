@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { registerStandChat } from '../kb/standChat.js'
 import { fileURLToPath } from 'node:url'
 import Fastify, { type FastifyInstance } from 'fastify'
+import { checkLabSpec } from '../routes/lab.js'
 import { GithubError } from '../github/security.js'
 import { VoiceChatDb } from '../db/database.js'
 import { createKbUsageTracker } from '../kb/usage.js'
@@ -260,6 +261,33 @@ describe('operator mode tools', () => {
         summary: { loginMissing: loggedIn ? [] : ['llm-runner-work: нет входа Claude'] }
       })
     } finally { rmSync(home, { recursive: true, force: true }) }
+  })
+
+  it('forwards only the approved ceiling for paid Codex rehearsals', async () => {
+    const launch = vi.fn(() => ({ id: 'paid' }))
+    await makeApp({ requireConfirmations: false, lab: {
+      async start(userId, body) {
+        const checked = await checkLabSpec(db, userId, body)
+        return 'error' in checked ? { error: checked.error } : launch()
+      },
+      view: async () => null, latest: async () => null
+    } })
+    const spec = { name: 'budget', projectId, repeats: 2, rehearsal: true, budgetUsd: 1,
+      tasks: [{ id: 't', title: 'T', prompt: 'question', checks: [] }],
+      variants: [{ id: 'a', provider: 'codex', model: 'gpt-6.1-terra', assistantMode: 'chat' }] }
+    const start = async (args: Record<string, unknown>) => (await call('lab_experiment_start', { spec, ...args })).json
+    const denied = await start({})
+    expect(denied).toMatchObject({ error: 'budget_not_confirmed', estimate: { paidRuns: 2 } })
+    const { maxCostUsd } = denied.estimate as { maxCostUsd: number }
+    expect(await start({ confirmedBudgetUsd: maxCostUsd - 0.000001 })).toMatchObject({ error: 'budget_not_confirmed' })
+    expect(await start({ confirmedBudgetUsd: maxCostUsd, spec: { ...spec, confirmedBudgetUsd: 0 } }))
+      .toMatchObject({ error: 'conflicting_budget_confirmation' })
+    expect(launch).not.toHaveBeenCalled()
+    for (const args of [{ confirmedBudgetUsd: maxCostUsd }, { confirmedBudgetUsd: maxCostUsd + 0.001 },
+      { spec: { ...spec, confirmedBudgetUsd: maxCostUsd } }]) {
+      expect(await start(args)).toEqual({ experimentId: 'paid', status: 'running' })
+    }
+    expect(launch).toHaveBeenCalledTimes(3)
   })
 
   it('starts a laboratory experiment and reports its result', async () => {
