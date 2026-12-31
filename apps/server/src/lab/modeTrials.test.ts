@@ -242,6 +242,36 @@ it('counts requests that are not repeated with the reason', async () => {
   expect(start).not.toHaveBeenCalled()
 })
 
+it('does not compare a request answered from the open page of the user, also in saved records', async () => {
+  const { trials, start } = service()
+  await trials.save(ON)
+  const tool = (conversationId: string, toolName: string): TurnStage => ({ conversationId, turnId: 'turn-1', stageId: 'tool-' + toolName, attempt: 1, ordinal: 1, kind: 'tool', startedAt: 1_000, durationMs: 1,
+    provider: null, model: null, status: 'completed', errorReason: null, inputTokens: null, outputTokens: null, inputBytes: null, outputBytes: null, toolName })
+  const id = await answered('Read the price')
+  await db.chat.recordTurnStage(tool(id, 'browser:read'), 1_000)
+  const trial = await settle(trials, id)
+  expect(trial).toMatchObject({ status: 'skipped', reason: 'Нужна открытая страница пользователя' })
+  expect(start).not.toHaveBeenCalled()
+  // A verdict from before the rule is withdrawn at the next start; one about changed files stays.
+  const saved = { ...trial, status: 'compared' as const, winner: 'dispatcher' as const, verdict: 'x', reason: undefined }
+  await db.chat.saveModeTrial('ann', saved)
+  await db.chat.saveModeTrial('ann', { ...saved, id: 'files', main: { ...saved.main, files: 1 } })
+  await trials.recover()
+  const after = await db.chat.listModeTrials(0)
+  expect(after.find(item => item.id === trial.id)).toMatchObject({ status: 'limited' })
+  expect(after.find(item => item.id === trial.id)?.winner).toBeUndefined()
+  expect(after.find(item => item.id === 'files')).toMatchObject({ status: 'compared', winner: 'dispatcher' })
+})
+
+it('looks at the browser without calling it work with a page', async () => {
+  const { trials } = service()
+  await trials.save(ON)
+  const id = await answered()
+  await db.chat.recordTurnStage({ conversationId: id, turnId: 'turn-1', stageId: 'tool-status', attempt: 1, ordinal: 1, kind: 'tool', startedAt: 1_000, durationMs: 1, provider: null, model: null, status: 'completed',
+    errorReason: null, inputTokens: null, outputTokens: null, inputBytes: null, outputBytes: null, toolName: 'browser:status' }, 1_000)
+  expect(await settle(trials, id)).toMatchObject({ status: 'compared' })
+})
+
 it('does nothing while switched off and closes trials of a stopped server', async () => {
   const { trials, start } = service()
   const id = await answered()

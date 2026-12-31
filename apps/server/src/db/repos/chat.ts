@@ -2320,9 +2320,9 @@ export class ChatRepo extends BaseRepo {
     return Number((await this.sql.get<{ total: number }>('SELECT COALESCE(SUM(service_cost_usd), 0) AS total FROM mode_trials WHERE created_at >= ?', [from]))?.total ?? 0)
   }
 
-  /** Trials a previous process left running, with their owners. */
-  async openModeTrials(): Promise<Array<{ userId: string; trial: ModeTrial }>> {
-    const rows = await this.sql.all<{ user_id: string; trial_json: string }>("SELECT user_id, trial_json FROM mode_trials WHERE status = 'running'")
+  /** Trials of one state with their owners; `running` ones are what a previous process left. */
+  async modeTrialsBy(status: ModeTrial['status']): Promise<Array<{ userId: string; trial: ModeTrial }>> {
+    const rows = await this.sql.all<{ user_id: string; trial_json: string }>('SELECT user_id, trial_json FROM mode_trials WHERE status = ?', [status])
     return rows.map(row => ({ userId: row.user_id, trial: JSON.parse(row.trial_json) as ModeTrial }))
   }
 
