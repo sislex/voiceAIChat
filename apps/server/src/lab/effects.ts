@@ -140,6 +140,7 @@ export class LabEffects {
     if (this.copy && slot === 'makeMcpUrl' && copyTools.includes(name)) return dispatch()
     // With a project the notes are those of the project, not of the copy.
     if (this.workshop && slot === 'makeMcpUrl' && workshopTools.includes(name) && args.projectId === undefined) return dispatch()
+    if (this.workshop && slot === 'remote' && (name === 'attachment_to_make' || name === 'machine_to_make')) return dispatch()
     if (this.liveReads && liveReadTools[slot]?.includes(name)) return dispatch()
     let effect = labEffect(slot, name)
     const file = slot === 'remote' && ['read', 'grep', 'write', 'edit'].includes(name)

@@ -61,12 +61,14 @@ describe('laboratory grants', () => {
       run.workshop = true
       for (const name of ['make_apply_changes', 'make_edit_file', 'make_check', 'stands_list']) expect(await run.call('makeMcpUrl', name, {}, relay)).toBe('done')
       expect(await run.call('makeMcpUrl', 'make_notes_update', { content: 'a' }, relay)).toBe('done')
+      expect(await run.call('remote', 'attachment_to_make', { uploadId: 'shot', path: 'a.png' }, relay)).toBe('done')
       expect(run.blocked).toBe(false)
       // The notes of a project are shared, a publication and the panel of the user are real.
       await run.call('makeMcpUrl', 'make_notes_update', { projectId: 'p', content: 'a' }, relay)
       for (const name of ['make_publish_site', 'make_ui_open', 'stand_files', 'stand_create']) await run.call('makeMcpUrl', name, {}, relay)
-      expect(relay).toHaveBeenCalledTimes(5)
-      expect(run.isolation.blockedEffects).toHaveLength(5)
+      await run.call('remote', 'make_to_machine', {}, relay)
+      expect(relay).toHaveBeenCalledTimes(6)
+      expect(run.isolation.blockedEffects).toHaveLength(6)
     } finally { await close(run) }
   })
 
