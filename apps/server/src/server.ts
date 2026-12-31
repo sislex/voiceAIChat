@@ -743,9 +743,10 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
         const {totals}=await db.chat.usageReport(login,'day',from,to)
         return Math.round(Math.max(totals.costUsd,totals.costFromPrices ?? 0)*1_000_000)
       } : undefined
-  const rules = localSpend && siteRules(process.env)
+  // The plans are an explicit switch: a development stand with Make and modes shows them as the public site does.
+  const rules = opts.config.chatModelApi && managedBilling ? siteRules(process.env) : undefined
   if (!rules && process.env.SISLEXA_SITE_TARIFFS === '1') {
-    console.warn('[site-tariffs] SISLEXA_SITE_TARIFFS=1 is ignored: it needs VC_CHAT_TEXT_ONLY, VC_CHAT_MODEL_API and a connected Billing')
+    console.warn('[site-tariffs] SISLEXA_SITE_TARIFFS=1 is ignored: it needs VC_CHAT_MODEL_API and a connected Billing')
   }
   const siteTariffs = rules && registerSiteTariffs(app, db, rules, opts.config.chatModels)
   await app.register(async identityApp => {
