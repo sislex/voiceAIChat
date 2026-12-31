@@ -24,6 +24,12 @@ const HARMLESS = /^(kb_|search$|document$|topics$|capability_load$)/
 const WORKSHOP_CHANGE = /^(?:mcp__make__|make:)make_(?:apply_changes|edit_file|write_file|import_file|delete_file|rename_file)$/
 /** Work with a stand whose files were not kept: a repeat would not have it. */
 const STAND_USE = /^(?:mcp__make__|make:)stand_(?:files|git|view|source|inspect|screenshot|styles|network|start|check|update)$/
+/**
+ * The open page of the user: a repeat has none and gives up, so it lost every such request whatever its mode is worth.
+ * With changed files both sides are still judged by the files.
+ */
+const PAGE_USE = /^(?:mcp__browser__|browser:)(?!(?:status|browser_capabilities)$)/
+const PAGE_REASON = 'Нужна открытая страница пользователя'
 /** Pictures of the latest messages belong to the request: people often send one and describe the change next. */
 const RECENT_MESSAGES = 6, MAX_FILES = 4
 /** The files of a finished turn are still being saved on the machine of the stand when the answer is ready. */
@@ -123,12 +129,22 @@ export class ModeTrials {
   /** Applies the saved settings and closes what a previous process left; its conversations are removed. */
   async recover(): Promise<void> {
     await this.settings()
-    for (const { userId, trial } of await this.deps.db.chat.openModeTrials())
+    for (const { userId, trial } of await this.deps.db.chat.modeTrialsBy('running'))
       await this.deps.db.chat.saveModeTrial(userId, { ...trial, status: 'failed', reason: 'Сервер перезапущен' })
+    // Verdicts saved before this rule; the stages of the answer still tell which tools it used.
+    for (const { userId, trial } of await this.deps.db.chat.modeTrialsBy('compared')) {
+      if (trial.main.files || !await this.used(userId, trial.conversationId, trial.turnId, PAGE_USE)) continue
+      const { winner: _winner, verdict: _verdict, ...rest } = trial
+      await this.deps.db.chat.saveModeTrial(userId, { ...rest, status: 'limited', reason: PAGE_REASON })
+    }
     for (const experiment of await this.deps.db.chat.listTrialExperiments()) {
       if (experiment.spec.answer?.workshop) for (const run of await this.deps.db.chat.listLabRuns(experiment.id)) if (run.conversationId) await this.deps.lab.files?.dropWorkshop(run.conversationId)
       await this.deps.db.chat.deleteLabExperiment(experiment.userId, experiment.id)
     }
+  }
+
+  private async used(userId: string, conversationId: string, turnId: string, tools: RegExp): Promise<boolean> {
+    return !!(await this.deps.db.chat.turnStages(userId, conversationId, turnId))?.stages.some(row => row.toolName && tools.test(row.toolName))
   }
 
   /** Called when the answer of the user is saved. Never delays or fails the turn. */
@@ -209,14 +225,14 @@ export class ModeTrials {
     const source = conversation.assistantKind === 'make' && lab.files ? await this.filesOf(lab.files, userId, conversation.id, trial.turnId) : null
     let workshop: { base: { snapshotId?: string }; files: FileChanges | null } | null = null
     if (!source && conversation.assistantKind === 'make') {
-      const used = (await db.chat.turnStages(userId, conversation.id, trial.turnId))?.stages ?? []
-      const uses = (tools: RegExp) => used.some(row => row.toolName && tools.test(row.toolName))
-      if (uses(STAND_USE)) return { ...trial, status: 'skipped', reason: 'Файлы стенда не сохранены' }
-      const snapshotId = answer.meta?.makeSnapshotId, changed = uses(WORKSHOP_CHANGE)
+      const uses = (tools: RegExp) => this.used(userId, conversation.id, trial.turnId, tools)
+      if (await uses(STAND_USE)) return { ...trial, status: 'skipped', reason: 'Файлы стенда не сохранены' }
+      const snapshotId = answer.meta?.makeSnapshotId, changed = await uses(WORKSHOP_CHANGE)
       if (changed && !(snapshotId && lab.files?.copiesWorkshop)) return { ...trial, status: 'skipped', reason: 'Повтор не мог менять файлы' }
       if (lab.files?.copiesWorkshop) workshop = snapshotId ? { base: { snapshotId }, files: await lab.files.workshopChanges(conversation.id, snapshotId) } : { base: {}, files: null }
     }
     const ownFiles = source?.files ?? workshop?.files
+    if (!ownFiles?.changes.length && await this.used(userId, conversation.id, trial.turnId, PAGE_USE)) return { ...trial, status: 'skipped', reason: PAGE_REASON }
     if (ownFiles) trial = { ...trial, main: { ...trial.main, files: ownFiles.changes.length } }
     const attachments = await this.attachments(userId, conversation.id, request)
     const checked = await this.deps.check(db, userId, { name: 'Фоновое сравнение', projectId: conversation.projectId ?? null, tasks: [{ ...task, timeoutSeconds: TIMEOUT_SECONDS }], rehearsal: true,
