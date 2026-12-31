@@ -6,7 +6,7 @@ import { afterEach, describe, it, expect, onTestFinished, vi } from 'vitest'
 import { TOOL_TRANSIT_UNAVAILABLE_MESSAGE } from './llm/remoteClient.js'
 import { LabEffects } from './lab/effects.js'
 import { ModelAvailability } from './llm/modelAvailability.js'
-import { createTurnManager, modelNameHint, ProjectMainSnapshotCoordinator, isLostCodexThread, TOOL_FREE_TURN_HINT, USER_MESSAGE_MARK, CURRENT_MESSAGE_TAIL, currentMessageTail } from './turns.js'
+import { INTERRUPTED_BY_RESTART, createTurnManager, modelNameHint, ProjectMainSnapshotCoordinator, isLostCodexThread, TOOL_FREE_TURN_HINT, USER_MESSAGE_MARK, CURRENT_MESSAGE_TAIL, currentMessageTail } from './turns.js'
 import { VoiceChatDb } from './db/database.js'
 import { STOPPED_EMPTY_NOTE, STOPPED_PARTIAL_NOTE } from './db/repos/chat.js'
 import { imageBlock, parseApplications } from '@voicechat/shared'
@@ -1950,7 +1950,7 @@ describe('turns: остановка сервера (flushInterrupted)', () => {
     db.close()
   })
 
-  it('ход без набранного текста не оставляет сообщения', async () => {
+  it('ход без набранного текста оставляет пометку о перезапуске', async () => {
     const db = new VoiceChatDb(':memory:')
     await db.identity.createUser(U, '', 'admin')
     const conv = await db.chat.createConversation(U, 'Чат')
@@ -1958,7 +1958,9 @@ describe('turns: остановка сервера (flushInterrupted)', () => {
     const turns = createTurnManager({ db, claude: client })
     await turns.start({ userId: U, conversationId: conv.id, segments: [{ speakerId: 1, text: 'привет' }] })
     await turns.flushInterrupted()
-    expect((await db.chat.listMessages(U, conv.id)).some((m) => m.role === 'ai')).toBe(false)
+    const ai = (await db.chat.listMessages(U, conv.id)).find((m) => m.role === 'ai')
+    expect(ai?.text).toBe(INTERRUPTED_BY_RESTART)
+    expect(ai?.meta?.interrupted).toBe(true)
     await turns.idle()
     db.close()
   })

@@ -2525,6 +2525,8 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     }
   })
 
+  // The signal handler saves unfinished answers before it closes the server (shutdown.ts).
+  app.decorate('saveInterruptedTurns', () => turnManager.flushInterrupted())
   // Плановая остановка (деплой/SIGTERM → app.close()): сохранить частичные
   // ответы активных ходов, чтобы рестарт контейнера не терял набранный текст.
   app.addHook('onClose', async () => {

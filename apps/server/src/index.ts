@@ -1,5 +1,6 @@
 // Точка входа сервера.
 
+import { stopServer } from './shutdown.js'
 import { startProcessMemoryLogger } from './processMemory.js'
 import { loadConfig } from './config.js'
 import { mcpBaseMisconfigured } from './mcp/publicBase.js'
@@ -30,7 +31,7 @@ app
   })
 
 for (const sig of ['SIGINT', 'SIGTERM'] as const) {
-  process.on(sig, () => {
-    void app.close().then(() => process.exit(0))
+  process.once(sig, () => {
+    void stopServer(app).then(() => process.exit(0))
   })
 }

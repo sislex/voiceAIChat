@@ -535,6 +535,7 @@ function policySummary(p: AgentPolicy, selectedSkills?: string[], plan = false):
  * оценкой БЗ, а не как её замена.
  */
 const CLOSE_FORM = 'Закрыть без ответа'
+export const INTERRUPTED_BY_RESTART = 'Ответ прерван перезапуском сервера: текста ещё не было. Уже выполненные действия сохранились, напишите «продолжай», чтобы закончить.'
 
 function turnInputTokens(meta: TurnMeta): number | null {
   const sum = (meta.inputTokens ?? 0) + (meta.cacheReadTokens ?? 0) + (meta.cacheCreationTokens ?? 0)
@@ -3723,7 +3724,11 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       await deps.db.chat.setTurnQueuePaused(turn.userId, conversationId, true)
       const plan = await checkpoint
       if (plan) turn.partial = plan.text
-      if (!turn.partial.trim()) continue
+      if (!turn.partial.trim()) {
+        if (turn.source.labRun) continue
+        // A long turn may only have called tools so far. Without a message the question looks ignored.
+        turn.partial = INTERRUPTED_BY_RESTART
+      }
       const meta: TurnMeta = {
         // Usage до обрыва — result-событие CLI с итогами уже не придёт.
         ...turn.usage,
