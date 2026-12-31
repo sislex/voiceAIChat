@@ -5450,3 +5450,6 @@ of other sites at `/api/admin/users/site-usage`. It is on when `VC_SITE_USAGE_UR
 
 <!-- release-train:8e456e7d-18e9-4d05-80e8-a69649ea7be8 -->
 - sislex/make: 1.8.79
+
+<!-- release-train:edb6775d-02e3-4f63-a042-43d57f0942be -->
+- sislex/make: 1.8.80
