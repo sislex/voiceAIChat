@@ -1098,7 +1098,7 @@ export async function registerRest(
     return { counts }
   })
 
-  app.get<{ Querystring: { includeCompleted?: string } }>('/api/conversation-pins', async (req, reply) => {
+  app.get<{ Querystring: { includeCompleted?: string; sidebar?: string } }>('/api/conversation-pins', async (req, reply) => {
     reply.header('Cache-Control', 'private, no-store')
     const user = uid(req)
     const tenantId = req.user!.account!.tenantId
@@ -1106,15 +1106,26 @@ export async function registerRest(
     const conversations = ids.length ? await db.chat.listConversations(user, {
       tenantId, pinnedOnly: true, includeCompleted: queryFlag(req.query.includeCompleted)
     }) : []
-    return { ids, conversations }
+    if (req.query.sidebar !== '1') return { ids, conversations }
+    const options = { tenantId, includeCompleted: queryFlag(req.query.includeCompleted) }
+    const groups = await db.chat.listConversationGroups(user, tenantId)
+    const archived = await db.chat.sidebarArchive(user, tenantId)
+    const archiveRows = archived.length ? await db.chat.listConversations(user, { ...options, groupId: 'archive' }) : []
+    const grouped = groups.length ? await db.chat.listConversations(user, { ...options, groupedOnly: true }) : []
+    return { ids, conversations, groups, archived, archiveRows, grouped }
   })
 
   app.patch<{ Body: { ids?: unknown; action?: unknown } }>('/api/conversation-pins', async (req, reply) => {
     const { ids, action } = req.body ?? {}
     if (!Array.isArray(ids) || !ids.length || ids.length > 5000 ||
         ids.some(id => typeof id !== 'string' || !id || id.length > 256) ||
-        (action !== 'pin' && action !== 'unpin' && action !== 'import')) {
+        (action !== 'pin' && action !== 'unpin' && action !== 'import' &&
+         action !== 'archive' && action !== 'restore' && action !== 'importArchive')) {
       return reply.code(400).send({ error: 'invalid conversation pins' })
+    }
+    if (action === 'archive' || action === 'restore' || action === 'importArchive') {
+      await db.chat.changeSidebarArchive(uid(req), req.user!.account!.tenantId, ids, action)
+      return { ok: true }
     }
     await db.chat.changeConversationPins(uid(req), req.user!.account!.tenantId, ids, action)
     return { ok: true }

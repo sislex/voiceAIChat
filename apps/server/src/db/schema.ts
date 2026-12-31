@@ -82,6 +82,7 @@ CREATE TABLE IF NOT EXISTS conversations (
   permission_mode TEXT,
   archived_at INTEGER,
   sidebar_pinned INTEGER,
+  sidebar_archive_decided INTEGER,
   summary_text TEXT,
   summary_covers_message_id TEXT,
   summary_updated_at INTEGER,
