@@ -428,12 +428,56 @@ describe('instruction laboratory runner', () => {
 
   it('limits parallel runs per model family: three for Claude and Codex, one for Gemma', async () => {
     const tasks = Array.from({ length: 5 }, (_, index) => ({ id: 't' + index, title: 'T' + index, prompt: 'p', checks: [] }))
-    await lab.start('ann', spec({ tasks, variants: [
+    const live: Record<string, number> = {}
+    const held: Array<() => void> = []
+    let released = false
+    const parallel = createLab({ db, pollMs: 5, turns: {
+      async start(req) {
+        const conversation = (await db.chat.getConversation(req.userId, req.conversationId))!
+        const model = conversation.llmModel!
+        running++
+        live[model] = (live[model] ?? 0) + 1
+        peak[model] = Math.max(peak[model] ?? 0, live[model])
+        peak.all = Math.max(peak.all ?? 0, running)
+        const respond = () => {
+          setTimeout(() => {
+            running--
+            live[model]!--
+            void db.chat.addMessage(req.userId, req.conversationId, 'ai', 'готово', '00:00', conversation.llmProvider ?? undefined, { model, durationMs: 1200 })
+          }, 20)
+        }
+        if (released) respond()
+        else {
+          held.push(respond)
+          if (held.length === 7) {
+            released = true
+            held.splice(0).forEach(respond => respond())
+          }
+        }
+      },
+      async cancel() {}
+    } })
+    const experiment = await parallel.start('ann', spec({ tasks, variants: [
       { id: 'c', provider: 'claude', model: 'sonnet', assistantMode: 'chat' },
       { id: 'x', provider: 'codex', model: 'gpt', assistantMode: 'chat' },
       { id: 'g', provider: 'codex', model: 'gemma-4-31b', assistantMode: 'chat' }
     ] }))
-    await lab.idle()
+    let timeout: ReturnType<typeof setTimeout> | undefined
+    let completed = false
+    try {
+      await Promise.race([
+        parallel.idle(),
+        new Promise<never>((_, reject) => { timeout = setTimeout(() => reject(new Error(`Seven concurrent runs did not complete in time: released=${released}, held=${held.length}, peak=${JSON.stringify(peak)}`)), 20_000) })
+      ])
+      completed = true
+    } finally {
+      clearTimeout(timeout)
+      if (!completed) {
+        await parallel.cancel('ann', experiment.id)
+        held.splice(0).forEach(respond => respond())
+        await parallel.idle()
+      }
+    }
     expect(peak).toMatchObject({ sonnet: 3, gpt: 3, 'gemma-4-31b': 1, all: 7 })
   })
 
