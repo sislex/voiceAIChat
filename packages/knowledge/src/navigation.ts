@@ -60,6 +60,9 @@ function grams(value: string): Set<string> {
 // for auto-injection, even for an exact match on a tag.
 export function nearbyTopics(topics: KbDocumentSummary[], request: KbSearchRequest, limit: number): KbSearchResult[] {
   const query = grams(request.query)
+  // Require coverage of the query itself: a short shared word can otherwise
+  // resurrect an unrelated topic after lexical search rejected it.
+  const minimum = Math.max(2, Math.ceil(query.size / 2))
   if (!query.size) return []
   return topics.filter(topic =>
     (!request.module || topic.module === request.module) &&
@@ -69,7 +72,7 @@ export function nearbyTopics(topics: KbDocumentSummary[], request: KbSearchReque
     const terms = grams([topic.title, ...topic.tags, topic.sourcePath].join(' '))
     let common = 0
     for (const term of terms) if (query.has(term)) common++
-    return { topic, similarity: common < 2 ? 0 : 2 * common / (query.size + terms.size) }
+    return { topic, similarity: common < minimum ? 0 : 2 * common / (query.size + terms.size) }
   }).filter(item => item.similarity > 0)
     .sort((a, b) => b.similarity - a.similarity || a.topic.id.localeCompare(b.topic.id))
     .slice(0, Math.min(3, limit)).map(({ topic }) => ({

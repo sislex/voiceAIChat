@@ -31,6 +31,34 @@ const tasks: HistoricTask[] = JSON.parse(
 )
 const kb = new FileKnowledgeBaseService(fileURLToPath(new URL('../../../../docs/kb', import.meta.url)))
 
+describe('Core knowledge search on the repository corpus', () => {
+  it.each([
+    ['POST /api/conversations/:id/turns', ['agent-api-access']],
+    ['HTTP API conversations', ['agent-api-access']],
+    ['camera_busy', ['machines']],
+    ['release_ship', ['server-internals', 'features/releases']],
+    ['claude.send turns.ts messageId', ['llm', 'protocol']]
+  ] as const)('finds the expected topic in the first three sections for %s', async (query, expected) => {
+    const hits = await kb.search({ query, limit: 3 })
+    expect(hits.some(hit => expected.some(name => hit.documentId === `core:${name}.md`))).toBe(true)
+    const context = await kb.context(query)
+    expect(context.sections.slice(0, 3).map(hit => hit.chunkId)).toEqual(hits.map(hit => hit.chunkId))
+  })
+
+  it('accepts a literal body path as code evidence for the offline evaluator', async () => {
+    const path = 'orchestration/runManager.ts'
+    const auto = await buildKbAutoContext(kb, { text: '', paths: [path], symbols: [] }, PUBLIC_KB_VIEW)
+    expect(auto.lane).toBe('code')
+    expect(auto.sections[0].documentId).toBe((await kb.search({ query: path }))[0].documentId)
+  })
+
+  it('rejects a foreign product despite overlap with media terms', async () => {
+    const query = 'asko_media ackostroy.by'
+    expect(await kb.search({ query })).toEqual([])
+    expect((await buildKbAutoContext(kb, query, PUBLIC_KB_VIEW)).emptyReason).toBe('no-match')
+  })
+})
+
 describe('авто-инъекция на кодовых описаниях задач', () => {
   it.each(tasks.map((task) => [task.key, task] as const))('%s получает непустой контекст', async (_key, task) => {
     const query = kbTaskQuery(task)
