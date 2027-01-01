@@ -702,6 +702,90 @@ describe('operator mode tools', () => {
     expect((await call('site_release', { agentId: 'm6' })).json).toMatchObject({ error: 'site_update_missing' })
   })
 
+  async function shipFixture(options: Partial<OperatorDeps> = {}) {
+    resetOperatorShips()
+    const row = { ...readyRelease(), createdAt: Date.now() + 2_000_000 }
+    vi.spyOn(db.releases, 'listProjectReleases').mockResolvedValue([row])
+    vi.spyOn(db.releases, 'getProjectRelease').mockResolvedValue(row)
+    const exec = vi.fn(async () => ({ exitCode: 0, timedOut: false,
+      output: JSON.stringify({ id: '20261215-221500-42', apps: 'core', running: 'false', exit: '0' }) }))
+    const send = vi.fn(async () => Response.json({ ...row, status: 'queued' }, { status: 202 }))
+    await makeApp({ requireConfirmations: false, shipPollMs: 2, machines: { exec, canUse: async () => true },
+      health: async () => ({ ok: true, version: row.version }), ...options }, new ReleaseBridge(db, 'http://kanban', send))
+    const status = async () => (await call('release_ship_status', { waitSeconds: 0 })).json
+    return { send, status, exec }
+  }
+
+  it('stops at ready without waiting or deploying, including after restart', async () => {
+    const countUserTurns = vi.fn(() => 1)
+    const { send, status } = await shipFixture({ countUserTurns })
+    await call('release_ship', { agentId: 'm2', deploy: false })
+    await vi.waitFor(async () => expect(await status()).toMatchObject({ stage: 'ready', releaseId: 'r1' }))
+    resetOperatorShips()
+    expect(await status()).toMatchObject({ stage: 'ready', releaseId: 'r1' })
+    expect(countUserTurns).not.toHaveBeenCalled()
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it.each(['building', 'waiting-turns'])('cancels during %s and journals the actor', async stage => {
+    let count = 3
+    const { send, status } = await shipFixture({ countUserTurns: () => count, shipPollMs: stage === 'building' ? 100 : 2 })
+    await call('release_ship', { agentId: 'm2' })
+    await vi.waitFor(async () => expect(await status()).toMatchObject({ stage }))
+    expect((await call('release_ship_cancel')).json).toMatchObject({ stage: 'cancelled', cancelledBy: U })
+    count = 0
+    await new Promise(resolve => setTimeout(resolve, 125))
+    expect(await status()).toMatchObject({ stage: 'cancelled' })
+    expect(send).not.toHaveBeenCalled()
+    expect(await db.settings.listOperatorJournal(projectId, 20)).toContainEqual(
+      expect.objectContaining({ tool: 'release_ship_cancel', userId: U, outcome: 'ok' }))
+    resetOperatorShips()
+    expect(await status()).toMatchObject({ stage: 'cancelled', cancelledBy: U })
+  })
+
+  it('publishes the live count and refuses cancellation as soon as the deploy request starts', async () => {
+    let count = 2
+    const countUserTurns = vi.fn(() => count)
+    const { send, status } = await shipFixture({ countUserTurns })
+    let finish!: () => void
+    const pending = new Promise<void>(resolve => { finish = resolve })
+    const respond = send.getMockImplementation()!
+    send.mockImplementationOnce(async () => { await pending; return respond() })
+    await call('release_ship', { agentId: 'm2' })
+    await vi.waitFor(async () => expect(await status()).toMatchObject({ stage: 'waiting-turns', activeTurns: 2 }))
+    expect(countUserTurns).toHaveBeenCalledWith(U)
+    count = 1
+    await vi.waitFor(async () => expect(await status()).toMatchObject({ activeTurns: 1 }))
+    expect(send).not.toHaveBeenCalled()
+    count = 0
+    await vi.waitFor(() => expect(send).toHaveBeenCalledOnce())
+    try {
+      expect(await call('release_ship_cancel')).toMatchObject({ isError: true, json: { stage: 'deploying', error: 'already_deploying' } })
+    } finally { finish() }
+    await vi.waitFor(async () => expect(await status()).toMatchObject({ stage: 'done' }))
+  })
+
+  it.each(['release_ship', 'release_deploy'])('%s waits fifteen minutes and reports the final count', async tool => {
+    let now = Date.now()
+    const countUserTurns = vi.fn(() => 2)
+    const { send, status } = await shipFixture({ countUserTurns, now: () => now })
+    const result = tool === 'release_ship' ? await call(tool, { agentId: 'm2' }) : call(tool, { releaseId: 'r1' })
+    await vi.waitFor(() => expect(countUserTurns).toHaveBeenCalledWith(U))
+    now += 899_999
+    countUserTurns.mockClear().mockReturnValue(1)
+    await vi.waitFor(() => expect(countUserTurns).toHaveBeenCalled())
+    expect(send).not.toHaveBeenCalled()
+    now++
+    if (tool === 'release_ship') {
+      await vi.waitFor(async () => expect(await status()).toMatchObject({ stage: 'done', interruptedTurns: 1 }))
+      resetOperatorShips()
+      expect(await status()).toMatchObject({ stage: 'done', interruptedTurns: 1 })
+    } else {
+      expect((await result).json).toMatchObject({ status: 'queued', interruptedTurns: 1 })
+    }
+    expect(send).toHaveBeenCalledOnce()
+  })
+
   it('releases and deploys in one call and reports the chain until the new version is live', async () => {
     resetOperatorShips()
     const row = { ...readyRelease(), createdAt: Date.now() + 1_000_000 }

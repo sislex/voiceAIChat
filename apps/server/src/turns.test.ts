@@ -1936,6 +1936,24 @@ describe('turns: остановка сервера (flushInterrupted)', () => {
     }
   }
 
+  it('excludes laboratory turns from deployment waits', async () => {
+    const db = new VoiceChatDb(':memory:')
+    await db.identity.createUser(U, '', 'admin')
+    const conv = await db.chat.createConversation(U, 'Lab')
+    const sandbox = await LabEffects.create(conv.id, false, false)
+    const turns = createTurnManager({ db, claude: hanging().client })
+    await db.chat.setConversationExecTarget(U, conv.id, null, null, [], 'claude', 'claude-sonnet-5-6')
+    try {
+      await turns.start({ userId: U, conversationId: conv.id, labRun: true, segments: [{ speakerId: 1, text: 'test' }] })
+      expect(turns.active(U)).toHaveLength(1)
+      expect(turns.countUserTurns('another-operator')).toBe(0)
+    } finally {
+      await turns.flushInterrupted()
+      await sandbox.close(0, async () => {})
+      await db.close()
+    }
+  })
+
   it('частичный текст сохраняется в БД с пометкой interrupted и активностью', async () => {
     const db = new VoiceChatDb(':memory:')
     await db.identity.createUser(U, '', 'admin')
@@ -1946,6 +1964,8 @@ describe('turns: остановка сервера (flushInterrupted)', () => {
 
     // Снапшот активного хода отдаёт активность — счётчик действий переживает reconnect.
     expect(turns.active(U)[0]?.activity).toHaveLength(1)
+    expect(turns.countUserTurns(U)).toBe(0)
+    expect(turns.countUserTurns('another-operator')).toBe(1)
 
     await turns.flushInterrupted()
     expect(cancelled()).toBe(true)

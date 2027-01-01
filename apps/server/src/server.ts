@@ -1565,6 +1565,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     deployTrigger,
     operator: {
       confirmations: operatorConfirmations,
+      countUserTurns: operatorId => turnManager.countUserTurns(operatorId),
       health: healthSnapshot,
       applications: () => applicationVersions.snapshot(),
       repositories: () => readApplicationRepositories(),

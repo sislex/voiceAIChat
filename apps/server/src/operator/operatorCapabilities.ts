@@ -184,15 +184,16 @@ export const OPERATOR_CAPABILITY_SET: ModeCapabilities = {
         }
       ],
       "steps": [
-        "Сразу один вызов release_ship с agentId машины сборки; для Core UI добавь coreUi: true и summary. Предварительные проверки не нужны: цепочка сама остановится при ошибке.",
-        "Спрашивай только release_ship_status, пока stage не станет done или failed. release_train_start, package_release и release_deploy для этого не вызывай.",
+        "Сразу один вызов release_ship с agentId машины сборки; для Core UI добавь coreUi: true и summary. Если просят «не выкладывай», передай deploy: false. Уже запущенную цепочку останови через release_ship_cancel до deploying.",
+        "Спрашивай только release_ship_status, пока stage не станет done, failed, ready или cancelled. release_train_start, package_release и release_deploy для этого не вызывай.",
         "После done: prod_status (новая версия) и prod_smoke."
       ],
-      "done": "stage равен done и prod_smoke прошёл, либо stage равен failed и причина названа",
+      "done": "stage равен done и prod_smoke прошёл, либо ready без выкладки, cancelled по просьбе владельца или failed с указанием причины",
       "skills": [],
       "tools": [
         "release_ship",
         "release_ship_status",
+        "release_ship_cancel",
         "prod_status",
         "prod_smoke"
       ],

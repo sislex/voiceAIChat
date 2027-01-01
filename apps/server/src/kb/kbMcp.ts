@@ -238,7 +238,7 @@ export function registerKbMcp(app: FastifyInstance, opts: RegisterKbMcpOptions):
       const operatorGuard = operatorActor && opts.db && opts.operator
         ? registerOperatorTools(server, { ...opts.operator, localStandAttached: attached, db: opts.db, releaseBridge: opts.releaseBridge }, operatorActor)
         : undefined
-      const canDeployRelease = registerReleaseTools(server, opts.db, entry, opts.releaseBridge, operatorGuard)
+      const canDeployRelease = registerReleaseTools(server, opts.db, entry, opts.releaseBridge, operatorGuard, opts.operator)
       server.registerTool('deploy_prod', {
         description:
           descriptionFor(server, 'builtin.tool.kb.deploy_prod', 'Устаревший production-деплой для незаблокированного admin. Если доступен release_deploy, используй его с releaseId готового выпуска. В режиме оператора может потребоваться confirmationCode.'),

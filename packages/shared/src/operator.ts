@@ -21,6 +21,7 @@ export const OPERATOR_TOOL_POLICY = {
   release_train_start: 'confirm',
   release_ship: 'confirm',
   release_ship_status: 'read',
+  release_ship_cancel: 'act',
   site_release: 'confirm',
   site_release_status: 'read',
   release_train_resume: 'confirm',

@@ -636,13 +636,14 @@ export class TurnProgress {
 
 export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
   progress: TurnProgress
+  countUserTurns(operatorId: string): number
   cancelActive(userId: string, conversationId: string, turnId: string): Promise<void>
 } {
   const listeners = new Set<(m: ServerMessage, ownerUserId: string) => void>()
   const turns = new Map<string, TurnState>()
   // Закрывает async-окно подготовки prompt/вложений до появления TurnState.
   const starting = new Map<string, AbortController | null>()
-  type TurnIdentity = Pick<StartTurnRequest, 'userId' | 'conversationId' | 'messageId'>
+  type TurnIdentity = Pick<StartTurnRequest, 'userId' | 'conversationId' | 'messageId' | 'labRun'>
   const admitting = new Set<TurnIdentity>()
   const saving = new Map<string, TurnIdentity & { turn?: TurnState }>()
   const preparing = new Map<string, Pick<TurnState, 'userId' | 'turnId' | 'stages' | 'partial'> & {
@@ -3927,6 +3928,18 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
     subscribe(listener) {
       listeners.add(listener)
       return () => listeners.delete(listener)
+    },
+    countUserTurns(operatorId) {
+      // As in active(), a conversation can appear in several phases during handoff.
+      const ids = new Set<string>()
+      const include = (request: TurnIdentity) => {
+        if (request.userId !== operatorId && !request.labRun) ids.add(request.conversationId)
+      }
+      for (const turn of turns.values()) include(turn.source)
+      for (const request of admitting) include(request)
+      for (const request of queueStarting.values()) include(request)
+      for (const request of saving.values()) include(request)
+      return ids.size
     },
     active(userId) {
       const pending = new Set<string>()
