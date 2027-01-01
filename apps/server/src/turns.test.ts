@@ -2725,6 +2725,12 @@ describe('turns: MCP-инструменты веб-превью (mcp__browser__*
     expect(rec.last()?.prompt).toContain('browser_capabilities')
     expect(rec.last()?.prompt).toContain('make_preview_link')
     expect(rec.last()?.prompt).toContain('https://example.com/')
+    const prompt = rec.last()?.prompt
+    expect(prompt).not.toContain('Браузер нужен только для просмотра и проверки')
+    expect(prompt).toContain('Файлы самого проекта Make меняй только инструментами make_*')
+    expect(prompt).toContain('На внешних сайтах, в админке и на хостинге выполняй через браузер действия, о которых пользователь попросил или которые разрешил')
+    expect(prompt).toContain('Разрешение действует на всю задачу. Не спрашивай его повторно')
+    expect(prompt).toContain('Для удаления, перезаписи, переключения домена и оплаты требуется отдельное согласие')
     expect(tool.entries).toEqual([{ userId: U, conversationId: reader.id }])
     await turns.idle()
     db.close()

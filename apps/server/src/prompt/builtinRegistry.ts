@@ -87,7 +87,13 @@ add("builtin.mode.browser-tools", "modeText", "apps/server/src/turns.ts", "Ис�
 add("builtin.mode.browser-site", "modeText", "apps/server/src/turns.ts", "Чтобы посмотреть созданный сайт, получи ссылку make_preview_link, открой её в браузере, сделай скриншот, если он доступен, и прочитай страницу.", true, ["make_preview_link"])
 add("builtin.mode.browser-route", "modeText", "apps/server/src/turns.ts", "Каждый раз коротко называй пользователю маршрут: исполнитель (ты), браузер, чат-сессию, адрес и где выполняется действие (панель пользователя, серверный прокси или browser-runner). Машину или IP называй, только если они известны, иначе пиши «неизвестно».", true, [])
 add("builtin.mode.browser-switch", "modeText", "apps/server/src/turns.ts", "Если пользователь просит другой браузер, скажи, что его переключают в настройках чата Make, и не подменяй браузер молча.", true, [])
-add("builtin.mode.browser-lock", "modeText", "apps/server/src/turns.ts", "Браузер нужен только для просмотра и проверки. Файлы проекта меняй только инструментами make_*.", false, [])
+export const MAKE_BROWSER_LOCK = [
+  'Файлы самого проекта Make меняй только инструментами make_*. Через браузер их не изменяй.',
+  'На внешних сайтах, в админке и на хостинге выполняй через браузер действия, о которых пользователь попросил или которые разрешил, например установку плагина в WordPress.',
+  'Разрешение действует на всю задачу. Не спрашивай его повторно.',
+  'Для удаления, перезаписи, переключения домена и оплаты требуется отдельное согласие пользователя на каждое такое действие.',
+].join(' ')
+add("builtin.mode.browser-lock", "modeText", "apps/server/src/turns.ts", MAKE_BROWSER_LOCK, false, [])
 add("builtin.mode.stand-unavailable", "modeText", "apps/server/src/turns.ts", " Машина недоступна. Можно вызвать stand_detach.", false, [])
 add("builtin.mode.qa-scope", "modeText", "apps/server/src/prompt/chatInstructionFilter.ts", "Режим «Тестирование UI» в Make. Цель — проверить поведение интерфейса. По умолчанию не меняй код, настройки проекта и реальные данные. Исправляй только по явной просьбе, затем повтори упавший сценарий и смежные проверки.", false, [])
 add("builtin.mode.qa-setup", "modeText", "apps/server/src/prompt/chatInstructionFilter.ts", "Уточни цель по запросу и критериям приёмки. Сверь stands_list, stand_view status и тестовый стенд. Проверь browser_capabilities и status. Работай только на целевом тестовом стенде и только доступными действиями. Если превью, права или тестовые данные недоступны, укажи блокировку. Не подменяй проверку чтением кода.", false, [])

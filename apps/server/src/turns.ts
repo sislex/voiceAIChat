@@ -1,6 +1,7 @@
 import { guardStudioTurn, recordStudioFailure } from './studio/safety.js'
 import { boundedActivity, liveActivity } from './activityBounds.js'
 import { channels, observeCatalog } from './studio/itemDiscovery.js'
+import { MAKE_BROWSER_LOCK } from './prompt/builtinRegistry.js'
 import { Builtins, loadBuiltins, pinBuiltinTools } from './prompt/builtinItems.js'
 import { PlanJournal } from './roles/journal.js'
 import { requestMaterial } from './roles/worker.js'
@@ -3984,6 +3985,6 @@ export function makeBrowserPromptBlock(browser: MakeBrowserSession, builtin?: (i
     builtin?.('builtin.mode.browser') ?? 'Для чтения содержимого достаточно read; для проверки интерфейса используй скриншот, консоль и ошибки. Если действие упало по технической причине, скажи об этом и предложи переключить движок в чате Web Reader.',
     (builtin?.('builtin.mode.browser-route') ?? 'Каждый раз коротко называй пользователю маршрут: исполнитель (ты), браузер, чат-сессию, адрес и где выполняется действие (панель пользователя, серверный прокси или browser-runner). Машину или IP называй, только если они известны, иначе пиши «неизвестно».'),
     (builtin?.('builtin.mode.browser-switch') ?? 'Если пользователь просит другой браузер, скажи, что его переключают в настройках чата Make, и не подменяй браузер молча.'),
-    'Браузер нужен только для просмотра и проверки. Файлы проекта меняй только инструментами make_*.'
+    MAKE_BROWSER_LOCK,
   ].join('\n')
 }

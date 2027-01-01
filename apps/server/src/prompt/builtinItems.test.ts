@@ -24,6 +24,16 @@ it('indexes the Core catalog and validates every editable default', () => {
   expect(counts).toEqual({ instruction: 55, modeText: 81, dispatcherPrompt: 9, toolDescription: 101 })
 })
 
+it('keeps the Make browser permission rule locked in the mode catalog', () => {
+  const id = 'builtin.mode.browser-lock'
+  expect(registry.get(id)).toMatchObject({
+    kind: 'modeText',
+    editable: false,
+    defaultText: expect.stringContaining('Разрешение действует на всю задачу'),
+  })
+  expect(new Builtins().text(id)).toContain('отдельное согласие пользователя на каждое такое действие')
+})
+
 it('preserves empty-store strings for chat, QA and dispatch', () => {
   const set = new Builtins()
   expect(set.text('builtin.message')).toBe(USER_MESSAGE_MARK)
