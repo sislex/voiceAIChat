@@ -345,7 +345,7 @@ services:
   # (docs/plans/kanban-service.md). Профиль `kanban`: включается вместе с VC_KANBAN_MODE=remote
   # у ядра. Том данных общий — скриншоты QA и вложения читаются с /data напрямую, как у Make.
   kanban:
-    image: ${SISLEXA_KANBAN_IMAGE:-ghcr.io/sislex/sislexa-kanban:c5224ba8272d8c48a9dd6a5fae3b9ded83340bcc}
+    image: ${SISLEXA_KANBAN_IMAGE:-ghcr.io/sislex/sislexa-kanban:12a434ae9ce8e1da5457a4eec9efb9afba380341}
     profiles: ["kanban"]
     mem_limit: 1g
     depends_on:
