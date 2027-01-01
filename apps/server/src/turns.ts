@@ -268,7 +268,7 @@ export interface TurnManagerDeps {
   /** Why the preview panel of a conversation cannot act now; undefined when it answers. */
   previewState?: (userId: string, conversationId: string) => Promise<{ problem?: string; fact?: string } | undefined>
   /** Резолв id вложения → локальный путь либо уже прочитанные байты с машины. */
-  resolveUpload?: (id: string, userId: string, options?: { conversationId: string; storageTools: boolean }) => string | LlmAttachment | null | undefined | Promise<string | LlmAttachment | null | undefined>
+  resolveUpload?: (id: string, userId: string, options?: { conversationId: string; storageTools: boolean; remoteFiles?: boolean }) => string | LlmAttachment | null | undefined | Promise<string | LlmAttachment | null | undefined>
   /** Короткоживущий контекст вложений для бинарного remote:image. */
   remoteFileTool?: {
     register(token: string, attachments: Array<{ path: string; name: string; uploadId?: string; dataBase64: string }>, scope?: import('./mcp/remoteScreenMcp.js').ScreenTurn): void
@@ -1421,7 +1421,10 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
     }
     const attachmentSource = req.labRun ? req.attachmentSource : undefined
     const readAttachments = (ids?: string[]) => prepare('вложения', Promise.all((ids ?? []).map(async (uploadId) => ({
-      uploadId, attachment: await loadAttachment(deps.resolveUpload?.(uploadId, userId, { conversationId: attachmentSource ?? conversationId, storageTools: chatFilesEnabled }))
+      uploadId, attachment: await loadAttachment(deps.resolveUpload?.(uploadId, userId, {
+        conversationId: attachmentSource ?? conversationId, storageTools: chatFilesEnabled,
+        remoteFiles: Boolean(target && deps.agents && deps.mcpBaseUrl && deps.remoteFileTool && !makeChat)
+      }))
     }))))
     const httpFiles = req.reservedTurnId ? await readAttachments(req.attachments) : undefined
     if (httpFiles?.some(file => !file.attachment)) throw Error('Вложение недоступно')
@@ -2093,13 +2096,14 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
     }
     let remote: { mcpUrl: string; agentName: string; policySummary?: string } | undefined
     let remoteHint = ''
+    const remoteFiles = loadedAttachments.flatMap(({ uploadId, attachment }) => attachment
+      ? [{ uploadId, path: attachment.serverPath, name: attachment.runnerName, dataBase64: attachment.dataBase64 }] : [])
     const needsMakeRemote = !flow || ((flow.kind === 'make' || flow.kind === 'sequence') &&
       (!flow.lean || loadedAttachments.length > 0 || /машин|remote|вложен|перенес|скопируй/i.test(flow.tasks.join(' ')) ||
         [...requiredContext].some(id => id.startsWith('mcp-remote-'))))
     if (workspaceMode && makeChat && needsMakeRemote && deps.remoteFileTool && deps.mcpBaseUrl) {
       remoteFileToken = randomUUID()
-      deps.remoteFileTool.register(remoteFileToken, loadedAttachments.flatMap(({ uploadId, attachment }) => attachment
-        ? [{ uploadId, path: attachment.serverPath, name: attachment.runnerName, dataBase64: attachment.dataBase64 }] : []), { userId, conversationId })
+      deps.remoteFileTool.register(remoteFileToken, remoteFiles, { userId, conversationId })
       remote = {
         mcpUrl: deps.mcpBaseUrl + '&make=1&conv=' + encodeURIComponent(conversationId) +
           '&turn=' + encodeURIComponent(turnId) + '&files=' + encodeURIComponent(remoteFileToken) +
@@ -2127,9 +2131,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
       const otherMachines = projectMachines.filter((m) => m.agentId !== target).map((m) => m.name)
       remoteFileToken = deps.remoteFileTool ? randomUUID() : null
       if (remoteFileToken) {
-        deps.remoteFileTool!.register(remoteFileToken, attachments.map((item) => ({
-          path: item.serverPath, name: item.runnerName, dataBase64: item.dataBase64
-        })), { userId, conversationId, screenAgentId: target })
+        deps.remoteFileTool!.register(remoteFileToken, remoteFiles, { userId, conversationId, screenAgentId: target })
       }
       const remoteCwd = stand?.folder ?? conv?.workdir ?? projectMachines.find(m => m.agentId === target)?.path
       snapshotRoot = remoteCwd

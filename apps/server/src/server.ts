@@ -61,7 +61,7 @@ import { type ImageRetouchRequest, type ImageRetouchResult, type ArtifactPublish
 import type { ServerConfig } from './config.js'
 import { attachWs, type WsHandlers } from './ws.js'
 import { VoiceChatDb } from './db/database.js'
-import { readFile as readSnapshotFile } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import { fileInfo } from './turnSnapshots.js'
 import { isChatHttps, registerHttpTurns } from './routes/httpTurns.js'
 import { registerRest } from './routes/rest.js'
@@ -1022,7 +1022,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
           const file = await target.storage.readFile(owner, target.spaceId, target.path)
           return fileInfo(id, Buffer.from(file.bytes))
         }
-        if (!upload.agentId) return fileInfo(id, await readSnapshotFile(upload.path))
+        if (!upload.agentId) return fileInfo(id, await readFile(upload.path))
         const file = await agentRegistry.fsRead(upload.agentId, upload.path)
         return fileInfo(id, file.dataBase64 == null ? null : Buffer.from(file.dataBase64, 'base64'))
       } catch (error) {
@@ -2298,7 +2298,13 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
         const file = await fileStorage.readFile(upload.ownerId, upload.storage.spaceId, upload.storage.path)
         return { serverPath: upload.path, runnerName: upload.name, dataBase64: Buffer.from(file.bytes).toString('base64'), preserveServerPath: true }
       }
-      if (!upload.agentId) return upload.path
+      if (options && upload.conversationId && upload.conversationId !== options.conversationId) return null
+      if (!upload.agentId) {
+        if (!options?.remoteFiles) return upload.path
+        // The MCP broker knows the Core path and original name, not a runner-local copy.
+        const bytes = await readFile(upload.path).catch(() => null)
+        return bytes && { serverPath: upload.path, runnerName: upload.name, dataBase64: bytes.toString('base64'), preserveServerPath: true }
+      }
       try {
         const file = await agentRegistry.fsRead(upload.agentId, upload.path)
         if (!file.dataBase64) return null

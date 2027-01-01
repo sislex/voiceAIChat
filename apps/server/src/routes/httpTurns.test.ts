@@ -331,6 +331,47 @@ it.each(['personal', 'project'])('delivers a server upload in a %s chat and reco
   ])
 })
 
+it('reads a Core upload through the active workspace turn on a shared project machine', async () => {
+  const machine = await projectWithSharedMachine()
+  await h.db.chat.setConversationExecTarget(h.U, id, machine.id, '/project', undefined, 'claude', 'haiku')
+  await h.db.chat.setConversationAssistantMode(h.U, id, 'workspace')
+  await h.db.chat.setConversationProcessing(h.U, id, 'normal')
+  expect(await h.db.machines.listAgents(h.U)).toEqual([])
+  const fsRead = vi.spyOn(h.agentRegistry, 'fsRead').mockRejectedValue(Error('machine file missing'))
+  const response = await upload(id)
+  expect(response.statusCode, response.body).toBe(200)
+  const file = response.json()
+  expect(file.agentId).toBeUndefined()
+  const accepted = await post('workspace', { text: 'Read this', attachments: [file.id] })
+  expect(accepted.statusCode, accepted.body).toBe(202)
+  await vi.waitFor(() => expect(send).toHaveBeenCalledOnce())
+  const [request, handlers] = send.mock.calls[0]!
+  const url = new URL(request.remote!.mcpUrl)
+  expect(url.searchParams.get('agent')).toBe(machine.id)
+  expect(request.prompt).toContain(file.path)
+  async function read(path: string, endpoint = url) {
+    const call = await h.app.inject({
+      method: 'POST', url: endpoint.pathname + endpoint.search,
+      headers: { accept: 'application/json, text/event-stream' },
+      payload: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'read', arguments: { path } } }
+    })
+    expect(call.statusCode, call.body).toBe(200)
+    return call.json().result
+  }
+  for (const path of [file.path, file.name, file.id]) {
+    expect(await read(path), path).toMatchObject({ content: [{ text: expect.stringContaining('HTTP attachment contents') }] })
+  }
+  expect(fsRead).not.toHaveBeenCalled()
+  expect(request.attachments).toMatchObject([{ serverPath: file.path, preserveServerPath: true }])
+  const wrongChat = new URL(url)
+  wrongChat.searchParams.set('conv', (await h.db.chat.createConversation(h.U)).id)
+  expect((await read(file.path, wrongChat)).isError).toBe(true)
+  await handlers.onDone('Read')
+  expect((await read(file.path)).isError).toBe(true)
+  expect(fsRead).not.toHaveBeenCalled()
+  expect(await h.db.machines.canUseAgent(h.U, machine.id)).toBe(false)
+})
+
 it('does not send a partial request if an uploaded file disappears', async () => {
   const response = await upload(id)
   expect(response.statusCode, response.body).toBe(200)

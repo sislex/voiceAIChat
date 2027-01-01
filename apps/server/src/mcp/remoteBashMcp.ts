@@ -606,6 +606,8 @@ export function registerRemoteBashMcp(
               // An attachment of the current turn is addressed by the path printed in the prompt
               // (`storage:<space>/<path>` with file storage) and lives outside any machine cwd.
               const requested = path.trim()
+              if (!planCopy && req.query.files && context && (!conversationId || context.scope(req.query.files)?.conversationId !== conversationId))
+                throw Error('Attachment context unavailable')
               const attachment = (!planCopy && req.query.files && fileContexts ? fileContexts(req.query.files) ?? [] : []).find((item) =>
                 item.uploadId === requested || item.path === requested || item.name === requested || imageName(item.path) === requested)
               if (attachment) {

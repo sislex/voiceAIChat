@@ -1830,7 +1830,7 @@ describe('turns: вложения для удалённого исполните
     expect(rec.last()?.prompt).toContain(remote.serverPath)
     expect(rec.last()?.attachments).toEqual([remote])
     expect(rec.last()?.remote?.mcpUrl).toMatch(/agent=.*&files=/)
-    expect(registered).toEqual([{ path: remote.serverPath, name: remote.runnerName, dataBase64: remote.dataBase64 }])
+    expect(registered).toEqual([{ uploadId: 'a1', path: remote.serverPath, name: remote.runnerName, dataBase64: remote.dataBase64 }])
     await turns.idle()
     db.close()
   })
