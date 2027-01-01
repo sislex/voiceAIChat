@@ -1922,7 +1922,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     if (historyEnabled || chatFilesEnabled) {
       historyToolGrantId = randomUUID()
       historyMcpUrl = `${deps.historyMcpBaseUrl}&turn=${encodeURIComponent(historyToolGrantId)}`
-      deps.historyTool!.register(historyToolGrantId, { userId, conversationId, ...(chatFilesEnabled ? { filesOnly: true, output: chatOutput } : {}) })
+      deps.historyTool!.register(historyToolGrantId, { userId, conversationId, ...(chatFilesEnabled ? { filesOnly: true, output: chatOutput }
+        : conv?.assistantMode === 'operator' ? { look: true, output: chatOutput } : {}) })
     }
     // Инструменты веб-превью (mcp__browser__*) — вне ветки `remote`: действия
     // выполняет браузер пользователя, машина-агент для них не нужна. Токен подписан

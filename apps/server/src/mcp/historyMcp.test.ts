@@ -64,6 +64,26 @@ describe('history MCP data adapter', () => {
     } finally { historyTurnBroker.unregister('look-test'); await app.close() }
   })
 
+  it('adds the look to an operator turn beside the history tools and to no other workspace turn', async () => {
+    const db = await database()
+    const conv = await db.chat.createConversation('alice', 'operator')
+    const app = Fastify()
+    registerHistoryMcp(app, { db, secret: 'secret', storage: {} as FileStorageService, machines: { isOnline: () => false } as unknown as MachinesService })
+    const url = await app.listen({ port: 0, host: '127.0.0.1' })
+    const names = async (turn: string) => {
+      const response = await fetch(url + '/mcp/history?k=secret&turn=' + turn, { method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }) })
+      return ((await response.json()) as { result: { tools: Array<{ name: string }> } }).result.tools.map(tool => tool.name).sort()
+    }
+    historyTurnBroker.register('operator-look', { userId: 'alice', conversationId: conv.id, look: true })
+    historyTurnBroker.register('plain-turn', { userId: 'alice', conversationId: conv.id })
+    try {
+      expect(await names('operator-look')).toEqual(['history_get', 'history_search', 'machine_look'])
+      expect(await names('plain-turn')).toEqual(['history_get', 'history_search'])
+    } finally { historyTurnBroker.unregister('operator-look'); historyTurnBroker.unregister('plain-turn'); await app.close() }
+  })
+
   it('searches only the scoped conversation and returns newest published matches first', async () => {
     const db = await database()
     const first = await db.chat.createConversation('alice', 'first')
