@@ -4,6 +4,7 @@ import sharp from 'sharp'
 import { z } from 'zod'
 import { allowsRemoteScreen } from '@voicechat/shared'
 import { executeMedia } from '../agents/remoteMedia.js'
+import { MediaFailure } from '../agents/mediaError.js'
 import { executeScreen } from '../agents/remoteScreen.js'
 import type { VoiceChatDb } from '../db/database.js'
 import type { MachinesService } from '../machines/service.js'
@@ -32,6 +33,9 @@ export const senseReasons: Record<string, string> = {
   device_missing: 'На компьютере нет такого устройства.',
   browser_missing: 'Для камеры и микрофона на компьютере нужен браузер Chrome или Edge.',
   camera_no_frames: 'Камера не даёт изображения. Проверьте, что она не закрыта и не занята другой программой.',
+  camera_busy: 'Камера занята другой программой. Закройте Teams, Zoom или другое приложение с камерой и повторите.',
+  camera_unchanged_frames: 'Камера всё время отдаёт один и тот же кадр. Проверьте, открыта ли шторка, не выключена ли камера клавишей и не занята ли она другой программой.',
+  media_failed: 'Компьютер не смог выполнить действие.',
   media_timeout: 'Компьютер не ответил вовремя.',
   screen_timeout: 'Компьютер не ответил вовремя.',
   screen_failed: 'Не удалось снять экран.'
@@ -106,6 +110,12 @@ export async function machineLook(ports: Ports, scope: LookScope,
   } catch (error) {
     const code = error instanceof Error ? error.message : ''
     if (code === 'screen_failed') throw new Error(await screenFailure(ports, actor, agent.id))
-    throw new Error(senseReasons[code] ?? 'Не удалось получить снимок.')
+    const reason = senseReasons[code] ?? 'Не удалось получить снимок.'
+    if (code === 'media_failed' && error instanceof MediaFailure) {
+      const { stage, browserError } = error.diagnostics
+      const details = [stage && `stage=${stage}`, browserError && `browserError=${browserError}`].filter(Boolean).join(', ')
+      throw new Error(reason + (details ? ` (${details})` : ''))
+    }
+    throw new Error(reason)
   }
 }
