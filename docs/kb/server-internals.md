@@ -4183,7 +4183,7 @@ What each stage of this mode takes and returns. A stage gets nothing else; the s
 
 | Stage | Input | Answer | When the answer is refused |
 |---|---|---|---|
-| Choice (`shadowDispatch`) | request, last 4 messages, names of modes and skills, limits | JSON `ShadowChoice`; unknown ids dropped | asked once more, then the ordinary route |
+| Choice (`shadowDispatch`) | request, last 4 messages, names of modes and skills, scenarios with their conditions, limits | JSON `ShadowChoice`; unknown ids dropped; a chosen scenario always goes to one worker with its full text | asked once more, then the ordinary route |
 | Page check (`pageCheckStage`) | request, page or stand, login, limits, up to 2 skills | `result` with a verdict in the first line, or `needs_input` | the report goes to the ordinary route |
 | Search in code (`answerFromCode`, `changeCode`) | question, map of files, found lines | JSON with paths and line ranges; the server reads the source itself | the ordinary route |
 | Change (`changeCode`) | request, context, source of the places | edit blocks, `НУЖНО:` or `ИТОГ:`; types and tests run by the server | one repair, then the ordinary route with a note |

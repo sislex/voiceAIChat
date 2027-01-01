@@ -49,6 +49,19 @@ describe('dispatcher in the shadow', () => {
     expect(parseShadowChoice('{"path":"worker","skills":["ghost","d","a","c","b"]}', wide)).toMatchObject({ skills: ['d', 'a', 'c'] })
   })
 
+  it('offers the scenarios with their whole condition and gives the work of one to a worker', () => {
+    const scenario = { id: 'cards', title: 'Карточки', when: 'просят завести карточки, ' + 'а'.repeat(200) + ' не для одной', steps: ['secret step'], done: '', skills: ['page'], tools: [], models: [] }
+    const wide = { ...input, mode: { ...input.mode!, capabilities: { ...input.mode!.capabilities!, scenarios: [scenario] } } } as unknown as ShadowInput
+    expect(shadowPrompt(wide)).toContain('- cards: Карточки — ' + scenario.when)
+    expect(shadowPrompt(wide)).not.toContain('secret step')
+    expect(shadowPrompt(input)).not.toContain('Scenarios of')
+    const parts = '"parts":["a","b","c"],"data":["board"]'
+    // The skill comes with the scenario, and a planner would not know its steps.
+    expect(parseShadowChoice(`{"path":"plan","scenario":"cards","skills":["page"],${parts}}`, wide)).toMatchObject({ path: 'worker', scenario: 'cards', skills: [] })
+    expect(parseShadowChoice(`{"path":"worker","scenario":"cards",${parts}}`, wide)).toMatchObject({ path: 'worker' })
+    expect(parseShadowChoice(`{"path":"plan","scenario":"ghost",${parts}}`, wide)).toEqual(expect.not.objectContaining({ scenario: expect.anything() }))
+  })
+
   it('drops unknown ids and refuses an answer without a route', () => {
     expect(parseShadowChoice(ANSWER, input)).toMatchObject({ path: 'worker', mode: 'm2', skills: [], data: ['open_page'], history: 'recent' })
     expect(parseShadowChoice('{"path":"guess","history":"none"}', input)).toBeNull()
