@@ -560,5 +560,9 @@ and `kb_usage_sections`, so past weeks are covered; nothing extra is written.
 The outcome of a search comes from the next requests of the same turn: `not_found` (empty), `opened` (a returned
 document was opened, with its position), `wrong` (a document outside the results was opened), `repeated` (another
 search with other words) and `unknown` (no further request: the excerpts were enough or the model went elsewhere).
-Empty searches get a reason from the query: identifier, one word, no project, no match. Time is split by the
-`semantic` match type, the sign that a model reordered the results.
+Empty searches get a reason from the query: identifier, one word, no project, no match. Time is reported for searches,
+opened documents and the automatic context.
+
+Known defect, measured on 2027-01-01: on production `LlmKbReranker` calls the runner without a user, the runner falls
+back to a profile whose Codex login expired, and the error is swallowed. Project searches therefore wait 2-3 s for an
+unchanged order; no stored result has carried `semantic` since 2026-09-03. Stands pass a user and do reorder.

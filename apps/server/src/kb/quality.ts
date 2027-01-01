@@ -11,9 +11,8 @@ export interface KbQualityRow {
   tokens: number
   durationMs: number | null
   createdAt: number
-  /** Returned documents in order, with the sign of reordering by a model. */
+  /** Returned documents in order. */
   documents: string[]
-  semantic: boolean
 }
 
 const percentile = (values: number[], share: number) => {
@@ -82,9 +81,9 @@ export function kbQuality(rows: KbQualityRow[], from: number, to: number, trunca
   const tokens = (source: string) => rows.reduce((sum, row) => sum + (row.source === source ? row.tokens : 0), 0)
   return {
     from, to, truncated, totals,
-    timing: { model: timing(searches.filter(row => row.semantic)), plain: timing(searches.filter(row => !row.semantic)) },
+    timing: { search: timing(searches), document: timing(documents), automatic: timing(auto) },
     automatic: { count: auto.length, delivered: delivered.length,
-      searchedAnyway: delivered.filter(row => row.turnId && searched.has(row.turnId)).length, medianMs: timing(auto).medianMs },
+      searchedAnyway: delivered.filter(row => row.turnId && searched.has(row.turnId)).length },
     documents: { count: documents.length, missing: documents.filter(row => row.status !== 'delivered').length },
     tokens: { automatic: tokens('auto'), search: tokens('tool_search'), document: tokens('tool_document'), topics: tokens('tool_topics') },
     days: [...days].sort(([a], [b]) => a.localeCompare(b)).map(([day, list]) => {
