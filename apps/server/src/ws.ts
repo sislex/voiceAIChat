@@ -120,7 +120,15 @@ export async function attachWs(socket: WebSocket, handlers: WsHandlers, options:
   // Preserve the authenticated connection context for attachment reads during turns.
   socket.on('message', AsyncResource.bind(receive))
   for (const [data, isBinary] of options.initialFrames ?? []) receive(data, isBinary)
+  // Transport-only frame. Never queue it behind application events or broadcast it.
+  const heartbeat = setInterval(() => {
+    if (!overflowed && socket.readyState === socket.OPEN && socket.bufferedAmount === 0) {
+      socket.send(JSON.stringify({ t: 'heartbeat' } satisfies ServerMessage))
+    }
+  }, 15_000)
+  heartbeat.unref()
   socket.on('close', () => {
+    clearInterval(heartbeat)
     void initialization.then(() => handlers.onClose?.(ctx))
       .catch(err => console.error('[ws] close handler failed:', err instanceof Error ? err.message : String(err)))
   })

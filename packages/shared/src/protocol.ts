@@ -1029,6 +1029,7 @@ export type ClientMessage =
 
 /** server → client. */
 export type ServerMessage =
+  | { t: 'heartbeat' }
   | import('./browserWindow').BrowserWindowStatusFrame
   | { t: 'chat.ready'; snapshot: import('./chatContract').ChatConnectionSnapshot }
   | { t: 'chat.settings.updated'; settings: import('./chatContract').ChatSettingsSnapshot }
@@ -1206,6 +1207,7 @@ export const CLIENT_MESSAGE_TYPES: ClientMessageType[] = [
 ]
 
 export const SERVER_MESSAGE_TYPES: ServerMessageType[] = [
+  'heartbeat',
   'browser.window.status',
   'chat.ready',
   'chat.settings.updated',

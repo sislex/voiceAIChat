@@ -2,6 +2,44 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { WebSocket } from 'ws'
 import { attachWs } from './ws.js'
+import { EventEmitter } from 'node:events'
+
+it('sends heartbeat every 15 seconds per open socket, skips buffered ticks and clears each timer on close', async () => {
+  vi.useFakeTimers()
+  try {
+    const connect = async () => {
+      const socket = Object.assign(new EventEmitter(), { OPEN: 1, readyState: 1, bufferedAmount: 0, send: vi.fn() })
+      await attachWs(socket as unknown as WebSocket, {})
+      return socket
+    }
+    const first = await connect()
+    vi.advanceTimersByTime(5_000)
+    const second = await connect()
+    vi.advanceTimersByTime(9_999)
+    expect(first.send).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    expect(first.send.mock.calls).toEqual([['{"t":"heartbeat"}']])
+    expect(second.send).not.toHaveBeenCalled()
+
+    second.bufferedAmount = 1
+    vi.advanceTimersByTime(5_000)
+    second.bufferedAmount = 0
+    vi.advanceTimersByTime(10_000)
+    expect(first.send).toHaveBeenCalledTimes(2)
+    expect(second.send).not.toHaveBeenCalled()
+    first.emit('close')
+    expect(vi.getTimerCount()).toBe(1)
+    vi.advanceTimersByTime(5_000)
+    expect(second.send.mock.calls).toEqual([['{"t":"heartbeat"}']])
+    second.readyState = 2
+    vi.advanceTimersByTime(15_000)
+    expect(second.send).toHaveBeenCalledTimes(1)
+    second.emit('close')
+    expect(vi.getTimerCount()).toBe(0)
+  } finally {
+    vi.useRealTimers()
+  }
+})
 
 it('rechecks delegated output and never delivers unscoped binary output', async () => {
   const socket = fakeSocket()

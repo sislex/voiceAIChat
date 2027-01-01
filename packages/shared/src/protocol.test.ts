@@ -2,6 +2,11 @@ import { describe, it, expect } from 'vitest'
 import { CLIENT_MESSAGE_TYPES, REST, SERVER_MESSAGE_TYPES, type ClientMessage, type ServerMessage } from './protocol'
 import type { TurnMeta } from './types'
 
+it('registers heartbeat only as a server frame', () => {
+  expect(SERVER_MESSAGE_TYPES).toContain('heartbeat')
+  expect(CLIENT_MESSAGE_TYPES).not.toContain('heartbeat')
+})
+
 it('supports legacy sends and saved answers alongside full plan snapshots', () => {
   const send: ClientMessage = { t: 'claude.send', conversationId: 'c', segments: [] }
   const meta: TurnMeta = { turnId: 't' }

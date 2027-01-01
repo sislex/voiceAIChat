@@ -130,10 +130,19 @@ test('exact published transport adapter traverses Core WS dispatch, reconnects a
     await until(() => received.length === 3)
     assert.deepEqual(received.map(message => message.t), ['claude.send', 'claude.queue.edit', 'claude.cancel'])
     assert.deepEqual(received[0].attachments, ['attachment-id'])
+    // The pinned adapters must ignore unknown frames and continue dispatching in order.
+    const wire = []
+    const unsubscribe = transport.subscribe(event => {
+      if (event.type === 'message') wire.push(event.message.t)
+    })
+    contexts[0].send({ t: 'heartbeat' })
     contexts[0].send({ t: 'claude.token', conversationId: 'shared', delta: 'stream' })
     contexts[0].send({ t: 'claude.queue', conversationId: 'shared', items: [], paused: false })
     contexts[0].send({ t: 'claude.error', conversationId: 'other-resource', message: 'scoped' })
-    await until(() => events.length === 4)
+    await until(() => wire.length === 4)
+    unsubscribe()
+    assert.deepEqual(wire, ['heartbeat', 'claude.token', 'claude.queue', 'claude.error'])
+    assert.deepEqual(other, events)
     assert.deepEqual(events.slice(1), [['token', 'stream', 'shared'], ['queue', 'shared', []], ['error', 'scoped', 'other-resource']])
     adapter.dispose(); const count = events.length
     await transport.disconnect(); assert.throws(() => second.turn.cancel('shared'), /not ready/)
