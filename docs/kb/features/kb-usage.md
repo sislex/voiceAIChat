@@ -153,9 +153,7 @@ building this list. Each handler checks its own disable flag before calling
 neither a usage record nor an empty-search gap. This is separate from the removed
 Core `db/repos/kbHit.ts` calculation described below.
 
-Automatic context uses lexical-only retrieval in `packages/knowledge/src/autoContext.ts`;
-explicit tool search can still invoke the reranker. Usage accounting remains tied
-to delivered sections and injected text, not the presence of a reranker call.
+Automatic context and explicit search use the same lexical retrieval without a model.
 
 Auto-context, task-query parsing, the turn-token broker and read-only MCP tool
 definitions now live in `packages/knowledge/src`; Core's `kb/autoContext.ts` and
@@ -563,6 +561,16 @@ search with other words) and `unknown` (no further request: the excerpts were en
 Empty searches get a reason from the query: identifier, one word, no project, no match. Time is reported for searches,
 opened documents and the automatic context.
 
-Known defect, measured on 2027-01-01: on production `LlmKbReranker` calls the runner without a user, the runner falls
-back to a profile whose Codex login expired, and the error is swallowed. Project searches therefore wait 2-3 s for an
-unchanged order; no stored result has carried `semantic` since 2026-09-03. Stands pass a user and do reorder.
+### Search comparison of 2027-01-01
+
+The same 1294 documents, 239 past queries with a known opened document, and 349 past queries that had returned nothing.
+
+| | exact tokens | word forms and identifier parts |
+|---|---|---|
+| old empty queries still empty | 58 % | 7 % |
+| needed document in the first 4 / 8 | 59.4 / 75.7 % | 61.5 / 73.2 % |
+| median time of one search | 71 ms | 13 ms |
+
+The set favours exact tokens: only documents that the old search had shown could be opened. The best section of every
+document comes first; without this rule the last figure is 70.3 %. The LLM reranker is gone: it had failed silently
+since 2026-09-03, cost 2-5 s per call, and the needed document was among the first 4 in 93 % of opened cases without it.

@@ -211,9 +211,6 @@ import { createLocalKbRpc } from './kb/rpc.js'
 import { kbViewOf } from './kb/access.js'
 import { KbResearchManager } from './kb/research.js'
 import type { KnowledgeBaseService } from './kb/types.js'
-import { LlmKbReranker } from './kb/reranker.js'
-import { GuardedKbReranker } from './kb/guardedReranker.js'
-import { DISPATCHER_DEFAULT_MODEL, DISPATCHER_FALLBACK_MODEL } from './prompt/dispatcher.js'
 import { createKbUsageTracker, type KbUsageTracker } from './kb/usage.js'
 import { ReleaseBridge } from './kb/releaseMcp.js'
 import { OperatorConfirmations, type OperatorDeps } from './operator/operatorMcp.js'
@@ -1149,11 +1146,6 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
       frames.publish(await clientEvent(db, userId, { t: 'chat.conversation', conversation }), userId)
     }
   })
-  const reranker = opts.config.chatTextOnly === true || opts.config.kbRerankProvider === 'disabled'
-    ? undefined
-    : new GuardedKbReranker(new LlmKbReranker(await (opts.config.kbRerankProvider === 'claude' ? claude : codex),
-      // Choosing sections from a list needs no large model; without a name the runner took its default, a costlier one.
-      (opts.config.kbRerankProvider === 'claude' ? DISPATCHER_FALLBACK_MODEL : DISPATCHER_DEFAULT_MODEL).split(':')[1]))
   // Файловые темы docs/kb — раздел «Использование» (общий для всех); поверх них
   // ScopedKnowledgeBase добавляет статьи из БД (персональные и проектные) и
   // решает, что кому видно.
@@ -1163,7 +1155,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     credentials: opts.kbCredentials ?? gitStoreCredentials(opts.config.githubToken),
     refreshMs: opts.config.kbRefreshMs,
     managedByEnv: opts.config.kbModules !== undefined
-  }, reranker)
+  })
   if (fileKb instanceof ModuleKnowledgeBaseService) {
     // Owner modules clone and index GitHub repositories; tests and local servers skip them unless enabled.
     if (opts.config.kbOwnerModules) {
@@ -1173,7 +1165,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     fileKb.start()
     app.addHook('onClose', async () => fileKb.close())
   }
-  const kb = new ScopedKnowledgeBase(fileKb, db, reranker)
+  const kb = new ScopedKnowledgeBase(fileKb, db)
   app.decorate('kbRpc', createLocalKbRpc(kb, db, opts.config.kbToolEnabled))
   // Телеметрия обращений к БЗ: одна на процесс (как реестр ходов) — её события
   // рассылаются всем соединениям пользователя, а строки живут в БД.
