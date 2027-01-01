@@ -1,5 +1,6 @@
 import sharp from 'sharp'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { MediaFailure } from '../agents/mediaError.js'
 import type { VoiceChatDb } from '../db/database.js'
 import type { MachinesService } from '../machines/service.js'
 import { LOOKS_PER_TURN, machineLook, type LookScope } from './machineLook.js'
@@ -71,6 +72,26 @@ describe('machineLook', () => {
     const p = ports([{ id: 'a', name: 'ПК', policy: { remoteMedia: media } }])
     p.remoteMedia.mockRejectedValueOnce(new Error('camera_no_frames'))
     await expect(machineLook(p.ports, scope(), { source: 'camera' })).rejects.toThrow('Камера не даёт изображения')
+  })
+
+  it.each([
+    ['camera_busy', 'Камера занята другой программой. Закройте Teams, Zoom или другое приложение с камерой и повторите.'],
+    ['camera_unchanged_frames', 'Камера всё время отдаёт один и тот же кадр. Проверьте, открыта ли шторка, не выключена ли камера клавишей и не занята ли она другой программой.'],
+    ['media_failed', 'Компьютер не смог выполнить действие.']
+  ] as const)('explains %s', async (code, reason) => {
+    const p = ports([{ id: 'a', name: 'ПК', policy: { remoteMedia: media } }])
+    p.remoteMedia.mockRejectedValueOnce(new MediaFailure(code))
+    await expect(machineLook(p.ports, scope(), { source: 'camera' })).rejects.toThrow(reason)
+  })
+
+  it.each([
+    ['camera_open', 'NotReadableError', 'stage=camera_open, browserError=NotReadableError'],
+    ['frame_read', undefined, 'stage=frame_read'],
+    [undefined, 'TimeoutError', 'browserError=TimeoutError']
+  ])('includes available safe diagnostics for media_failed', async (stage, browserError, details) => {
+    const p = ports([{ id: 'a', name: 'ПК', policy: { remoteMedia: media } }])
+    p.remoteMedia.mockRejectedValueOnce(new MediaFailure('media_failed', stage, browserError))
+    await expect(machineLook(p.ports, scope(), { source: 'camera' })).rejects.toThrow(`Компьютер не смог выполнить действие. (${details})`)
   })
 
   it('names the reason of a failed screenshot for the right system', async () => {

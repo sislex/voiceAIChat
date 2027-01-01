@@ -94,7 +94,7 @@ it('rejects negative and malformed media.result frames without leaking agent dat
   expect(JSON.stringify(await h.db.machines.listMachineCommands(id))).not.toContain('private')
 })
 
-it.each(['permission_pending', 'permission_denied', 'device_missing', 'browser_missing', 'camera_no_frames', 'camera_busy', 'media_failed'])('preserves %s from agent through registry and REST', async code => {
+it.each(['permission_pending', 'permission_denied', 'device_missing', 'browser_missing', 'camera_no_frames', 'camera_unchanged_frames', 'camera_busy', 'media_failed'])('preserves %s from agent through registry and REST', async code => {
   await policy(all)
   override = {ok:false,error:'private device details',code}
   for (const response of [
