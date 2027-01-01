@@ -1,11 +1,11 @@
 ---
-title: kb-search-without-model
+title: kb-search-restored-until-plan
 date: 2027-01-01
 machine: alexeys-macbook-air-2
 author: alexeyrozhnov
 ---
 
-# kb-search-without-model
+# kb-search-restored-until-plan
 
 ## Что сделано
 

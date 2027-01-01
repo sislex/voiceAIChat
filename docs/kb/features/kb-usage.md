@@ -153,7 +153,9 @@ building this list. Each handler checks its own disable flag before calling
 neither a usage record nor an empty-search gap. This is separate from the removed
 Core `db/repos/kbHit.ts` calculation described below.
 
-Automatic context and explicit search use the same lexical retrieval without a model.
+Automatic context uses lexical-only retrieval in `packages/knowledge/src/autoContext.ts`;
+explicit tool search can still invoke the reranker. Usage accounting remains tied
+to delivered sections and injected text, not the presence of a reranker call.
 
 Auto-context, task-query parsing, the turn-token broker and read-only MCP tool
 definitions now live in `packages/knowledge/src`; Core's `kb/autoContext.ts` and
@@ -560,3 +562,7 @@ document was opened, with its position), `wrong` (a document outside the results
 search with other words) and `unknown` (no further request: the excerpts were enough or the model went elsewhere).
 Empty searches get a reason from the query: identifier, one word, no project, no match. Time is reported for searches,
 opened documents and the automatic context.
+
+Known defect, measured on 2027-01-01: on production `LlmKbReranker` calls the runner without a user, the runner falls
+back to a profile whose Codex login expired, and the error is swallowed. Project searches therefore wait 2-3 s for an
+unchanged order; no stored result has carried `semantic` since 2026-09-03. Stands pass a user and do reorder.

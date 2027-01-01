@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, realpathSync, renameSync, writeFileSync } from '
 import { join } from 'node:path'
 import { readKbSources as readSources, type KbSource } from '../../../../packages/knowledge/src/sources.js'
 import type { KbGit } from '../../../../packages/knowledge/src/ports.js'
+import type { KbSemanticReranker } from './types.js'
 import { kbFiles } from './files.js'
 export { repositoryKey, type KbSource, type ModuleState } from '../../../../packages/knowledge/src/sources.js'
 const execute = promisify(execFile)
@@ -86,14 +87,14 @@ export class ModuleKnowledgeBaseService extends Engine {
       reconcileOwnerModules(this, readFileSync(this.ownerMap, 'utf8'))
     ).finally(() => { this.reconciliation = undefined })
   }
-  constructor(options: { root: string; dataDir: string; sources?: KbSource[]; credentials?: KbCredentials; refreshMs?: number; managedByEnv?: boolean; ownerMap?: string }) {
+  constructor(options: { root: string; dataDir: string; sources?: KbSource[]; credentials?: KbCredentials; refreshMs?: number; managedByEnv?: boolean; ownerMap?: string }, reranker?: KbSemanticReranker) {
     super({ ...options, sources: options.sources ?? readKbSources(options.dataDir), files: kbFiles, git: createKbGit(options.dataDir, options.credentials),
       writeSources: (sources) => {
         const file = join(options.dataDir, 'kb-modules.json')
         mkdirSync(options.dataDir, { recursive: true })
         writeFileSync(file + '.tmp', JSON.stringify(sources, null, 2) + '\n')
         renameSync(file + '.tmp', file)
-      } })
+      } }, reranker)
     this.ownerMap = options.ownerMap ?? fileURLToPath(new URL('../../../../docs/kb/modules.md', import.meta.url))
     this.managedByEnv = options.managedByEnv ?? false
   }

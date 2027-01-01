@@ -742,13 +742,18 @@ The `LlmRequest`/`LlmClient` contract is in `packages/shared/src/llm.ts`.
 Core фиксирует оба значения до старта хода и передаёт исполнителю.
 `apps/server/src/claude/types.ts` остался реэкспортом общего контракта.
 
-**Одноразовые вызовы без разговора** идут через `LlmClient.send` с `sessionId: null`, `permissionMode: 'plan'`,
-`executionDisabled: true` и ждут единственный `onDone`. Бывший пользовательский помощник формулировки больше не
-регистрируется сервером: `POST /api/prompt/suggest` отвечает 404. База знаний модели не вызывает.
+**Одноразовые вызовы без разговора.** KB-reranker (`kb/reranker.ts`) вызывает
+`LlmClient.send` напрямую с `sessionId: null`, `permissionMode: 'plan'`,
+`executionDisabled: true` и ждёт единственный `onDone`. Бывший пользовательский
+помощник формулировки больше не регистрируется сервером:
+`POST /api/prompt/suggest` отвечает 404; внутреннее применение
+`permissionMode` одноразовыми вызовами сохранено.
 
 **Public text-only auxiliary boundary.** With trusted server configuration
-`VC_CHAT_TEXT_ONLY=true`, Core does not construct the conversation-summary service. Knowledge base search
-never calls a model in any configuration.
+`VC_CHAT_TEXT_ONLY=true`, Core does not construct the semantic KB reranker or
+the conversation-summary service. File and scoped KB searches, auto-context,
+KB MCP and internal KB RPC remain lexical; even an explicit
+`VC_KB_RERANK_PROVIDER=codex` or `claude` cannot enable an unaccounted model call.
 Previously stored summaries remain readable. Explicit summary refresh returns
 its existing 503 unavailable response; the automatic forty-message threshold
 cannot dispatch a summary model. Project research, image retouch, Image Studio

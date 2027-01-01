@@ -606,7 +606,7 @@ to start without its Billing dependency instead of silently using legacy
 unaccounted turns. Once configured, Billing failures already deny admission.
 
 The same trusted text-only policy also disables auxiliary model work that has
-no Billing admission: automatic/manual conversation
+no Billing admission: semantic KB reranking, automatic/manual conversation
 summaries, project research, image retouch/Image Studio generation, and the
 Anthropic-compatible gateway. KB lexical search and stored summary reads remain
 available. Explicit runner/backend settings cannot re-enable these features in

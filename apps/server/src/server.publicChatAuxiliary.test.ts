@@ -42,8 +42,8 @@ async function fixture(textOnly: boolean | undefined, env: Record<string, string
   return { app, db, requests, retouch, headers, manager: manager! }
 }
 
-it('answers ambiguous public KB queries without a model', async () => {
-  const f = await fixture(true)
+it.each([undefined, 'codex', 'claude'])('keeps ambiguous public KB queries lexical with reranker override %s', async provider => {
+  const f = await fixture(true, provider ? { VC_KB_RERANK_PROVIDER: provider } : {})
   for (const name of ['visitor', 'admin']) {
     const response = await f.app.inject({ url: '/api/kb/search?q=garden', headers: f.headers(name) })
     expect(response.statusCode).toBe(200)
@@ -60,10 +60,11 @@ it('answers ambiguous public KB queries without a model', async () => {
   expect(f.requests).toEqual([])
 })
 
-it.each([false, undefined])('searches the knowledge base without a model when the trusted public policy is %s', async policy => {
+it.each([false, undefined])('retains semantic KB ranking when the trusted public policy is %s', async policy => {
   const f = await fixture(policy)
   expect((await f.app.inject({ url: '/api/kb/search?q=garden', headers: f.headers() })).json()).toHaveLength(2)
-  expect(f.requests).toEqual([])
+  expect(f.requests).toHaveLength(1)
+  expect(f.requests[0]?.model).toBe('gpt-6-luna')
 })
 
 it('runs only the selected model for an ambiguous public chat and never auto-summarizes forty messages', async () => {
@@ -155,7 +156,7 @@ it('does not spend on ambiguous auto-KB before a real daily-budget admission den
     return Response.json({ error: 'daily_user_budget_exhausted' }, { status: 403 })
   })
   vi.spyOn(BillingSessions.prototype, 'authorization').mockReturnValue('Bearer synthetic-session')
-  const f = await fixture(true, {}, {
+  const f = await fixture(true, { VC_KB_RERANK_PROVIDER: 'codex' }, {
     codex: new RemoteLlmClient({ kind: 'codex', baseUrl: 'https://runner.invalid', fetchImpl: runnerFetch }),
     billingTransport: { url: 'https://billing.invalid', environmentId: 'synthetic', fetchImpl: billingFetch }
   })

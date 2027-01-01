@@ -71,15 +71,6 @@ describe('Markdown index', () => {
     expect(results[0].matchTypes).toContain('symbol')
   })
 
-  it('matches word forms and the parts of an identifier, and shows the matching place', async () => {
-    const indexed = indexBody(meta, '# Документ\n\nВведение.\n\n## Цены\n\n' + 'Вводный текст. '.repeat(60) + 'Лимиты бесплатного тарифа задаёт siteTariffs.')
-    for (const query of ['лимитов', 'тарифы', 'site tariff', 'siteTariffs']) {
-      const [first] = await searchDocuments([indexed], { query })
-      expect(first?.heading, query).toBe('Цены')
-      expect(first!.excerpt, query).toContain('siteTariffs')
-    }
-  })
-
   it('не объявляет файловую статью свежей только из-за updated во frontmatter', () => {
     const path = '/repo/docs/kb/topic.md'
     const files: KbFiles = {

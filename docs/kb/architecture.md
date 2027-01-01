@@ -545,7 +545,7 @@ the owner service. See [LLM runners](features/llm-runners.md).
 
 `buildServer()` creates `RemoteLlmClient` when `VC_LLM_RUNNER_URL` or a
 provider-specific endpoint is configured. Otherwise `unconfiguredLlmClient()`
-reports unavailable execution. Turn and prompt-suggester consumers
+reports unavailable execution. Turn, prompt-suggester and KB-reranker consumers
 use the same `LlmClient` interface.
 
 ## Один backend, два клиентских хоста

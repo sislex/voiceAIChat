@@ -16,6 +16,11 @@ export interface KbView {
   scope?: KbScope
   /** Фильтр проекта; должен быть среди projectIds, иначе выдача пустая. */
   projectId?: string | null
+  /**
+   * Skip the LLM reranker and keep the lexical order. Automatic context injection sets it: the
+   * reranker is a separate model run of several seconds in front of every turn.
+   */
+  lexicalOnly?: boolean
 }
 
 /** Вид по умолчанию: только общий раздел «Использование». */
@@ -31,3 +36,5 @@ export interface KnowledgeBaseService {
   search(request: KbSearchRequest, view?: KbView): Promise<KbSearchResult[]>
   context(query: string, budget?: number, view?: KbView): Promise<KbContextBundle>
 }
+export interface KbRerankCandidate { chunkId: string; title: string; heading: string; excerpt: string }
+export interface KbSemanticReranker { rerank(query: string, candidates: KbRerankCandidate[], limit: number): Promise<string[]> }

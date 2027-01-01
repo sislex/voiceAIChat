@@ -57,8 +57,7 @@ describe('B01 RPC contract against the embedded knowledge package', () => {
   it('enforces ownership, live project membership and argument validation', async () => {
     const doc = await rpc('write', { scope: 'user', title: 'PrivateWidget', body: 'PrivateWidget' }, 'admin')
     expect(await rpc('document', { id: doc.id, userId: 'admin' }, 'bob')).toBeNull()
-    // The shared topic matches by the word «widget»; the article of another owner must stay invisible.
-    expect(await rpc('search', { query: 'PrivateWidget', userId: 'admin', projectIds: ['forged'] }, 'bob')).toMatchObject([{ documentId: 'core:topic.md', scope: 'usage' }])
+    expect(await rpc('search', { query: 'PrivateWidget', userId: 'admin', projectIds: ['forged'] }, 'bob')).toEqual([])
     await expect(rpc('write', { id: doc.id, scope: 'user', title: 'Stolen', body: '' }, 'bob')).rejects.toMatchObject({ statusCode: 403 })
     await expect(rpc('delete', { id: doc.id }, 'bob')).rejects.toMatchObject({ statusCode: 403 })
     await expect(rpc('write', { scope: 'usage', title: 'Global', body: '' }, 'bob')).rejects.toMatchObject({ statusCode: 403 })
