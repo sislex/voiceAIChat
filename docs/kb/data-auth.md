@@ -1330,6 +1330,12 @@ Task preview settings reuse the CI browser-settings JSON record; no schema migra
 
 ## Схема
 
+The `conversations.cli_folder` integer defaults to 0 in both the schema and
+the migration for existing databases. `db/repos/chat.ts` maps it to
+`Conversation.cliFolder` and updates it with the execution settings when
+supplied. `cliFolderForConversation` reads the saved machine and directory
+only for enabled conversations.
+
 `ChatRepo.labAcceptanceExperiments` scopes both ID lookup and paged reads to the user unless the caller has admin access. Pages contain up to 50 experiments ordered by creation time and ID.
 
 The chat repository owns `turn_stages`, `builtin_revisions`, `studio_usage_turns`

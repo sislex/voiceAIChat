@@ -1558,6 +1558,13 @@ tools, thinking, prompt caching, SSE и beta-заголовки. Backend — л�
 
 ## Проброс Bash на машину пользователя
 
+For [CLI folder chats](machines.md#cli-folder-mode), the remote MCP bridge
+applies the saved machine and folder to `read`, `edit`, `grep` and machine
+image reads. Image lookup skips the project directory fallback. Recursive
+search uses `find -P` to pass only regular files to grep, so it does not
+follow nested symlinks. Turn attachments keep their own lookup rules.
+The folder check does not apply to `bash`.
+
 In a Lab rehearsal the gateway simulates shell calls even when the variant
 names a machine. An ordinary Lab run can forward a shell call only with an
 explicit matching target. A stage replay receives no remote endpoint.

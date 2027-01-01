@@ -1032,6 +1032,21 @@ Remote-MCP кроме `bash` предоставляет модели специ�
 дыры — модель начнёт обходить его окольными путями. Гейт работает и в фазе
 плана, и в fix-loop, потому что живёт в самом инструменте `bash`.
 
+## CLI folder mode
+
+For a conversation with `cliFolder: true`, machine file tools use the saved
+`execTarget` and `workdir`. A project machine, an extra checkout root or a
+different turn directory cannot expand that access. Terminal commands retain
+their usual machine policy and can change directories.
+
+Core checks the requested path before asking the agent to run the fixed Node.js
+validator in `apps/server/src/mcp/cliFolder.ts`. On the machine, it resolves the
+real directory and the nearest existing path component. This permits new files
+and links that resolve inside the folder. Dangling links and targets outside
+the folder fail validation. Core checks containment again on the returned
+canonical paths. Validation needs Node.js on the machine and runs separately
+from the subsequent file operation.
+
 ## Выбор машины для чата
 
 Machine selection, project machine lookup and project copy synchronization

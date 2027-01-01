@@ -56,6 +56,12 @@ unique source size from repeated estimates, while `task.totalTokens` includes
 output. `TurnSnapshotAfter.context` is optional so earlier snapshots remain
 readable. See the [REST contract](protocol.md#turn-context-quality).
 
+## CLI folder contract
+
+`Conversation` in `types.ts` and the `conversations:setExecTarget` argument
+in `ipc.ts` include the optional boolean `cliFolder`. See the
+[REST setting](protocol.md#cli-folder-setting) for validation and defaults.
+
 ## Studio built-in text and snapshot contracts
 
 Shared exports `builtinItems.ts`, `blockOrder.ts`, `dispatchDecision.ts`,

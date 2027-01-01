@@ -172,6 +172,16 @@ Under `/api/studio/releases/:modeId`, the system-administrator who owns a shared
 
 A plan fixes the candidate and control users, staged audience sizes, minimum sample, regression limits, and rollback-or-close policy before launch. Expansion requires enough completed candidate and control results for the current stage. Isolation stops assignment immediately. Rollback restores a compatible previous revision or closes the release; resume requires a newer mode revision and a matching successful Lab run performed after the stop. See [server behavior](server-internals.md#studio-shared-mode-change-management).
 
+## CLI folder setting
+
+`PATCH /api/conversations/:id` accepts a boolean `cliFolder`. To enable it,
+supply or retain an explicit machine ID and absolute `workdir`. Core returns
+400 for an invalid flag or missing folder configuration and 403 if
+`canUseAgent` denies the machine in this conversation. The PATCH response
+and the conversation in GET expose the saved flag. Send `false` to disable it.
+In this mode `GET /api/conversations/:id/agents-chain` only checks the
+working directory's own `AGENTS.md`.
+
 ## Conversation assistant mode
 
 `POST /api/studio/stages/add-to-cart` accepts `StudioCartRequest` and returns `StudioCartDecision`. Without `operationId` it plans only. Ambiguity returns `clarify` with an empty stage list. A UUID requests execution, which requires a configured provider. Unavailable modes and projects return HTTP 403 with an `error` code (`cart_mode_unavailable` or `cart_project_unavailable`). Missing project or edit grants return `cart_projects_disabled` or `cart_edit_disabled`. Only owners may edit (`cart_edit_requires_owner`). Text-only execution returns 403 `cart_text_only`. A provider declining the operation yields 403 `cart_context_unavailable`. A missing provider yields 503 `cart_execution_disabled`. An explicit store plan ignores the project selection. See [server behavior](server-internals.md#mode-capabilities-instructions-skills-scenarios-dispatcher-2026-12-25).
