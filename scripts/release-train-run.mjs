@@ -489,12 +489,6 @@ export function concreteAdapter({ repository, directory, pushLog = undefined, en
     const cwd = join(workspace, owner ? `owner-${index}` : 'core')
     const result = name => journal.results[`owner-${index}-${name}`]
     const lock = json(join(repository, 'deploy/tools.lock.json'))
-    if (action === 'readiness') {
-      await checkPreflight()
-      await preflightRead('/branches')
-      await withDocker(async () => {})
-      return
-    }
     if (action === 'prepare') {
       await clone(`https://github.com/${owner.repository}.git`, owner.source, cwd)
       if (journal.fromDev && retry && !Object.hasOwn(journal.results, `owner-${index}-publish`)) {
@@ -761,13 +755,17 @@ export function concreteAdapter({ repository, directory, pushLog = undefined, en
       if (!slug) throw Error('Core GitHub remote required')
       return merge(slug, 'dev', journal.results.pin, journal.core.main)
     }
-    if (action === 'preflight') {
+    if (action === 'readiness' || action === 'preflight') {
       await checkPreflight()
       const rows = await preflightRead('/branches')
-      const branches = Array.isArray(rows) ? rows : rows.branches
+      const branches = Array.isArray(rows) ? rows : rows?.branches
+      if (!Array.isArray(branches)) throw Error('Invalid Release Center branch list')
       const versions = branches.map(row => row.version).filter(version => /^\d+\.\d+\.\d+$/.test(version))
       versions.sort((a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); return x[0] - y[0] || x[1] - y[1] || x[2] - y[2] })
-      return { version: nextPatch(versions.at(-1) ?? json(join(cwd, 'package.json')).version) }
+      const base = action === 'readiness' ? repository : cwd
+      const version = nextPatch(versions.at(-1) ?? json(join(base, 'package.json')).version)
+      if (action === 'readiness') await withDocker(async () => {})
+      return { version }
     }
     const version = journal.results.preflight?.version, branch = `release/${version}`
     if (action === 'branch') {

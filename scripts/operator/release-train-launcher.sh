@@ -70,11 +70,16 @@ launch() {
 }
 
 train() {
-  set -a; . "$CONFIG"; set +a
+  set -a; . "$CONFIG" || return 5; set +a
   export RELEASE_CENTER_TOKEN="$(cat $HOME/.sislexa/config/core/api.token)"
   cd "${CORE_CHECKOUT:-$HOME/.sislexa/worktrees/core-pub}" || return 5
   git fetch -q origin && git checkout -q --detach origin/dev || return 6
-  node scripts/release-train.mjs run --apps "$1" --from-dev --no-tests | tee /dev/stderr | grep -q 'Release train .*: completed'
+  setopt localoptions pipefail
+  node scripts/release-train.mjs run --apps "$1" --from-dev --no-tests | awk '
+    { print; fflush() }
+    /^Release train .*: completed$/ { completed = 1 }
+    END { exit !completed }
+  '
 }
 
 # Resolve the CLI UUID only from the failed job on this machine. A retry of
@@ -266,7 +271,7 @@ if len(ids) == 1: print(ids.pop())
       fi
       json id "$ID" kind resume running "$RUNNING" exit "$EXIT" reason "$REASON"
     else
-      EVENTS=$(grep -E '^RELEASE (docker (starting|started|retained|stopped)|reuse [a-z0-9,-]+ [0-9]+\.[0-9]+\.[0-9]+)$' "$LOGS/$ID.log" | cut -c1-256 | tail -32)
+      EVENTS=$(grep -E '^RELEASE (docker (starting|started|failed|retained|stopped)|reuse [a-z0-9,-]+ [0-9]+\.[0-9]+\.[0-9]+)$' "$LOGS/$ID.log" | cut -c1-256 | tail -32)
       json id "$ID" running "$RUNNING" exit "$EXIT" events "$EVENTS" tail "$(status_tail | redact)"
     fi ;;
   *) json error usage; exit 2 ;;

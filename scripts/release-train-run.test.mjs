@@ -438,6 +438,21 @@ function seedMake(repository, commit) {
     put(join(repository, file), { packages })
 }
 
+test('readiness checks the Release Center and registry before any mutation', async t => {
+  const f = fixture(t)
+  const journal = createJournal(f.plan, { apps: ['core'], fromDev: true }, f.repository)
+  const check = overrides => concreteAdapter({ ...f, ...overrides })('readiness', null, journal)
+  await assert.rejects(check({ fetcher: async () => Response.json({ ok: false }) }), /preflight blocked/)
+  await assert.rejects(check({ fetcher: async () => Response.json({ ok: true }) }), /branch list/)
+  await assert.rejects(check({ run: async (binary, args) => {
+    assert.equal(binary, 'docker')
+    assert.equal(args[0], 'login')
+    throw Error('registry denied')
+  } }), /registry denied/)
+  assert.deepEqual(await check({}), { version: '1.0.1' })
+  assert.ok(f.calls.every(call => call.method === 'GET' || (call.binary === 'docker' && call.args[0] === 'login')))
+})
+
 function fixture(t, realGit = true, application = 'identity') {
   const image = `ghcr.io/sislex/${application === 'make' ? 'make-api' : application}`
   const directory = mkdtempSync(join(process.env.DELIVERY_ATTEMPT_ROOT ? join(process.env.DELIVERY_ATTEMPT_ROOT, 'tmp') : tmpdir(), 'train-run-'))

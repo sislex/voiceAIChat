@@ -815,7 +815,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
       const job = jobOf(await launcher(state.agentId!, ['status', state.trainId!]).catch(() => reply({})))
       state.updatedAt = Date.now()
       if (typeof job.events === 'string') for (const event of job.events.split('\n')) {
-        const docker = /^RELEASE docker (starting|started|retained|stopped)$/.exec(event)
+        const docker = /^RELEASE docker (starting|started|failed|retained|stopped)$/.exec(event)
         if (docker) {
           state.docker = docker[1]
           if (state.docker === 'started') state.dockerStarted = true

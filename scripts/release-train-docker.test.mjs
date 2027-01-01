@@ -27,12 +27,15 @@ for (const scenario of ['off', 'already running', 'start fails', 'build fails', 
       if (key === 'docker buildx' && scenario === 'buildx') return 'Running'
       return ''
     }
+    const events = []
     const job = withTrainDaemon(async () => {
       calls.push('publish')
       if (scenario === 'build fails') throw Error('build failed')
-    }, run, () => {}, '')
+    }, run, event => events.push(event), '')
+
     if (scenario.endsWith('fails')) await assert.rejects(job, /failed/)
     else await job
+    if (scenario === 'start fails') assert.deepEqual(events, ['RELEASE docker starting', 'RELEASE docker failed'])
     assert.equal(calls.includes('publish'), scenario !== 'start fails')
     assert.equal(calls.includes('colima start'), scenario !== 'already running')
     assert.equal(calls.includes('colima stop'), ['off', 'build fails'].includes(scenario))

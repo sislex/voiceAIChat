@@ -54,16 +54,45 @@ function coreUiJob(t, scenario) {
   `)
   // Invoke the same synchronous job body without the detached watcher.
   const source = readFileSync(launcher, 'utf8').split('case "${1:-}" in')[0]
-  const result = spawnSync('zsh', ['-fc', source + '\ncore_ui summary'], {
+  const ship = scenario.startsWith('ship')
+  if (ship) {
+    mkdirSync(join(home, '.sislexa/config/core'), { recursive: true })
+    writeFileSync(join(home, '.sislexa/config/release-train.env'), 'RELEASE_CENTER_PROJECT_ID=test')
+    writeFileSync(join(home, '.sislexa/config/core/api.token'), 'test')
+    mkdirSync(join(home, 'scripts'))
+    writeFileSync(join(home, 'scripts/release-train-run.mjs'), `
+      export async function runOperatorUi(apps, publish) {
+        if (apps !== 'kanban' || process.env.RELEASE_CENTER_TOKEN !== 'test') throw Error('invalid inputs')
+        console.log('RELEASE docker starting')
+        if (process.env.CASE === 'ship-blocked') throw Error('Docker unavailable')
+        await publish('1.5.128')
+      }
+    `)
+  }
+  const command = ship ? 'ship_ui kanban summary' : 'core_ui summary'
+  const result = spawnSync('zsh', ['-fc', source + '\n' + command], {
     env: { HOME: home, PATH: bin + ':' + process.env.PATH, GH_TOKEN: 'test', CORE_CHECKOUT: home, CASE: scenario },
     encoding: 'utf8',
   })
   const events = readFileSync(join(home, 'events'), 'utf8').trim().split('\n')
+  if (scenario === 'ship-blocked') {
+    assert.ok(!events.some(e => /publish|pin|vendor:/.test(e)))
+    return { ...result, events }
+  }
   assert.deepEqual(events.filter(e => e.startsWith('publish ')), ['publish 1.5.128 1.5.129 summary'])
   assert.equal(events.filter(e => e === 'fetch origin').length, 1)
   assert.ok(!events.some(e => /reset|--force|update-ref/.test(e)))
   return { ...result, events }
 }
+
+test('ship-ui invokes the publisher only after the selected train passes readiness', t => {
+  const blocked = coreUiJob(t, 'ship-blocked')
+  assert.notEqual(blocked.status, 0)
+  assert.match(blocked.stderr, /Docker unavailable/)
+  const ready = coreUiJob(t, 'ship-ready')
+  assert.equal(ready.status, 0, ready.stderr)
+  assert.equal(ready.events.at(-1), 'run -s vendor:publish')
+})
 
 test('Core UI continues the original pin after one verified dev fetch retry', t => {
   const result = coreUiJob(t, 'match')

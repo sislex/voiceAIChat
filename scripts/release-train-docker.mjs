@@ -63,14 +63,19 @@ export async function withTrainDaemon(build, run = command, report = console.log
   try { info() } catch {
     const profiles = lines(run('colima', ['list', '--json'])).flatMap(line => JSON.parse(line))
     const profile = profiles.find(row => row.name === 'default')
-    if (profile && profile.status?.toLowerCase() !== 'stopped') throw Error('Docker unreachable with active Colima profile')
+    if (profiles.some(row => !row.name) || (profile && profile.status?.toLowerCase() !== 'stopped')) throw Error('Docker unreachable with active Colima profile')
     report('RELEASE docker starting')
-    run('colima', ['start'])
-    report('RELEASE docker started')
     let id
     try {
+      run('colima', ['start'])
       id = info()
       if (!id) throw Error('Docker unavailable after Colima start')
+    } catch (error) {
+      report('RELEASE docker failed')
+      throw error
+    }
+    report('RELEASE docker started')
+    try {
       return await build()
     } finally {
       try {
@@ -78,7 +83,7 @@ export async function withTrainDaemon(build, run = command, report = console.log
         const endpoint = docker('context', 'inspect', '--format', '{{.Endpoints.docker.Host}}')
         if (!/^unix:\/\/.*\/\.colima\/default\/docker\.sock$/.test(endpoint)
           || (host && host !== endpoint)
-          || (id && info() !== id) || docker('ps', '-q')
+          || info() !== id || docker('ps', '-q')
           || /\b(?:docker(?:-buildx)?\s+(?:(?:buildx|compose)\s+)?(?:build|bake)|buildctl\s+build)\b/.test(run('ps', ['-axo', 'command=']))
           || /running|pending/i.test(docker('buildx', 'history', 'ls', '--format', '{{.Status}}'))) {
           report('RELEASE docker retained')
