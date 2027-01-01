@@ -12,7 +12,8 @@ const identifier = (value: unknown) => typeof value === 'string' && !!value.trim
 function valid(body: HttpTurnRequest) {
   return body && typeof body.text === 'string' && (body.text.trim() || body.attachments?.length)
     && Object.keys(body).every(k => ['text', 'attachments', 'execTarget', 'answerQuestionId', 'queueOnly'].includes(k))
-    && (body.attachments === undefined || Array.isArray(body.attachments) && body.attachments.every(identifier))
+    && (body.attachments === undefined || Array.isArray(body.attachments) && body.attachments.every(identifier)
+      && new Set(body.attachments).size === body.attachments.length)
     && (body.execTarget == null || identifier(body.execTarget))
     && (body.answerQuestionId === undefined || identifier(body.answerQuestionId))
     && (body.queueOnly === undefined || typeof body.queueOnly === 'boolean')
@@ -27,12 +28,14 @@ interface Dependencies {
   publish(userId: string, conversationId: string, message: Message): Promise<void>
 }
 
+export function isChatHttps(req: FastifyRequest, proxy?: string): boolean {
+  return req.protocol === 'https' || (!!proxy && req.raw.socket.remoteAddress === proxy
+    && req.headers['x-forwarded-proto'] === 'https')
+}
+
 export function registerHttpTurns(app: FastifyInstance, deps: Dependencies) {
   const { db, turns, uploads } = deps
-  function secure(req: FastifyRequest) {
-    return req.protocol === 'https' || (deps.httpsProxy && req.raw.socket.remoteAddress === deps.httpsProxy
-      && req.headers['x-forwarded-proto'] === 'https')
-  }
+  const secure = (req: FastifyRequest) => isChatHttps(req, deps.httpsProxy)
 
   app.get<{ Params: { id: string; turnId: string }; Querystring: { after?: string; waitMs?: string } }>(
     REST.conversationTurn(':id', ':turnId').replaceAll('%3A', ':'), async (req, reply) => {
@@ -129,10 +132,11 @@ export function registerHttpTurns(app: FastifyInstance, deps: Dependencies) {
       for (const uploadId of attachments) {
         const file = uploads.get(uploadId)
         if (!file || file.ownerId !== userId || file.tenantId && file.tenantId !== tenantId ||
-            file.conversationId && file.conversationId !== conversationId)
+            file.conversationId !== conversationId)
           return reply.code(404).send({ error: 'attachment_not_found' })
-        const { path, name, mimeType, size } = file
-        files.push({ uploadId, path, name, mimeType, size })
+        const { path, name, mimeType, size, agentId, storage } = file
+        files.push({ uploadId, path, name, mimeType, size, agentId, storage,
+          ...(storage && { origin: 'attached', thumbnailAvailable: storage.thumbnailAvailable }) })
       }
       const receipt = { conversationId, messageId: randomUUID(), turnId: randomUUID() }
       const message = await db.chat.reserveHttpTurn(userId, receipt, keyHash, bodyHash, text,

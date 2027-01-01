@@ -1,6 +1,8 @@
+import { unlink } from 'node:fs/promises'
 import { get as httpGet } from 'node:http'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { REST, type LlmClient } from '@voicechat/shared'
+import { signToken } from '@sislexa/identity/server/users/accounts'
 import { TurnProgress } from '../turns.js'
 import { setupRestHarness } from './restHarness.js'
 
@@ -115,6 +117,77 @@ it('enforces TLS, token scopes, ownership and input checks before writing', asyn
   id = (await h.db.chat.createConversation('other')).id
   expect((await post('a')).statusCode).toBe(404)
   expect(send).not.toHaveBeenCalled()
+})
+
+function upload(conversationId: string | undefined, bearer = token, proto = 'https', remoteAddress = '127.0.0.1') {
+  return h.app.inject({ method: 'POST', url: REST.uploads, remoteAddress,
+    headers: { authorization: 'Bearer ' + bearer, 'x-forwarded-proto': proto },
+    payload: { conversationId, name: 'note.txt', mimeType: 'text/plain',
+      dataBase64: Buffer.from('HTTP attachment contents').toString('base64') } })
+}
+
+it('delivers an HTTPS upload to the model and records its metadata exactly once', async () => {
+  await h.db.chat.setConversationAssistantMode(h.U, id, 'chat')
+  await h.db.chat.setConversationProcessing(h.U, id, 'normal')
+  const response = await upload(id)
+  expect(response.statusCode, response.body).toBe(200)
+  const file = response.json()
+  const body = { text: 'Read this', attachments: [file.id] }
+  const accepted = await post('file', body)
+  expect(accepted.statusCode, accepted.body).toBe(202)
+  expect(send.mock.calls[0]![0].prompt).toContain('HTTP attachment contents')
+  await send.mock.calls[0]![1].onDone('Read')
+  expect((await post('file', body)).json()).toEqual(accepted.json())
+  expect((await post('file', { ...body, attachments: [] })).statusCode).toBe(409)
+  expect(send).toHaveBeenCalledTimes(1)
+  expect((await h.db.chat.listMessages(h.U, id))[0]?.attachments).toMatchObject([
+    { uploadId: file.id, path: file.path, name: 'note.txt', mimeType: 'text/plain', size: file.size }
+  ])
+})
+
+it('does not send a partial request if an uploaded file disappears', async () => {
+  const response = await upload(id)
+  expect(response.statusCode, response.body).toBe(200)
+  const file = response.json()
+  await unlink(file.path)
+  const body = { text: 'Read this', attachments: [file.id] }
+  const rejected = await post('gone', body)
+  expect(rejected.statusCode, rejected.body).toBe(422)
+  expect(rejected.body).not.toContain(file.path)
+  expect((await post('gone', body)).json()).toEqual(rejected.json())
+  expect(send).not.toHaveBeenCalled()
+})
+
+it('requires a full token, trusted HTTPS and an owned conversation for personal uploads', async () => {
+  for (const bearer of [await issue('read'), await issue('models')])
+    expect((await upload(id, bearer)).statusCode).toBe(403)
+  expect((await upload(id, token, 'http')).statusCode).toBe(403)
+  expect((await upload(id, token, 'https', '192.0.2.1')).statusCode).toBe(403)
+  expect((await upload(undefined)).statusCode).toBe(400)
+  expect((await upload((await h.db.chat.createConversation('other')).id)).statusCode).toBe(404)
+  expect(await h.db.chat.listUploadRecords()).toEqual([])
+})
+
+it('rejects invalid batches before reserving a message and keeps legacy session uploads available', async () => {
+  await h.db.identity.createUser('other', '', 'developer')
+  const other = signToken({ name: 'other', role: 'developer' }, h.SECRET)
+  const own = await upload(id)
+  const unbound = await upload(undefined, h.token, 'http')
+  const another = await upload((await h.db.chat.createConversation(h.U)).id)
+  const foreign = await upload((await h.db.chat.createConversation('other')).id, other)
+  for (const result of [own, unbound, another, foreign]) expect(result.statusCode, result.body).toBe(200)
+  const valid = own.json().id
+  for (const bad of ['missing', '../note.txt', unbound.json().id, another.json().id, foreign.json().id]) {
+    const response = await post('batch', { text: '', attachments: [valid, bad] })
+    expect(response.statusCode).toBe(404)
+    expect(response.json()).toEqual({ error: 'attachment_not_found' })
+  }
+  for (const attachments of [[null], [' '], [{ path: own.json().path }], [valid, valid], valid])
+    expect((await post('batch', { text: 'Hi', attachments })).statusCode).toBe(400)
+  expect(await h.db.chat.listMessages(h.U, id)).toEqual([])
+  expect(send).not.toHaveBeenCalled()
+  expect((await post('batch', { text: '', attachments: [valid] })).statusCode).toBe(202)
+  await send.mock.calls[0]![1].onDone('OK')
 })
 
 function get(turnId: string, query = '', bearer = token, proto = 'https', remoteAddress = '127.0.0.1') {
