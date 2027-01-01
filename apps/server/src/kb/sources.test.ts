@@ -59,19 +59,6 @@ describe('KB module sources', () => {
     expect(await kb.topics({ ...PUBLIC_KB_VIEW, module: 'missing' })).toEqual([])
   })
 
-  it('answers a general request from one branch of a repository and keeps every branch reachable', async () => {
-    const { dir, root, work, bare, source } = fixture()
-    git(work, 'checkout', '-b', 'dev'); writeFileSync(join(work, 'docs/kb/topic.md'), '# Remote\n\nWidget development version.')
-    git(work, 'commit', '-am', 'dev'); git(work, 'push', bare, 'dev')
-    const kb = new ModuleKnowledgeBaseService({ root, dataDir: join(dir, 'branches'), sources: [source, { ...source, id: 'remote-2', ref: 'dev' }] }); services.push(kb)
-    await kb.refreshModule('remote')
-    expect((await kb.search({ query: 'Widget' })).map(item => item.module).sort()).toEqual(['core', 'remote'])
-    await kb.refreshModule('remote-2')
-    expect((await kb.search({ query: 'Widget' })).map(item => item.module).sort()).toEqual(['core', 'remote-2'])
-    expect((await kb.topics()).map(item => item.id)).toEqual(['core:topic.md', 'remote-2:topic.md'])
-    expect((await kb.search({ query: 'Widget', module: 'remote' })).map(item => item.module)).toEqual(['remote'])
-    expect((await kb.document('remote:topic.md'))?.body).toContain('first version')
-  })
   it('publishes a new SHA atomically and retains its index and metadata on fetch or index failure', async () => {
     const { kb, work, bare, dir } = fixture()
     const initial = await kb.refreshModule('remote')

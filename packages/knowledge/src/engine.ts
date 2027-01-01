@@ -8,8 +8,9 @@
 import type { KbFiles } from './ports.js'
 import { basename, relative } from 'node:path'
 import type { KbContextBundle, KbContextSection, KbDocument, KbDocumentKind, KbDocumentSummary, KbFreshness, KbMatchType, KbScope, KbSearchRequest, KbSearchResult } from '@voicechat/shared'
+import type { KbSemanticReranker } from './types.js'
 
-export interface Chunk { id: string; documentId: string; heading: string; anchor: string; text: string; terms: TermCounts }
+export interface Chunk { id: string; documentId: string; heading: string; anchor: string; text: string; tokens: string[] }
 export interface IndexedDocument { document: KbDocument; aliases: string[]; chunks: Chunk[] }
 const KINDS = new Set<KbDocumentKind>(['feature','subsystem','protocol','decision','convention','runbook','package'])
 
@@ -22,30 +23,6 @@ export function frontmatter(text: string): { data: Record<string, string | strin
 }
 function array(data: Record<string, string | string[]>, key: string): string[] { const value = data[key]; return Array.isArray(value) ? value : value ? [value] : [] }
 export function slug(text: string): string { return text.toLowerCase().trim().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') }
-/** Terms of a section with their counts, ready for scoring: queries must not walk the whole text again. */
-export interface TermCounts { counts: Map<string, number>; length: number }
-const ENDING = /(иями|ями|ами|иях|иям|ием|ией|ого|его|ому|ему|ыми|ими|ешь|ишь|ете|ите|ает|яет|ают|яют|ует|уют|ить|ать|ять|еть|ах|ях|ов|ев|ей|ой|ый|ий|ая|яя|ое|ее|ые|ие|ую|юю|ом|ем|ам|ям|ия|ию|ии|ит|ат|ят|ет|ут|ют|ла|ло|ли|а|я|о|е|ы|и|у|ю|ь|й)$/u
-/** Word forms share a stem: «тариф» and «тарифы», limit and limits. Short words stay as they are. */
-function stem(word: string): string {
-  if (/^[а-яё]{5,}$/u.test(word)) {
-    const base = word.replaceAll('ё', 'е').replace(/(ся|сь)$/u, ''), cut = base.replace(ENDING, '')
-    return cut.length >= 4 ? cut : base.slice(0, 4)
-  }
-  return /^[a-z]{5,}$/.test(word) ? word.replace(/(ing|ed|es|s)$/, '') : word
-}
-/** A word as a whole and the parts of an identifier, path or domain: siteTariffs also answers «site tariff». */
-export function searchTerms(text: string): string[] {
-  return (text.match(/[\p{L}\p{N}_./:-]+/gu) ?? []).flatMap(raw => {
-    const whole = stem(raw.toLocaleLowerCase('ru').replace(/^[./:-]+|[./:-]+$/g, ''))
-    const parts = raw.replace(/([a-z0-9])([A-Z])/g, '$1 $2').split(/[^\p{L}\p{N}]+/u).filter(part => part.length > 1).map(part => stem(part.toLocaleLowerCase('ru')))
-    return [...new Set([whole, ...parts])].filter(Boolean)
-  })
-}
-function countTerms(text: string): TermCounts {
-  const counts = new Map<string, number>(), terms = searchTerms(text)
-  for (const term of terms) counts.set(term, (counts.get(term) ?? 0) + 1)
-  return { counts, length: terms.length }
-}
 export function tokenize(text: string): string[] { return text.toLocaleLowerCase('ru').match(/[\p{L}\p{N}_./:-]+/gu) ?? [] }
 function excerpt(text: string, terms: string[]): string { const plain = text.replace(/[`*_>#|]/g, ' ').replace(/\s+/g, ' ').trim(); const lower = plain.toLocaleLowerCase('ru'); const at = terms.reduce((best, term) => { const hit = lower.indexOf(term); return hit >= 0 && (best < 0 || hit < best) ? hit : best }, -1); const start = Math.max(0, (at < 0 ? 0 : at) - 90); return `${start ? '…' : ''}${plain.slice(start, start + 320)}${plain.length > start + 320 ? '…' : ''}` }
 
@@ -116,7 +93,7 @@ export function indexBody(meta: DocumentMeta, body: string): IndexedDocument {
   const headings: KbDocument['headings'] = []; const chunks: Chunk[] = []
   let heading = meta.title; let anchor = ''; let lines: string[] = []
   const parsed = new Map(markdownHeadings(body).map((item) => [item.line, item]))
-  const flush = (): void => { const text = lines.join('\n').trim(); if (text) chunks.push({ id: `${meta.id}#${anchor || 'overview'}`, documentId: meta.id, heading, anchor, text, terms: countTerms(`${heading} ${text}`) }); lines = [] }
+  const flush = (): void => { const text = lines.join('\n').trim(); if (text) chunks.push({ id: `${meta.id}#${anchor || 'overview'}`, documentId: meta.id, heading, anchor, text, tokens: tokenize(`${heading} ${text}`) }); lines = [] }
   for (const [line, value] of body.split(/\r?\n/).entries()) {
     const parsedHeading = parsed.get(line)
     if (parsedHeading) {
@@ -204,20 +181,17 @@ function exactBoost(item: IndexedDocument, query: string, queryTokens: string[])
  * df и средняя длина считаются только по видимым разделам, иначе оценки зависели
  * бы от чужих статей (и косвенно их выдавали).
  */
-export async function searchDocuments(documents: IndexedDocument[], request: KbSearchRequest): Promise<KbSearchResult[]> {
+export async function searchDocuments(documents: IndexedDocument[], request: KbSearchRequest, reranker?: KbSemanticReranker): Promise<KbSearchResult[]> {
   documents = documents.filter(item => !request.module || item.document.module === request.module)
   const query = request.query.trim()
   if (!query) return []
   const queryTokens = [...new Set(tokenize(query))]
-  const terms = [...new Set(searchTerms(query))]
-  const all = documents.flatMap(item => item.chunks)
-  const idf = new Map(terms.map(term => {
-    const frequency = all.reduce((sum, chunk) => sum + (chunk.terms.counts.has(term) ? 1 : 0), 0)
-    return [term, Math.log(1 + (all.length - frequency + .5) / (frequency + .5))] as const
-  }))
-  const averageLength = all.reduce((sum, chunk) => sum + chunk.terms.length, 0) / Math.max(1, all.length)
+  const all = documents.flatMap(item => item.chunks.map(chunk => ({ item, chunk })))
+  const df = new Map<string, number>()
+  for (const term of queryTokens) df.set(term, all.filter(({ chunk }) => chunk.tokens.includes(term)).length)
+  const averageLength = all.reduce((sum, { chunk }) => sum + chunk.tokens.length, 0) / Math.max(1, all.length)
   const loweredQuery = query.toLocaleLowerCase('ru')
-  const scored: Array<KbSearchResult & { text: string }> = []
+  const scored: KbSearchResult[] = []
 
   for (const item of documents) {
     const document = item.document
@@ -225,10 +199,15 @@ export async function searchDocuments(documents: IndexedDocument[], request: KbS
     if (request.tags?.length && !request.tags.some(tag => document.tags.includes(tag))) continue
     const boost = exactBoost(item, loweredQuery, queryTokens)
     const lexical = item.chunks.map((chunk) => {
+      const counts = new Map<string, number>()
+      for (const token of chunk.tokens) counts.set(token, (counts.get(token) ?? 0) + 1)
       let score = 0
-      for (const [term, weight] of idf) {
-        const tf = chunk.terms.counts.get(term)
-        if (tf) score += weight * (tf * 2.2) / (tf + 1.2 * (.25 + .75 * chunk.terms.length / Math.max(1, averageLength)))
+      for (const term of queryTokens) {
+        const tf = counts.get(term) ?? 0
+        if (!tf) continue
+        const frequency = df.get(term) ?? 0
+        const idf = Math.log(1 + (all.length - frequency + .5) / (frequency + .5))
+        score += idf * (tf * 2.2) / (tf + 1.2 * (.25 + .75 * chunk.tokens.length / Math.max(1, averageLength)))
       }
       return { chunk, score }
     })
@@ -253,8 +232,7 @@ export async function searchDocuments(documents: IndexedDocument[], request: KbS
         chunkId: entry.chunk.id,
         title: document.title,
         heading: entry.chunk.heading,
-        excerpt: '',
-        text: entry.chunk.text,
+        excerpt: excerpt(entry.chunk.text, queryTokens),
         score: Number(score.toFixed(4)),
         matchTypes: uniqueTypes,
         explanation: primary === 'symbol' ? 'Точное совпадение символа'
@@ -275,7 +253,29 @@ export async function searchDocuments(documents: IndexedDocument[], request: KbS
 
   scored.sort((a, b) => b.score - a.score || a.chunkId.localeCompare(b.chunkId))
   const limit = Math.min(Math.max(request.limit ?? 20, 1), 50)
-  return scored.slice(0, limit).map(({ text, ...result }) => ({ ...result, excerpt: excerpt(text, [...queryTokens, ...terms]) }))
+  const candidates = scored.slice(0, Math.max(limit, 15))
+  if (!reranker || candidates.length < 2 || candidates[0].score >= 9) return candidates.slice(0, limit)
+  try {
+    const ids = await reranker.rerank(
+      query,
+      candidates.slice(0, 15).map(result => ({
+        chunkId: result.chunkId,
+        title: result.title,
+        heading: result.heading,
+        excerpt: result.excerpt
+      })),
+      limit
+    )
+    const rank = new Map(ids.map((id, index) => [id, index]))
+    return candidates
+      .sort((a, b) => (rank.get(a.chunkId) ?? 999) - (rank.get(b.chunkId) ?? 999) || b.score - a.score)
+      .slice(0, limit)
+      .map(result => rank.has(result.chunkId)
+        ? { ...result, matchTypes: [...result.matchTypes, 'semantic'], explanation: `${result.explanation}; подтверждено LLM-reranking` }
+        : result)
+  } catch {
+    return candidates.slice(0, limit)
+  }
 }
 
 /** Бандл контекста из готовой выдачи: полный текст разделов и оценка уверенности. */
@@ -295,7 +295,7 @@ export async function buildContext(
   const gap = top && sections[1] ? top.score - sections[1].score : top?.score ?? 0
   const confidence: 'high' | 'medium' | 'low' = !top
     ? 'low'
-    : exact || semantic || (top.score >= 5 && gap >= 2)
+    : exact || semantic || (top.score >= 5 && gap >= 1.5)
       ? 'high'
       : top.score >= 1 ? 'medium' : 'low'
   return {

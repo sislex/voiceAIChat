@@ -2,7 +2,8 @@
 import type { KbFiles, KbGit } from '../../../../packages/knowledge/src/ports.js'
 import { FileKnowledgeBaseService, loadFileDocuments } from '../../../../packages/knowledge/src/service.js'
 import type { IndexedDocument } from '../../../../packages/knowledge/src/engine.js'
-import { readKbSources, repositoryKey, visibleDocuments, type KbSource, type ModuleState } from '../../../../packages/knowledge/src/sources.js'
+import type { KbSemanticReranker } from './types.js'
+import { readKbSources, repositoryKey, type KbSource, type ModuleState } from '../../../../packages/knowledge/src/sources.js'
 import { isCoreRepository } from './ownerModules.js'
 
 /** Each module publishes a complete in-memory generation after all I/O succeeds. */
@@ -19,8 +20,8 @@ export class ModuleKnowledgeBaseService extends FileKnowledgeBaseService {
     writeSources?: (sources: KbSource[]) => void
     /** Sources come from VC_KB_MODULES: runtime registration is refused instead of being silently lost. */
     managedByEnv?: boolean
-  }) {
-    super(options.root, options.files)
+  }, reranker?: KbSemanticReranker) {
+    super(options.root, reranker, options.files)
     this.snapshots.set('core', this.documents)
     this.states.set('core', { id: 'core', title: 'Core', repository: null, ref: 'HEAD', path: 'docs/kb',
       status: 'ready', indexedSha: null, indexedAt: Date.now() })
@@ -83,7 +84,6 @@ export class ModuleKnowledgeBaseService extends FileKnowledgeBaseService {
     return [...this.states.values()].filter(state => state.id !== 'core')
       .map(({ id, title, repository, ref, path }) => ({ id, title, repository: repository!, ref, path }))
   }
-  protected visible(module?: string): IndexedDocument[] { return visibleDocuments(this.states, this.snapshots, module) }
   private async refreshAll(): Promise<void> {
     await Promise.all([...this.states.keys()].filter(id => id !== 'core').map(id => this.refreshModule(id)))
   }

@@ -1589,7 +1589,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
             usage?.empty(auto.emptyReason ?? 'no-match', auto.bundle.confidence)
           }
         } catch (err) {
-          // KB не должна блокировать основной ход: поиск может быть временно недоступны.
+          // KB не должна блокировать основной ход: exact/BM25/reranker могут быть временно недоступны.
           usage?.fail(err instanceof Error ? err.message : String(err))
           if (err instanceof TurnStartTimeout) throw err
         }

@@ -228,18 +228,19 @@ export class KbRepo extends BaseRepo {
            FROM kb_usage_queries WHERE created_at >= ? ORDER BY created_at DESC, seq DESC LIMIT ?) AS recent ORDER BY created_at, seq`, [from, limit]) as Array<{
       id: string; conversation_id: string; turn_id: string | null; project_id: string | null; source: string; status: string; query: string
       est_tokens: number; duration_ms: number | null; created_at: number }>
-    const sections = await this.sql.all(`SELECT s.query_id, s.document_id FROM kb_usage_sections s
+    const sections = await this.sql.all(`SELECT s.query_id, s.document_id, s.match_types FROM kb_usage_sections s
            JOIN kb_usage_queries q ON q.id = s.query_id WHERE q.created_at >= ? AND q.source <> 'auto' ORDER BY s.position`, [from]) as Array<{
-      query_id: string; document_id: string }>
-    const found = new Map<string, string[]>()
+      query_id: string; document_id: string; match_types: string }>
+    const found = new Map<string, { documents: string[]; semantic: boolean }>()
     for (const section of sections) {
-      const documents = found.get(section.query_id) ?? []
-      documents.push(section.document_id)
-      found.set(section.query_id, documents)
+      const entry = found.get(section.query_id) ?? { documents: [], semantic: false }
+      entry.documents.push(section.document_id)
+      entry.semantic ||= section.match_types.includes('"semantic"')
+      found.set(section.query_id, entry)
     }
     return rows.map(row => ({ id: row.id, conversationId: row.conversation_id, turnId: row.turn_id, projectId: row.project_id, source: row.source,
       status: row.status, query: row.query, tokens: Number(row.est_tokens), durationMs: row.duration_ms === null ? null : Number(row.duration_ms),
-      createdAt: Number(row.created_at), documents: found.get(row.id) ?? [] }))
+      createdAt: Number(row.created_at), documents: found.get(row.id)?.documents ?? [], semantic: found.get(row.id)?.semantic ?? false }))
   }
 
   /**

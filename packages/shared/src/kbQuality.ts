@@ -36,8 +36,9 @@ export interface KbQualityReport {
   /** The period held more requests than the report reads; the newest ones are counted. */
   truncated: boolean
   totals: KbQualityTotals
-  timing: { search: KbQualityTiming; document: KbQualityTiming; automatic: KbQualityTiming }
-  automatic: { count: number; delivered: number; searchedAnyway: number }
+  /** Searches by what made them slow: reordering by a model, or the search itself. */
+  timing: { model: KbQualityTiming; plain: KbQualityTiming }
+  automatic: { count: number; delivered: number; searchedAnyway: number; medianMs: number }
   documents: { count: number; missing: number }
   tokens: { automatic: number; search: number; document: number; topics: number }
   days: Array<{ day: string; searches: number; notFound: number; wrong: number; repeated: number; medianMs: number }>

@@ -9,6 +9,7 @@ services:
       HOST: 0.0.0.0
       PORT: "8787"
       VC_DATA_DIR: /preview-data
+      VC_KB_RERANK_PROVIDER: disabled
       VC_ADMIN_PASSWORD: preview
       VC_CLAUDE_BIN: /bin/false
       VC_CODEX_BIN: /bin/false

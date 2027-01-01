@@ -123,7 +123,7 @@ describe('GET /api/conversations/:id/kb-usage', () => {
       sections: [{ documentId: 'core:a', title: 'A', heading: 'h', anchor: '', sourcePath: 'a.md', relatedFiles: [], chars: 40, score: 1, matchTypes: ['lexical', 'semantic'], freshness: 'current' }] })
     await db.kb.addKbUsage({ userId: 'admin', conversationId: conv.id, turnId: 't', source: 'tool_search', query: 'пусто', status: 'empty', chars: 0 })
     expect(await db.kb.kbQualityRows(0)).toMatchObject([
-      { query: 'лимиты', documents: ['core:a'], durationMs: 70 }, { query: 'пусто', documents: [], status: 'empty' }])
+      { query: 'лимиты', documents: ['core:a'], semantic: true, durationMs: 70 }, { query: 'пусто', documents: [], semantic: false, status: 'empty' }])
     expect(await db.kb.kbQualityRows(0, 1)).toMatchObject([{ query: 'пусто' }])
     expect((await get(bobTok, REST.adminKbQuality)).statusCode).toBe(403)
     expect((await get(adminTok, REST.adminKbQuality + '?days=7')).json()).toMatchObject({ truncated: false, totals: { searches: 0 } })

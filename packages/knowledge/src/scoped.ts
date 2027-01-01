@@ -14,7 +14,7 @@ import type { KbModule, KbContextBundle, KbDocument, KbDocumentSummary, KbSearch
 import type { KbStoredDocument, KbScopedStore } from './ports.js'
 import { buildContext, documentChunkText, indexBody, searchDocuments, summaryOf, type IndexedDocument } from './engine.js'
 import { repositoryKey } from './sources.js'
-import { PUBLIC_KB_VIEW, type KbView, type KnowledgeBaseService } from './types.js'
+import { PUBLIC_KB_VIEW, type KbSemanticReranker, type KbView, type KnowledgeBaseService } from './types.js'
 
 /** Строка БД → документ индекса. sourcePath синтетический: файла у статьи нет. */
 export function indexStored(row: KbStoredDocument): IndexedDocument {
@@ -46,7 +46,8 @@ export class ScopedKnowledgeBase implements KnowledgeBaseService {
 
   constructor(
     private readonly base: KnowledgeBaseService,
-    private readonly store: KbScopedStore
+    private readonly store: KbScopedStore,
+    private readonly reranker?: KbSemanticReranker
   ) {}
 
   private async stored(): Promise<{ rows: KbStoredDocument[]; indexed: Map<string, IndexedDocument> }> {
@@ -117,6 +118,8 @@ export class ScopedKnowledgeBase implements KnowledgeBaseService {
     const stored = await this.visibleStored(effective)
     const [usage, own] = await Promise.all([
       this.usageIncluded(effective) ? this.base.search({ ...request, module: effective.module, limit }, effective) : Promise.resolve([]),
+      // Stored articles are ranked lexically here; the shared reranker below
+      // orders them together with the usage corpus in a single LLM call.
       stored.length ? searchDocuments(stored.map((item) => item.indexed), { ...request, limit }) : Promise.resolve([])
     ])
     const lists = [
@@ -124,7 +127,8 @@ export class ScopedKnowledgeBase implements KnowledgeBaseService {
       own
     ]
     // BM25 из разных корпусов нельзя сравнивать напрямую: df и средняя длина
-    // считаются отдельно. Reciprocal Rank Fusion объединяет позиции источников.
+    // считаются отдельно. Reciprocal Rank Fusion объединяет позиции и сохраняет
+    // порядок LLM-reranker каждого источника.
     const fused = new Map<string, { result: KbSearchResult; rankScore: number }>()
     for (const list of lists) {
       list.forEach((result, rank) => {
@@ -139,7 +143,31 @@ export class ScopedKnowledgeBase implements KnowledgeBaseService {
     const candidates = [...fused.values()]
       .sort((a, b) => b.rankScore - a.rankScore || a.result.chunkId.localeCompare(b.result.chunkId))
       .map((item) => item.result)
-    return candidates.slice(0, limit)
+    // The usage corpus is already reranked by its own service. Without stored
+    // articles there is nothing to fuse, so a second LLM call would only repeat
+    // the same ordering at extra cost.
+    if (!this.reranker || effective.lexicalOnly || !own.length || candidates.length < 2) return candidates.slice(0, limit)
+    try {
+      const ids = await this.reranker.rerank(
+        request.query,
+        candidates.slice(0, 15).map((result) => ({
+          chunkId: result.chunkId,
+          title: result.title,
+          heading: result.heading,
+          excerpt: result.excerpt
+        })),
+        limit
+      )
+      const rank = new Map(ids.map((id, index) => [id, index]))
+      return candidates
+        .sort((a, b) => (rank.get(a.chunkId) ?? 999) - (rank.get(b.chunkId) ?? 999))
+        .slice(0, limit)
+        .map((result) => rank.has(result.chunkId) && !result.matchTypes.includes('semantic')
+          ? { ...result, matchTypes: [...result.matchTypes, 'semantic'], explanation: `${result.explanation}; подтверждено общим LLM-reranking` }
+          : result)
+    } catch {
+      return candidates.slice(0, limit)
+    }
   }
 
   async context(query: string, budget = 3500, view: KbView = PUBLIC_KB_VIEW): Promise<KbContextBundle> {
