@@ -5,6 +5,7 @@ import type { KnowledgeBaseService, KbView } from './types.js'
 import type { KbUsageTracker } from './usage.js'
 import { KB_CONTEXT_HEADING } from './autoContext.js'
 import { markdownHeadings } from './engine.js'
+import { whereToEdit } from './where.js'
 export { kbToolHint } from '@voicechat/shared'
 /** Кап на длину одного раздела: без него один вызов вливает в контекст всю БЗ. */
 export const KB_DOCUMENT_CHAR_CAP = 8000
@@ -166,20 +167,34 @@ export function registerKbTools(server: McpServer, kb: KnowledgeBaseService, vie
         {
           description:
             describe('builtin.tool.kb.search', 'Поиск по базе знаний проекта voiceAIChat (фичи, подсистемы, протоколы, подходы). ' +
-            'Возвращает разделы с id вида documentId#anchor — их читают инструментом document.'),
-          inputSchema: { module: z.string().optional(), query: z.string().describe('Тема, символ, путь или протокол'), limit: z.number().optional().describe('Сколько разделов вернуть (по умолчанию 8)') }
+            'Возвращает разделы с id вида documentId#anchor. Для ответа «где править» передай answer="where".'),
+          inputSchema: {
+            module: z.string().optional(),
+            query: z.string().describe('Тема, символ, путь или протокол'),
+            answer: z.enum(['sections', 'where']).optional().describe('where — файл, функция и основание из знаний'),
+            limit: z.number().optional().describe('Сколько результатов вернуть (8 разделов или 10 файлов)')
+          }
         },
-        async ({ query, limit, module }) => {
+        async ({ query, limit, module, answer }) => {
           if (!entry) return noContext
           if (entry.disabledTools?.includes('search')) return disabledKbTool('search')
+          if (answer === 'where' && entry.disabledTools?.includes('document')) return disabledKbTool('document')
           const handle = await open('tool_search', query)
           try {
-            const found = await kb.search({ query, module, limit: limit && limit > 0 ? Math.min(limit, 20) : 8 }, view)
+            const count = limit && limit > 0 ? Math.min(limit, 20) : answer === 'where' ? 10 : 8
+            const locations = answer === 'where' ? await whereToEdit(kb, view, query, module, count) : undefined
+            const found = locations?.map(({ source, file }) => ({ ...source, relatedFiles: [file] }))
+              ?? await kb.search({ query, module, limit: count }, view)
             if (!found.length) {
               handle?.empty('no-match')
-              return { content: [{ type: 'text', text: 'В базе знаний ничего не нашлось. Дальше — по коду.' }] }
+              const text = locations ? 'В найденных знаниях нет подтверждённого файла для правки.'
+                : 'В базе знаний ничего не нашлось. Дальше — по коду.'
+              return { content: [{ type: 'text', text }] }
             }
-            const blocks = found.map(
+            const blocks = locations?.map(({ file, functionName, reason, source }) =>
+              `- Файл: ${file} · Функция: ${functionName ?? 'не указана'}\n` +
+              `  Причина: ${reason}\n  Источник: ${source.documentId}${source.anchor ? '#' + source.anchor : ''}`
+            ) ?? found.map(
               (item) =>
                 `- ${item.documentId}${item.anchor ? `#${item.anchor}` : ''} · ${item.title} / ${item.heading}\n` +
                 `  ${item.sourcePath} · ${item.explanation}\n  ${item.excerpt}`
