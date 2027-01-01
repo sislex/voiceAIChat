@@ -1,4 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
+import { lookup } from 'node:dns/promises'
+import { BlockList, isIP } from 'node:net'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { uid } from '@sislexa/identity/server/users/auth'
 import { turnState, waitForTurn } from './httpTurnState.js'
@@ -23,14 +25,31 @@ interface Dependencies {
   db: VoiceChatDb
   uploads: UploadStore
   turns: ReturnType<typeof createTurnManager>
-  httpsProxy?: string
+  httpsProxy?: string[]
   session(req: FastifyRequest): LlmBillingSession | undefined
   publish(userId: string, conversationId: string, message: Message): Promise<void>
 }
 
-export function isChatHttps(req: FastifyRequest, proxy?: string): boolean {
-  return req.protocol === 'https' || (!!proxy && req.raw.socket.remoteAddress === proxy
-    && req.headers['x-forwarded-proto'] === 'https')
+export async function isChatHttps(req: FastifyRequest, proxies: readonly string[] = []): Promise<boolean> {
+  const socket = req.raw.socket
+  if ('encrypted' in socket && socket.encrypted === true) return true
+  const peer = socket.remoteAddress
+  if (!peer || !isIP(peer) || req.headers['x-forwarded-proto'] !== 'https') return false
+
+  // Compare parsed addresses, including IPv4-mapped IPv6 sockets. Never use X-Forwarded-For.
+  const source = new BlockList()
+  source.addAddress(peer, isIP(peer) === 6 ? 'ipv6' : 'ipv4')
+  const matches = (ip: string) => source.check(ip, isIP(ip) === 6 ? 'ipv6' : 'ipv4')
+  if (proxies.some(value => isIP(value) && matches(value))) return true
+  const names = proxies.filter(value => !isIP(value))
+  const results = await Promise.all(names.map(async name => {
+    try {
+      return (await lookup(name, { all: true })).some(({ address }) => matches(address))
+    } catch {
+      return false
+    }
+  }))
+  return results.some(Boolean)
 }
 
 export function registerHttpTurns(app: FastifyInstance, deps: Dependencies) {
@@ -40,7 +59,7 @@ export function registerHttpTurns(app: FastifyInstance, deps: Dependencies) {
   app.get<{ Params: { id: string; turnId: string }; Querystring: { after?: string; waitMs?: string } }>(
     REST.conversationTurn(':id', ':turnId').replaceAll('%3A', ':'), async (req, reply) => {
       reply.header('Cache-Control', 'no-store')
-      if (!secure(req)) return reply.code(403).send({ error: 'https_required' })
+      if (!await secure(req)) return reply.code(403).send({ error: 'https_required' })
       const userId = uid(req)
       const { id: conversationId, turnId } = req.params
       const conversation = await db.chat.getConversation(userId, conversationId)
@@ -65,7 +84,7 @@ export function registerHttpTurns(app: FastifyInstance, deps: Dependencies) {
   app.post<{ Params: Params }>(
     REST.cancelConversationTurn(':id', ':turnId').replaceAll('%3A', ':'), async (req, reply) => {
       reply.header('Cache-Control', 'no-store')
-      if (!secure(req)) return reply.code(403).send({ error: 'https_required' })
+      if (!await secure(req)) return reply.code(403).send({ error: 'https_required' })
       const userId = uid(req)
       const { id: conversationId, turnId } = req.params
       const conversation = await db.chat.getConversation(userId, conversationId)
@@ -85,12 +104,30 @@ export function registerHttpTurns(app: FastifyInstance, deps: Dependencies) {
       return state
     })
 
-  // Serialize answer submissions through admission. A retry must see the receipt
-  // before checking whether the previous request has already closed the form.
-  const answering = new Map<string, Promise<void>>()
+  // Wait for the winning request's durable outcome. Form answers also serialize
+  // across keys because the winner can close the question during admission.
+  const admissions = new Map<string, Promise<void>>()
+  async function serialize(key: string, admit: () => Promise<unknown>) {
+    const previous = admissions.get(key)
+    let release!: () => void
+    const done = new Promise<void>(resolve => { release = resolve })
+    admissions.set(key, done)
+    try {
+      await previous
+      return await admit()
+    } finally {
+      release()
+      if (admissions.get(key) === done) admissions.delete(key)
+    }
+  }
+
+  const unconfirmed = { error: 'turn_start_unconfirmed', message: 'Не удалось подтвердить запуск хода.' }
+  type Failure = { error: string; message: string }
+  const failureStatus = (failure: Failure) =>
+    ['turn_start_failed', 'turn_start_unconfirmed'].includes(failure.error) ? 500 : 422
   type Submission = { Params: { id: string; turnId?: string }; Body: HttpTurnRequest }
   async function submit(req: FastifyRequest<Submission>, reply: FastifyReply) {
-    if (!secure(req)) return reply.code(403).send({ error: 'https_required' })
+    if (!await secure(req)) return reply.code(403).send({ error: 'https_required' })
     const userId = uid(req)
     const { id: conversationId, turnId } = req.params
     const conversation = await db.chat.getConversation(userId, conversationId)
@@ -100,18 +137,28 @@ export function registerHttpTurns(app: FastifyInstance, deps: Dependencies) {
     if (!valid(req.body) || (turnId && !req.body.answerQuestionId) || (req.body.answerQuestionId && req.body.queueOnly))
       return reply.code(400).send({ error: 'invalid_turn' })
 
+    const key = req.headers['idempotency-key']
+    if (typeof key !== 'string' || key.includes(',') || !/^[!-~]{1,200}$/.test(key))
+      return reply.code(400).send({ error: 'invalid_idempotency_key' })
+    const keyHash = hash(key)
     async function admit() {
-      const key = req.headers['idempotency-key']
-      if (typeof key !== 'string' || key.includes(',') || !/^[!-~]{1,200}$/.test(key))
-        return reply.code(400).send({ error: 'invalid_idempotency_key' })
       const { text, attachments = [], execTarget, answerQuestionId, queueOnly = false } = req.body
-      const keyHash = hash(key)
       const bodyHash = hash(JSON.stringify({ turnId, text, attachments, execTarget, answerQuestionId, queueOnly }))
       const lookup = () => db.chat.httpTurn(userId, conversationId, keyHash)
-      function replay(row: NonNullable<Awaited<ReturnType<typeof lookup>>>) {
+      async function replay(row: NonNullable<Awaited<ReturnType<typeof lookup>>>) {
         if (row.body_hash !== bodyHash) return reply.code(409).send({ error: 'idempotency_conflict' })
         const receipt = { conversationId, messageId: row.message_id, turnId: row.turn_id }
-        if (row.rejection) return reply.code(422).send({ ...receipt, ...JSON.parse(row.rejection) })
+        if (row.rejection) {
+          const failure: Failure = JSON.parse(row.rejection)
+          return reply.code(failureStatus(failure)).send({ ...receipt, ...failure })
+        }
+        // A crash can happen on either side of dispatch. Never resubmit ambiguous
+        // work. Older receipts and interrupted writes can still have durable evidence.
+        if (!row.confirmed) {
+          const stored = await db.chat.storedTurn(userId, conversationId, row.turn_id)
+          if (!stored?.answer && !stored?.receipt?.status && !stored?.stages.length)
+            return reply.code(500).send({ ...receipt, ...unconfirmed })
+        }
         return reply.code(202).send(receipt)
       }
       const existing = await lookup()
@@ -147,32 +194,30 @@ export function registerHttpTurns(app: FastifyInstance, deps: Dependencies) {
         return replay(winner)
       }
 
-      let rejection: { error: string; message: string } | undefined
-      await turns.start({
-        userId, conversationId, messageId: receipt.messageId, reservedTurnId: receipt.turnId,
-        segments: [{ speakerId: 1, text }], attachments, execTarget, answerQuestionId, queueOnly,
-        billingSession: deps.session(req),
-        onStartRejected(error, message) { rejection = { error, message } }
-      })
-      if (rejection) await db.chat.rejectHttpTurn(userId, conversationId, keyHash, JSON.stringify(rejection))
+      let accepted = false
+      let rejection: Failure | undefined
+      try {
+        await turns.start({
+          userId, conversationId, messageId: receipt.messageId, reservedTurnId: receipt.turnId,
+          segments: [{ speakerId: 1, text }], attachments, execTarget, answerQuestionId, queueOnly,
+          billingSession: deps.session(req),
+          onStartAccepted() { accepted = true },
+          onStartRejected(error, message) { rejection = { error, message } }
+        })
+      } catch (err) {
+        req.log.error({ err, ...receipt }, 'HTTP turn admission failed')
+        rejection ??= { error: 'turn_start_failed', message: 'Ошибка при запуске хода.' }
+      }
+      if (!accepted) rejection ??= unconfirmed
+      await db.chat.finishHttpAdmission(userId, conversationId, keyHash, rejection ? JSON.stringify(rejection) : null)
       // Hidden queue entries are announced by TurnManager when dispatched.
       if (await db.chat.getMessage(userId, conversationId, message.id))
         await deps.publish(userId, conversationId, message)
-      if (rejection) return reply.code(422).send({ ...receipt, ...rejection })
+      if (rejection) return reply.code(failureStatus(rejection)).send({ ...receipt, ...rejection })
       return reply.code(202).send(receipt)
     }
-    if (!req.body.answerQuestionId) return admit()
-    const previous = answering.get(conversationId)
-    let release!: () => void
-    const done = new Promise<void>(resolve => { release = resolve })
-    answering.set(conversationId, done)
-    try {
-      await previous
-      return await admit()
-    } finally {
-      release()
-      if (answering.get(conversationId) === done) answering.delete(conversationId)
-    }
+    return serialize(JSON.stringify([userId, conversationId, key]), () =>
+      req.body.answerQuestionId ? serialize(JSON.stringify([userId, conversationId]), admit) : admit())
   }
 
   app.post<Submission>(REST.conversationTurns(':id').replace('%3Aid', ':id'), submit)

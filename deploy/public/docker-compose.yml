@@ -45,6 +45,7 @@ services:
     environment:
       HOST: 0.0.0.0
       PORT: "8787"
+      VC_CHAT_HTTPS_PROXY: ${VC_CHAT_HTTPS_PROXY-caddy}
       VC_DATA_DIR: /data
       VC_APPLICATION_VERSION: ${PUBLIC_CORE_VERSION}
       VC_APPLICATION_API_VERSION: "1.1.0"

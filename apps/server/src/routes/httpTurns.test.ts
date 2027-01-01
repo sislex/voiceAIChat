@@ -1,3 +1,6 @@
+import { readFile } from 'node:fs/promises'
+import { buildServer } from '../server.js'
+import { loadConfig } from '../config.js'
 import { unlink } from 'node:fs/promises'
 import { get as httpGet } from 'node:http'
 import { beforeEach, expect, it, vi } from 'vitest'
@@ -6,8 +9,19 @@ import { signToken } from '@sislexa/identity/server/users/accounts'
 import { TurnProgress } from '../turns.js'
 import { setupRestHarness } from './restHarness.js'
 
+const dns = vi.hoisted(() => ({ caddy: '192.0.2.2' }))
+vi.mock('node:dns/promises', async importOriginal => {
+  const original = await importOriginal<typeof import('node:dns/promises')>()
+  return { ...original, lookup: async (name: string, options: object) => {
+    if (name === 'caddy') return [{ address: dns.caddy, family: 4 }]
+    if (name === 'edge') return [{ address: '192.0.2.4', family: 4 }]
+    if (name === 'missing') throw Error('ENOTFOUND')
+    return original.lookup(name, options)
+  } }
+})
+
 const send = vi.fn<LlmClient['send']>(() => ({ cancel() {} }))
-const h = setupRestHarness({ now: Date.now, claude: { send }, codex: { send }, env: { VC_ROLES_MODE: '1', VC_CHAT_HTTPS_PROXY: '127.0.0.1' } })
+const h = setupRestHarness({ now: Date.now, claude: { send }, codex: { send }, env: { VC_ROLES_MODE: '1', VC_CHAT_HTTPS_PROXY: '127.0.0.1, 192.0.2.5, missing, caddy, edge' } })
 let token: string
 let id: string
 
@@ -31,6 +45,69 @@ function post(key: string, payload: Record<string, unknown> = { text: 'Hello' },
   return h.app.inject({ method: 'POST', url: REST.conversationTurns(id), remoteAddress,
     headers: { authorization: 'Bearer ' + bearer, 'idempotency-key': key, 'x-forwarded-proto': proto }, payload })
 }
+
+it('trusts current proxy peers only, even when clients forge forwarding headers', async () => {
+  const request = (peer: string, proto = 'https') => post('dns', { text: 'Hi', queueOnly: true }, token, proto, peer)
+  for (const peer of ['192.0.2.2', '192.0.2.4', '::ffff:192.0.2.5'])
+    expect((await request(peer)).statusCode).toBe(202)
+  dns.caddy = '192.0.2.3'
+  expect((await request('192.0.2.2')).statusCode).toBe(403)
+  expect((await request('192.0.2.3')).statusCode).toBe(202)
+  expect((await request('192.0.2.3', 'https,http')).statusCode).toBe(403)
+  const direct = await h.app.inject({ method: 'POST', url: REST.conversationTurns(id), remoteAddress: '192.0.2.9',
+    headers: { authorization: 'Bearer ' + token, 'x-forwarded-proto': 'https', 'x-forwarded-for': dns.caddy },
+    payload: { text: 'Hi' } })
+  expect(direct.statusCode).toBe(403)
+})
+
+it('configures Caddy for Core in both deployments', async () => {
+  for (const file of ['docker-compose.yml', 'deploy/public/docker-compose.yml']) {
+    const compose = await readFile(new URL('../../../../' + file, import.meta.url), 'utf8')
+    expect(compose).toContain('VC_CHAT_HTTPS_PROXY: ${VC_CHAT_HTTPS_PROXY-caddy}')
+  }
+})
+
+it('persists an exception in start across concurrent retries without disclosing details', async () => {
+  const admission = vi.spyOn(h.db.chat, 'hasQueuedTurnOrAnswer').mockRejectedValueOnce(Error('private detail'))
+  const results = await Promise.all([post('failed'), post('failed')])
+  expect(results.map(r => r.statusCode)).toEqual([500, 500])
+  expect(results[0]!.json()).toMatchObject({ error: 'turn_start_failed', messageId: expect.any(String), turnId: expect.any(String) })
+  expect(results[0]!.body).not.toContain('private detail')
+  expect(results[1]!.json()).toEqual(results[0]!.json())
+  expect((await post('failed')).json()).toEqual(results[0]!.json())
+  expect((await post('failed', { text: 'changed' })).statusCode).toBe(409)
+  expect(admission).toHaveBeenCalledTimes(1)
+  expect(send).not.toHaveBeenCalled()
+})
+
+it('keeps the original IDs and fails closed on restart after reservation', async () => {
+  const reserve = h.db.chat.reserveHttpTurn.bind(h.db.chat)
+  const crash = vi.spyOn(h.db.chat, 'reserveHttpTurn').mockImplementationOnce(async (...args) => {
+    await reserve(...args)
+    throw Error('interrupted after commit')
+  })
+  expect((await post('crash')).statusCode).toBe(500)
+  const receipt = crash.mock.calls[0]![1]
+  crash.mockRestore()
+  const restarted = await buildServer({
+    db: h.db, config: loadConfig({ PORT: '0', VC_DATA_DIR: h.dataDir, VC_ROLES_MODE: '1', VC_CHAT_HTTPS_PROXY: '127.0.0.1' }),
+    sessionSecret: h.SECRET, claude: { send }, codex: { send }
+  })
+  try {
+    const retry = (text = 'Hello') => restarted.inject({ method: 'POST', url: REST.conversationTurns(id),
+      headers: { authorization: 'Bearer ' + token, 'idempotency-key': 'crash', 'x-forwarded-proto': 'https' },
+      payload: { text } })
+    for (const result of await Promise.all([retry(), retry()])) {
+      expect(result.statusCode, result.body).toBe(500)
+      expect(result.json()).toMatchObject({ ...receipt, error: 'turn_start_unconfirmed' })
+    }
+    expect((await retry('other')).statusCode).toBe(409)
+    expect(await h.db.chat.listMessages(h.U, id)).toHaveLength(1)
+    expect(send).not.toHaveBeenCalled()
+  } finally {
+    await restarted.close()
+  }
+})
 
 it('shares a single delivery across simultaneous requests and completed replays', async () => {
   await h.db.chat.setConversationAssistantMode(h.U, id, 'chat')
