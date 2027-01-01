@@ -212,6 +212,7 @@ import { kbViewOf } from './kb/access.js'
 import { KbResearchManager } from './kb/research.js'
 import type { KnowledgeBaseService } from './kb/types.js'
 import { LlmKbReranker } from './kb/reranker.js'
+import { GuardedKbReranker } from './kb/guardedReranker.js'
 import { DISPATCHER_DEFAULT_MODEL, DISPATCHER_FALLBACK_MODEL } from './prompt/dispatcher.js'
 import { createKbUsageTracker, type KbUsageTracker } from './kb/usage.js'
 import { ReleaseBridge } from './kb/releaseMcp.js'
@@ -1150,9 +1151,9 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   })
   const reranker = opts.config.chatTextOnly === true || opts.config.kbRerankProvider === 'disabled'
     ? undefined
-    : new LlmKbReranker(await (opts.config.kbRerankProvider === 'claude' ? claude : codex),
+    : new GuardedKbReranker(new LlmKbReranker(await (opts.config.kbRerankProvider === 'claude' ? claude : codex),
       // Choosing sections from a list needs no large model; without a name the runner took its default, a costlier one.
-      (opts.config.kbRerankProvider === 'claude' ? DISPATCHER_FALLBACK_MODEL : DISPATCHER_DEFAULT_MODEL).split(':')[1])
+      (opts.config.kbRerankProvider === 'claude' ? DISPATCHER_FALLBACK_MODEL : DISPATCHER_DEFAULT_MODEL).split(':')[1]))
   // Файловые темы docs/kb — раздел «Использование» (общий для всех); поверх них
   // ScopedKnowledgeBase добавляет статьи из БД (персональные и проектные) и
   // решает, что кому видно.
