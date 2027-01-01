@@ -124,6 +124,8 @@ export async function buildKbAutoContext(
       budget - navigationReserve,
       true
     )
+    // Preserve the second pass for navigation and the low-confidence fallback.
+    view = { ...view, autoContextGlobal: true }
     if (scoped.text) {
       const global = await buildKbAutoContext(kb, query, view, budget, true)
       if (!global.text) return scoped

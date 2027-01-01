@@ -142,6 +142,8 @@ const disabledKbTool = (name: 'search' | 'document' | 'topics') => ({
 })
 export function registerKbTools(server: McpServer, kb: KnowledgeBaseService, view: KbView, entry?: KbToolEntry, usage?: KbUsageTracker,
   describe: (id: string, value: string) => string = (_, value) => value): void {
+  // Bind the conversation filter for every tool, including hosts supplying only membership.
+  if (!view.projectId && entry?.projectId) view = { ...view, projectId: entry.projectId }
   const noContext = noKbContext
       const open = (source: 'tool_search' | 'tool_document' | 'tool_topics', query: string) =>
         entry && usage

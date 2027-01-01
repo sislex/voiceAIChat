@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import type { KbSearchResult } from '@voicechat/shared'
+import { describe, expect, it, vi } from 'vitest'
+import type { KbSearchRequest, KbSearchResult } from '@voicechat/shared'
 import { ScopedKnowledgeBase } from './scoped.js'
 import type { KbScopedStore, KbStoredDocument } from './ports.js'
 import type { KnowledgeBaseService } from './types.js'
@@ -60,5 +60,102 @@ describe('ScopedKnowledgeBase search', () => {
     expect(results).toHaveLength(2)
     expect(results[0].chunkId).toBe('a-usage')
     expect(results[1].score).toBeGreaterThan(results[0].score)
+  })
+})
+
+function repositoryFixture() {
+  const view = { userId: 'u', projectIds: ['p', 'second'], projectId: 'p' }
+  const repo = 'https://github.com/sislex/voiceAIChat.git'
+  const child = 'https://github.com/sislex/make.git'
+  const map = [
+    '| Module | Repository | Knowledge base | Owner responsibility |',
+    '|---|---|---|---|',
+    '| `core` | `sislex/voiceAIChat` | `core:README.md` (`docs/kb`) | Contracts |',
+    '| `make` | `sislex/make` | `make:README.md` (`docs/kb`) | Preview |'
+  ].join('\n')
+  const modules = [
+    { id: 'core', repository: null }, { id: 'make', repository: 'https://github.com/example/unrelated' },
+    { id: 'stable', repository: child }, { id: 'preview', repository: child, ref: 'dev' }
+  ].map(item => ({ status: 'ready', ref: 'main', ...item }))
+  const search = vi.fn(async ({ query, module }: KbSearchRequest) => {
+    if (query !== 'needle' && !(query === 'childOnly' && module === 'preview')) return []
+    return [{ ...usageHit, module, documentId: module + ':topic.md', chunkId: module + ':topic.md#usage',
+      excerpt: module + ' private excerpt', symbols: ['internal'], relatedFiles: ['implementation.ts'] }]
+  })
+  const document = vi.fn(async (id: string) => id === 'core:modules.md' ? { body: map } : null)
+  const base = {
+    modules: async () => modules, search, document,
+    topics: async () => modules.map(({ id }) => ({
+      ...usageHit, id: id + ':topic.md', module: id, title: 'Deployment', kind: 'feature', tags: ['release']
+    }))
+  } as unknown as KnowledgeBaseService
+  const projectRepository = vi.fn(async () => repo)
+  const kb = new ScopedKnowledgeBase(base, {
+    version: async () => '1', projectRepository,
+    documents: async () => [
+      { ...stored, id: 'hidden', ownerId: 'other', title: 'Unpublished' },
+      { ...stored, id: 'second', scope: 'project', projectId: 'second', title: 'Unpublished' },
+      { ...stored, id: 'local', scope: 'project', projectId: 'p', title: 'Deployment' }
+    ]
+  })
+  return { kb, view, projectRepository, search, document }
+}
+
+describe('Repository routing', () => {
+  it('resolves Core, follows only the registered owner repository and returns a reference', async () => {
+    const { kb, view, search, document } = repositoryFixture()
+    const hits = await kb.search({ query: 'needle' }, view)
+    expect(search.mock.calls.map(([r]) => r.module)).toEqual(['core', 'preview'])
+    expect(hits.map(hit => hit.documentId)).toEqual(['core:topic.md', 'local', 'preview:topic.md'])
+    expect(hits[2]).toMatchObject({ excerpt: '', symbols: [], relatedFiles: [], score: 0 })
+    expect((await kb.context('childOnly', 3500, view)).sections).toEqual([])
+    expect(document.mock.calls.flat()).not.toContain('preview:topic.md')
+  })
+
+  it('keeps explicit modules strict and honors authorized repository overrides', async () => {
+    const { kb, view, search, projectRepository } = repositoryFixture()
+    expect(await kb.search({ query: 'needle', module: 'core' }, view)).toHaveLength(1)
+    expect(await kb.search({ query: 'needle', scope: 'usage' },
+      { ...view, repository: 'git@github.com:sislex/make.git' })).toMatchObject([{ module: 'preview' }])
+    expect(await kb.search({ query: 'needle', scope: 'usage' },
+      { ...view, repository: 'https://github.com/org/missing' })).toEqual([])
+    expect(projectRepository).not.toHaveBeenCalled()
+    expect(search).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not infer a project from membership and keeps global public search available', async () => {
+    const { kb, projectRepository, search } = repositoryFixture()
+    await kb.search({ query: 'needle' }, { userId: 'u', projectIds: ['p'] })
+    const anonymous = await kb.search({ query: 'needle' }, { userId: null, projectIds: ['p'] })
+    expect(anonymous).toHaveLength(1)
+    expect(search.mock.calls.map(([r]) => r.module)).toEqual([undefined, undefined])
+    expect(projectRepository).not.toHaveBeenCalled()
+  })
+
+  it('suggests visible metadata only and never injects suggestions', async () => {
+    const { kb, view } = repositoryFixture()
+    const query = 'Deploymnt'
+    const hits = await kb.search({ query }, view)
+    expect(hits.map(hit => hit.documentId).sort()).toEqual(['core:topic.md', 'local'])
+    expect(hits.every(hit => !hit.excerpt && !hit.score && !hit.matchTypes.length)).toBe(true)
+    expect((await kb.context(query, 3500, view)).sections).toEqual([])
+    expect(await kb.search({ query, tags: ['unknown'] }, view)).toEqual([])
+    expect(await kb.search({ query, module: 'preview', limit: 1 }, view)).toMatchObject([{ module: 'preview' }])
+    expect(await kb.search({ query: 'Unpublshed', scope: 'user' }, view)).toEqual([])
+    expect(await kb.search({ query: '   ' }, view)).toEqual([])
+    expect(await kb.search({ query: 'dxy' }, view)).toEqual([])
+  })
+
+  it('rejects attempts to widen conversation, tab and module restrictions before lookup', async () => {
+    const { kb, view, search, projectRepository } = repositoryFixture()
+    const query = 'needle'
+    for (const projectId of ['second', 'foreign', '']) {
+      expect(await kb.search({ query, projectId }, view)).toEqual([])
+    }
+    expect(await kb.search({ query }, { ...view, projectIds: [] })).toEqual([])
+    expect(await kb.search({ query, scope: 'usage' }, { ...view, scope: 'user' })).toEqual([])
+    expect(await kb.search({ query, module: 'core' }, { ...view, module: 'preview' })).toEqual([])
+    expect(projectRepository).not.toHaveBeenCalled()
+    expect(search).not.toHaveBeenCalled()
   })
 })

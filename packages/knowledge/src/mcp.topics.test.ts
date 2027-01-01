@@ -30,6 +30,17 @@ function fixture(documents: KbDocumentSummary[]) {
   return { call, topics, view }
 }
 
+it('binds a missing project from the conversation without changing the user query', async () => {
+  const search = vi.fn(async () => [])
+  const registerTool = vi.fn()
+  registerKbTools({ registerTool } as unknown as McpServer, { search } as unknown as KnowledgeBaseService,
+    { userId: 'u', projectIds: ['p'] }, { userId: 'u', conversationId: 'c', projectId: 'p', turnId: 't' })
+  const registration = registerTool.mock.calls.find(([name]) => name === 'search')!
+  await registration[2]({ query: 'Widget' })
+  expect(search).toHaveBeenCalledWith(expect.objectContaining({ query: 'Widget' }),
+    { userId: 'u', projectIds: ['p'], projectId: 'p' })
+})
+
 describe('MCP topics', () => {
   const documents = [
     topic('other:one', 'other'),

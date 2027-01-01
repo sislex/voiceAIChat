@@ -13,7 +13,7 @@
 import type { KbModule, KbContextBundle, KbDocument, KbDocumentSummary, KbSearchRequest, KbSearchResult, KbStatus } from '@voicechat/shared'
 import type { KbStoredDocument, KbScopedStore } from './ports.js'
 import { buildContext, documentChunkText, indexBody, searchDocuments, summaryOf, type IndexedDocument } from './engine.js'
-import { repositoryKey } from './sources.js'
+import { childLinks, nearbyTopics, repositoryModule } from './navigation.js'
 import { PUBLIC_KB_VIEW, type KbView, type KnowledgeBaseService } from './types.js'
 
 /** Строка БД → документ индекса. sourcePath синтетический: файла у статьи нет. */
@@ -37,7 +37,7 @@ export function indexStored(row: KbStoredDocument): IndexedDocument {
 export function canSee(row: { scope: string; ownerId: string | null; projectId: string | null }, view: KbView): boolean {
   if (row.scope === 'usage') return true
   if (row.scope === 'user') return view.userId !== null && row.ownerId === view.userId
-  return row.projectId !== null && view.projectIds.includes(row.projectId)
+  return view.userId !== null && row.projectId !== null && view.projectIds.includes(row.projectId)
 }
 
 export class ScopedKnowledgeBase implements KnowledgeBaseService {
@@ -79,12 +79,16 @@ export class ScopedKnowledgeBase implements KnowledgeBaseService {
   async modules(): Promise<KbModule[]> { return this.base.modules?.() ?? [] }
   async refreshModule(id: string): Promise<KbModule | null> { return this.base.refreshModule?.(id) ?? null }
   async preferredModule(view: KbView): Promise<string | undefined> {
-    if (view.module) return view.module
-    const projectRepository = view.userId && view.projectId && view.projectIds.includes(view.projectId)
-      ? await this.store.projectRepository(view.userId, view.projectId) : null
-    const repository = view.repository ?? projectRepository
-    if (!repository) return undefined
-    return (await this.modules()).find(item => item.repository && repositoryKey(item.repository) === repositoryKey(repository))?.id
+    return (await this.fileScope(view)).module
+  }
+
+  private async fileScope(view: KbView): Promise<{ module?: string; unavailable?: boolean }> {
+    if (view.module || view.autoContextGlobal) return { module: view.module }
+    const repository = view.repository ?? (view.userId && view.projectId && view.projectIds.includes(view.projectId)
+      ? await this.store.projectRepository(view.userId, view.projectId) : null)
+    if (!repository) return {}
+    const module = repositoryModule(await this.modules(), repository)
+    return { module, unavailable: !module }
   }
 
   async status(): Promise<KbStatus> {
@@ -107,22 +111,30 @@ export class ScopedKnowledgeBase implements KnowledgeBaseService {
   }
 
   async search(request: KbSearchRequest, view: KbView = PUBLIC_KB_VIEW): Promise<KbSearchResult[]> {
+    if (!request.query.trim()) return []
+    if (view.scope && request.scope && view.scope !== request.scope) return []
+    if (view.module && request.module != null && view.module !== request.module) return []
+    if (view.projectId && request.projectId != null && view.projectId !== request.projectId) return []
     const scope = request.scope ?? view.scope
     const projectId = request.projectId ?? view.projectId ?? null
-    // Проект не свой — выдача пустая (гейт маршрута отвечает 403 раньше, но
-    // сервис не должен зависеть от того, что кто-то проверил доступ за него).
-    if (projectId && !view.projectIds.includes(projectId)) return []
-    const effective: KbView = { ...view, module: request.module ?? view.module, ...(scope ? { scope } : {}), projectId }
+    if (projectId != null && (!projectId || !view.userId || !view.projectIds.includes(projectId))) return []
+    const effective: KbView = { ...view, module: request.module || view.module, scope, projectId }
     const limit = Math.min(Math.max(request.limit ?? 20, 1), 50)
     const stored = await this.visibleStored(effective)
+    const { module: preferred, unavailable } = this.usageIncluded(effective)
+      ? await this.fileScope(effective) : { unavailable: true }
+    const includeFiles = !unavailable
+    const fileRequest = { ...request, module: preferred, limit }
     const [usage, own] = await Promise.all([
-      this.usageIncluded(effective) ? this.base.search({ ...request, module: effective.module, limit }, effective) : Promise.resolve([]),
-      stored.length ? searchDocuments(stored.map((item) => item.indexed), { ...request, limit }) : Promise.resolve([])
+      includeFiles ? this.base.search(fileRequest, { ...effective, module: preferred }) : [],
+      stored.length ? searchDocuments(stored.map(item => item.indexed), { ...request, limit }) : []
     ])
-    const lists = [
-      usage.map((item) => ({ ...item, scope: item.scope ?? ('usage' as const) })),
-      own
-    ]
+    const files = usage.map(item => ({ ...item, scope: item.scope ?? ('usage' as const) }))
+    // Start with local documents. Keep room for personal/project
+    // articles and navigation even when a long file has many matching sections.
+    // searchDocuments already puts each document's best section first.
+    const first = preferred ? files.splice(0, 3) : []
+    const lists = [files, own]
     // BM25 из разных корпусов нельзя сравнивать напрямую: df и средняя длина
     // считаются отдельно. Reciprocal Rank Fusion объединяет позиции источников.
     const fused = new Map<string, { result: KbSearchResult; rankScore: number }>()
@@ -139,7 +151,18 @@ export class ScopedKnowledgeBase implements KnowledgeBaseService {
     const candidates = [...fused.values()]
       .sort((a, b) => b.rankScore - a.rankScore || a.result.chunkId.localeCompare(b.result.chunkId))
       .map((item) => item.result)
-    return candidates.slice(0, limit)
+    const results = [...first, ...candidates]
+    const reserved = first.length + (own.length ? 1 : 0)
+    if (preferred === 'core' && !effective.module && reserved < limit) {
+      const links = await childLinks(this.base, request, Math.min(2, limit - reserved))
+      results.splice(limit - links.length, 0, ...links)
+    }
+    if (results.length) return results.slice(0, limit)
+    const topics = includeFiles ? await this.base.topics({ ...effective, module: preferred }) : []
+    return nearbyTopics([
+      ...topics.filter(topic => !preferred || topic.module === preferred),
+      ...stored.map(item => summaryOf(item.indexed.document))
+    ], request, limit)
   }
 
   async context(query: string, budget = 3500, view: KbView = PUBLIC_KB_VIEW): Promise<KbContextBundle> {
@@ -147,6 +170,7 @@ export class ScopedKnowledgeBase implements KnowledgeBaseService {
     const stored = await this.visibleStored(view)
     const texts = new Map(stored.flatMap((item) => item.indexed.chunks.map((chunk) => [chunk.id, chunk.text] as const)))
     return buildContext(query, await this.search({ query, limit: 8 }, view), async (result) => {
+      if (!result.matchTypes.length && result.score === 0) return undefined
       const storedText = texts.get(result.chunkId)
       if (storedText !== undefined) return storedText
       const document = await this.base.document(result.documentId)
