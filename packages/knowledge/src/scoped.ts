@@ -12,7 +12,7 @@
 
 import type { KbModule, KbContextBundle, KbDocument, KbDocumentSummary, KbSearchRequest, KbSearchResult, KbStatus } from '@voicechat/shared'
 import type { KbStoredDocument, KbScopedStore } from './ports.js'
-import { buildContext, documentChunkText, indexBody, searchDocuments, summaryOf, type IndexedDocument } from './engine.js'
+import { buildContext, compareLiterals, documentChunkText, indexBody, searchDocuments, summaryOf, type IndexedDocument } from './engine.js'
 import { childLinks, nearbyTopics, repositoryModule } from './navigation.js'
 import { PUBLIC_KB_VIEW, type KbView, type KnowledgeBaseService } from './types.js'
 
@@ -157,7 +157,7 @@ export class ScopedKnowledgeBase implements KnowledgeBaseService {
       const links = await childLinks(this.base, request, Math.min(2, limit - reserved))
       results.splice(limit - links.length, 0, ...links)
     }
-    if (results.length) return results.slice(0, limit)
+    if (results.length) return results.sort(compareLiterals).slice(0, limit)
     const topics = includeFiles ? await this.base.topics({ ...effective, module: preferred }) : []
     return nearbyTopics([
       ...topics.filter(topic => !preferred || topic.module === preferred),

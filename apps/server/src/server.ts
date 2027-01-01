@@ -158,6 +158,7 @@ import { UserFrameHub } from './frameHub.js'
 import { createMakeModule, MAKE_MCP_PATH, type MakeHub, type MakeService } from '@sislexa/make'
 import { GithubService, type GithubOptions } from './github/service.js'
 import { registerGithubRoutes } from './github/routes.js'
+import { registerCliInstallRoutes } from './routes/cliInstall.js'
 import { registerMakeDesktopRoutes, type MakeDesktopOptions } from './routes/makeDesktop.js'
 import { LocalMakeCore } from './makeBridge/localCore.js'
 import { MakeProjectAdapters, projectModeError } from './makeBridge/projectAdapters.js'
@@ -1403,6 +1404,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   }
   registerGithubRoutes(app, github)
   registerMakeDesktopRoutes(app, opts.makeDesktop)
+  registerCliInstallRoutes(app, opts.config.publicUrl)
   const makeCore = new LocalMakeCore({
     github,
     db,

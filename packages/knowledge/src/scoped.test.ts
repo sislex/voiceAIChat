@@ -39,6 +39,21 @@ const stored: KbStoredDocument = {
 }
 
 describe('ScopedKnowledgeBase search', () => {
+  it('keeps literal matches first across sources and suppresses unrelated suggestions', async () => {
+    const base = {
+      search: async ({ query }: KbSearchRequest) => query === 'camera_busy' ? [usageHit] : [],
+      topics: async () => []
+    } as unknown as KnowledgeBaseService
+    const service = new ScopedKnowledgeBase(base, {
+      version: async () => '1',
+      documents: async () => [{ ...stored, title: 'Media', body: 'media camera_busy' }],
+      projectRepository: async () => null
+    })
+    const view = { userId: 'u', projectIds: [] }
+    expect((await service.search({ query: 'camera_busy', limit: 1 }, view))[0].documentId).toBe(stored.id)
+    expect(await service.search({ query: 'asko_media ackostroy.by' }, view)).toEqual([])
+  })
+
   it('объединяет разные корпуса по рангу, а не по несопоставимому BM25 score', async () => {
     const base: KnowledgeBaseService = {
       status: async () => ({ available: true, mode: 'source', searchMode: 'lexical', version: 'v', createdAt: 'now', documents: 1, chunks: 1, staleDocuments: 0 }),
