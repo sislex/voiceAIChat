@@ -5458,3 +5458,6 @@ of other sites at `/api/admin/users/site-usage`. It is on when `VC_SITE_USAGE_UR
 
 <!-- release-train:e367578e-b5f6-41bf-a749-f05feaa4072d -->
 - sislex/make: 1.8.81
+
+<!-- release-train:ea2ffa22-4d13-4667-b6a8-c0d6fdcd05b2 -->
+- sislex/sislexa-kanban: 0.2.125
