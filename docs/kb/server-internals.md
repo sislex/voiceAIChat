@@ -902,7 +902,7 @@ The explicit host ports are:
 | `KbFiles` | `kb/files.ts`: `kbFiles` | Markdown listing, configuration/document reads and existence checks |
 | `KbGit` | `kb/sources.ts`: `createKbGit` | Credential lookup, sparse checkout, bounded fetch and docs-path validation |
 | `KbScopedStore` | `kb/scoped.ts`: `createKbScopedStore` | Stored document generation/rows and authorized project repository lookup |
-| `KbSemanticReranker` | `kb/reranker.ts`: `LlmKbReranker` | Model execution; package search retains its lexical fallback |
+| `KbSemanticReranker` | `kb/reranker.ts`: `LlmKbReranker` inside `kb/guardedReranker.ts` | Model execution, at most 6 s; a failure is logged as `[kb] reranker failed` and pauses it for 10 minutes; package search retains its lexical fallback |
 | `KbView` / `KbAccess<Viewer>` | `kb/access.ts`, `kb/rpc.ts` | Host identity, current membership and write permissions; request filters only narrow visibility |
 | `KbDocumentStore` | `kb/rpc.ts` | Persistent document lookup, save and delete through `db.kb` |
 | `KbRpcPorts.usage` | `kb/rpc.ts` | Authorized conversation/project/run/task usage reports |
