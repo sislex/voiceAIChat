@@ -11,5 +11,5 @@
   "dependencies": {
     "@napi-rs/keyring": "^2.1.3"
   },
-  "gitHead": "54d08a70bd138794bd149156a7e05a85fc75b36b"
+  "gitHead": "261f529878b071a11d5ed4f6987d8c9c0f28dff4"
 }
