@@ -1034,18 +1034,40 @@ Remote-MCP кроме `bash` предоставляет модели специ�
 
 ## CLI folder mode
 
-For a conversation with `cliFolder: true`, machine file tools use the saved
-`execTarget` and `workdir`. A project machine, an extra checkout root or a
-different turn directory cannot expand that access. Terminal commands retain
-their usual machine policy and can change directories.
+**Как ограничены файловые инструменты чата в режиме папки CLI?** При
+`cliFolder: true` инструменты `read`, `edit`, `grep` и `image` работают с файлами
+только на машине `execTarget` в пределах сохранённого `workdir`. Команды
+`bash` подчиняются прежним правилам машины и могут сменить каталог.
+В остальных чатах правила доступа к файлам не изменились.
 
-Core checks the requested path before asking the agent to run the fixed Node.js
-validator in `apps/server/src/mcp/cliFolder.ts`. On the machine, it resolves the
-real directory and the nearest existing path component. This permits new files
-and links that resolve inside the folder. Dangling links and targets outside
-the folder fail validation. Core checks containment again on the returned
-canonical paths. Validation needs Node.js on the machine and runs separately
-from the subsequent file operation.
+[PATCH /api/conversations/:id](protocol.md#cli-folder-setting) сохраняет
+булевый флаг в `conversations.cli_folder` (по умолчанию 0). PATCH и GET
+возвращают `cliFolder` в объекте беседы. Пока режим включён, `routes/rest.ts`
+при каждом PATCH проверяет итоговые настройки с учётом сохранённых полей.
+Нужны явный ID машины, доступной по `canUseAgent` в проекте беседы, и
+абсолютный `workdir` без NUL и сегментов `..`. Можно изменить один `workdir`
+или выключить режим через `cliFolder: false`, сохранив машину и каталог.
+
+В `apps/server/src/mcp/remoteBashMcp.ts` мост по параметру `conv` запрашивает
+`ChatRepo.cliFolderForConversation` при каждом запросе. Core отклоняет другую
+машину и проверяет путь относительно сохранённого корня. Ни `cwd` хода,
+ни дополнительные каталоги проекта не расширяют доступ. Для `image` остаётся
+поиск во вложениях чата, а поиск на машине пропускает резервный каталог проекта.
+
+**Проверка ссылок.** Через `registry.exec` агент запускает Node.js на машине
+(`apps/server/src/mcp/cliFolder.ts`, таймаут 120 с). Валидатор проверяет, что
+корень существует и является каталогом, и получает через `realpath` корень
+и ближайшую существующую часть пути. Затем он добавляет недостающие компоненты
+и проверяет, что цель осталась внутри корня. Поэтому можно создать новый файл
+или открыть ссылку на файл внутри папки. Битая ссылка или выход наружу дают
+ошибку. Core повторно проверяет абсолютные нормализованные пути и передаёт
+канонический путь цели в файловую операцию. Проверка и операция выполняются
+отдельно. При обходе дерева `grep` получает от `find -P -type f` только обычные
+файлы и пропускает вложенные символические ссылки.
+
+Для `GET /api/conversations/:id/agents-chain` обработчик `routes/rest.ts`
+проверяет только `workdir/AGENTS.md`, без родительских каталогов.
+В `server.ts` чтение проходит через тот же `cliFilePath`.
 
 ## Выбор машины для чата
 
