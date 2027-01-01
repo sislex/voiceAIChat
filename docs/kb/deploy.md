@@ -5495,3 +5495,5 @@ of other sites at `/api/admin/users/site-usage`. It is on when `VC_SITE_USAGE_UR
 
 <!-- release-train:8e4b3508-6290-41e9-abb9-c1884f0b59dc -->
 - sislex/sislexa-kanban: 0.2.135
+
+<!-- release-train:5d39fb44-dc7c-4de4-9b4f-1b3e35e69a46 -->
