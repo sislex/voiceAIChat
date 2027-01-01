@@ -6,6 +6,7 @@ import type { VoiceChatDb } from '../db/database.js'
 import { uid } from "@sislexa/identity/server/users/auth"
 import { kbViewOfRequest, kbWriteDenial } from './access.js'
 import type { KbResearchManager } from './research.js'
+import { kbQuality } from './quality.js'
 
 /** Телеметрия БЗ по чату; проектный агрегат живёт рядом с /board (routes/projects.ts). */
 export interface KbUsageRoutesDeps {
@@ -45,6 +46,14 @@ export function registerKbRoutes(app: FastifyInstance, kb: KnowledgeBaseService,
     if (!usage?.reconcileModules) return reply.code(503).send({ error: 'kb_modules_unavailable' })
     try { return await usage.reconcileModules() }
     catch { return reply.code(500).send({ error: 'KB module reconciliation failed' }) }
+  })
+  if (db) app.get<{ Querystring: { days?: string } }>(REST.adminKbQuality, async (req, reply) => {
+    if ((req.user as { role?: string } | undefined)?.role !== 'admin') return reply.code(403).send({ error: 'admin required' })
+    reply.header('cache-control', 'no-store')
+    const days = Math.min(30, Math.max(1, Math.trunc(Number(req.query.days)) || 14)), limit = 20_000
+    const to = Date.now(), from = to - days * 86_400_000
+    const rows = await db.kb.kbQualityRows(from, limit)
+    return kbQuality(rows, from, to, rows.length === limit)
   })
   app.post<{ Params: { id: string } }>('/api/kb/modules/:id/refresh', async (req, reply) => {
     if ((req.user as { role?: string } | undefined)?.role !== 'admin') return reply.code(403).send({ error: 'admin required' })

@@ -246,6 +246,8 @@ export const REST = {
   kbStatus: '/api/kb/status',
   kbModules: '/api/kb/modules',
   kbModulesReconcile: '/api/kb/modules/reconcile',
+  /** GET ?days=14 — how well the knowledge base answers; administrators only. */
+  adminKbQuality: '/api/admin/kb-quality',
   kbTopics: '/api/kb/topics',
   kbSearch: '/api/kb/search',
   kbContext: '/api/kb/context',

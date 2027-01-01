@@ -2,6 +2,7 @@
 // Файл получен разрезанием бывшего VoiceChatDb (apps/server/src/db/database.ts) по владению таблицами;
 // карта владения — ./ownership.ts, правила — docs/plans/db-repositories.md.
 import { estimateKbTokens, type KbDocumentKind, type KbScope, type KbFreshness, type KbMatchType, type KbProjectUsageReport, type KbUsageQuery, type KbUsageReport, type KbUsageSectionAggregate, type KbUsageSectionRef, type KbUsageSource, type KbUsageStatus, type KbRunUsageReport, type KbTaskUsageReport, type KbUsageTotals } from '@voicechat/shared'
+import type { KbQualityRow } from '../../kb/quality.js'
 import { sourceRevision } from '../../llm/catalogSize.js'
 import { BaseRepo } from './base.js'
 import { parseStringArray } from './support.js'
@@ -219,6 +220,27 @@ export class KbRepo extends BaseRepo {
        ON CONFLICT (id, version) DO NOTHING`,
       [id, version, scope, projectId, owner, author, createdAt, JSON.stringify(content), id, version - 1])
     return result.changes === 1
+  }
+
+  /** Requests of a period with the documents they returned, oldest first; the newest ones survive the limit. */
+  async kbQualityRows(from: number, limit = 20_000): Promise<KbQualityRow[]> {
+    const rows = await this.sql.all(`SELECT * FROM (SELECT id, conversation_id, turn_id, project_id, source, status, query, est_tokens, duration_ms, created_at, seq
+           FROM kb_usage_queries WHERE created_at >= ? ORDER BY created_at DESC, seq DESC LIMIT ?) AS recent ORDER BY created_at, seq`, [from, limit]) as Array<{
+      id: string; conversation_id: string; turn_id: string | null; project_id: string | null; source: string; status: string; query: string
+      est_tokens: number; duration_ms: number | null; created_at: number }>
+    const sections = await this.sql.all(`SELECT s.query_id, s.document_id, s.match_types FROM kb_usage_sections s
+           JOIN kb_usage_queries q ON q.id = s.query_id WHERE q.created_at >= ? AND q.source <> 'auto' ORDER BY s.position`, [from]) as Array<{
+      query_id: string; document_id: string; match_types: string }>
+    const found = new Map<string, { documents: string[]; semantic: boolean }>()
+    for (const section of sections) {
+      const entry = found.get(section.query_id) ?? { documents: [], semantic: false }
+      entry.documents.push(section.document_id)
+      entry.semantic ||= section.match_types.includes('"semantic"')
+      found.set(section.query_id, entry)
+    }
+    return rows.map(row => ({ id: row.id, conversationId: row.conversation_id, turnId: row.turn_id, projectId: row.project_id, source: row.source,
+      status: row.status, query: row.query, tokens: Number(row.est_tokens), durationMs: row.duration_ms === null ? null : Number(row.duration_ms),
+      createdAt: Number(row.created_at), documents: found.get(row.id)?.documents ?? [], semantic: found.get(row.id)?.semantic ?? false }))
   }
 
   /**
