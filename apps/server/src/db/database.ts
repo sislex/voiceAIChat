@@ -403,6 +403,10 @@ export class VoiceChatDb {
   }
 
   private async migrate(): Promise<void> {
+    const receipts = await this.sql.all<{ name: string }>(`PRAGMA table_info(conversation_turn_requests)`)
+    if (receipts.length && !receipts.some(column => column.name === 'confirmed')) {
+      await this.sql.exec('ALTER TABLE conversation_turn_requests ADD COLUMN confirmed INTEGER NOT NULL DEFAULT 0')
+    }
     const messageColumns = await this.sql.all<{ name: string }>(`PRAGMA table_info(messages)`)
     if (messageColumns.length && !messageColumns.some(column => column.name === 'parent_message_id')) {
       await this.sql.exec(`ALTER TABLE messages ADD COLUMN parent_message_id TEXT`)

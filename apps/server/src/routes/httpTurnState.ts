@@ -17,7 +17,7 @@ async function stored(db: VoiceChatDb, userId: string, conversationId: string, t
     : receipt?.rejection || receipt?.status === 'failed' ? 'error'
     : receipt?.status === 'queued' ? 'queued'
     : last?.status === 'cancelled' ? 'cancelled'
-    : last?.status === 'error' ? 'error' : 'queued'
+    : last?.status === 'error' || (receipt && !receipt.confirmed && !last) ? 'error' : 'queued'
   const startedAt = stages[0]?.start ?? (answer && meta?.durationMs != null ? answer.created_at - meta.durationMs : null)
   return {
     conversationId, turnId, status, stage: last?.kind ?? null,

@@ -1,14 +1,18 @@
 import type { Sql } from '@sislexa/identity/storage-sql/types'
 
-export async function machineBusy(sql: Sql, id: string, postgres: boolean): Promise<boolean> {
+export async function machineHasActiveRuns(sql: Sql, id: string): Promise<boolean> {
   const active = await sql.get(`SELECT 1 FROM ci_runs r JOIN projects p ON p.id=r.project_id
     WHERE COALESCE(r.agent_id,p.default_agent_id)=? AND r.status IN ('queued','running','awaiting_input')
     UNION ALL SELECT 1 FROM merge_runs WHERE agent_id=?
       AND status IN ('queued','checking','fetching','merging','resolving_conflicts','kb_update','testing','pushing')
-    UNION ALL SELECT 1 FROM task_preparation_runs WHERE machine_id=? AND status IN ('queued','running','awaiting_input')
+    UNION ALL SELECT 1 FROM task_preparation_runs WHERE machine_id=? AND status IN ('queued','running','awaiting_input','waiting_for_answer','validating')
     UNION ALL SELECT 1 FROM ci_test_runs WHERE agent_id=? AND status IN ('queued','running','awaiting_input')
     LIMIT 1`, [id,id,id,id])
-  if (active) return true
+  return Boolean(active)
+}
+
+export async function machineBusy(sql: Sql, id: string, postgres: boolean): Promise<boolean> {
+  if (await machineHasActiveRuns(sql, id)) return true
   // Kanban adds this table to the shared database. Standalone Core may not have it.
   const stands = await sql.get(postgres
     ? "SELECT 1 FROM information_schema.tables WHERE table_schema=current_schema() AND table_name='dev_stands'"

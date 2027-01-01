@@ -472,6 +472,7 @@ CREATE TABLE IF NOT EXISTS conversation_turn_requests (
   message_id TEXT NOT NULL,
   turn_id TEXT NOT NULL,
   rejection TEXT,
+  confirmed INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (conversation_id, user_id, key_hash)
 );
 

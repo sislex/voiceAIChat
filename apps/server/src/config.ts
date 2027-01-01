@@ -188,7 +188,7 @@ export interface ServerConfig {
    * this Core relays the runner's calls back to them (llm/toolTransit.ts). Off unless enabled.
    */
   modelApiToolTransit?: boolean
-  chatHttpsProxy?: string
+  chatHttpsProxy?: string[]
   speechApiProxy?: boolean
   modelApiProviderProxy?: boolean
   modelApiProviderConcurrency?: number
@@ -420,7 +420,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     llmRunnerCodexUrl: env.VC_LLM_RUNNER_CODEX_URL ?? env.VC_LLM_RUNNER_URL,
     llmRunnerToken: env.VC_LLM_RUNNER_TOKEN,
     modelApiToolTransit: env.VC_MODEL_API_TOOL_TRANSIT === 'true',
-    chatHttpsProxy: env.VC_CHAT_HTTPS_PROXY,
+    chatHttpsProxy: env.VC_CHAT_HTTPS_PROXY?.split(',').map(value => value.trim()).filter(Boolean),
     speechApiProxy: env.VC_SPEECH_API_PROXY === 'true',
     modelApiProviderProxy: env.VC_MODEL_API_PROVIDER_PROXY === 'true',
     modelApiProviderConcurrency: parsePositiveInt(env.VC_MODEL_API_PROVIDER_CONCURRENCY) ?? 8,

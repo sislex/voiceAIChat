@@ -85,6 +85,23 @@ export function detachedUnixUpdate(command: string): string {
     ` > "$HOME/voicechat-update.log" 2>&1 < /dev/null &) ; echo update-started`
 }
 
+type UpdateMachine = Pick<MachinesService, 'isOnline' | 'telemetryOf' | 'versionOf' | 'policyOf' | 'requestUpdate' | 'exec'>
+
+type UpdateResult =
+  | (import('@voicechat/shared').AgentUpdateResponse & { previousVersion: string | null; newVersion: string })
+  | { status: number; error: string; code?: string }
+
+export async function updateOwnedAgent(
+  db: VoiceChatDb, registry: UpdateMachine, userId: string, id: string,
+  source: { request: FastifyRequest } | { operatorPublicUrl: string }
+): Promise<UpdateResult> {
+  if (await db.machines.agentOwnerId(id) !== userId) return { status: 404, error: 'not found', code: 'machine_not_available' }
+  if ('operatorPublicUrl' in source && await db.machines.hasActiveRuns(id)) {
+    return { status: 409, error: 'Машина занята — дождитесь завершения активных ранов', code: 'machine_busy' }
+  }
+  return updateAgentOnMachine(registry, id, 'request' in source ? source.request : source.operatorPublicUrl)
+}
+
 /**
  * Whether an agent can replace itself on request. Supervised handoff exists since 0.30, but Windows agents
  * before 0.34.1 download the new version and never switch to it (0.33.1 on a PC, 2026-12-30), so the
@@ -98,9 +115,9 @@ export const updatesItself = (os: string | null, version: string): boolean =>
  * чтобы пережить смерть старого агента. Общий для владельца (`/api/agents/:id/update`) и админки
  * (`/api/admin/machines/:id/update`). Ошибки возвращаются как {status, error} — роут решает, как ответить.
  */
-export async function updateAgentOnMachine(registry: MachinesService, id: string, req: FastifyRequest): Promise<import('@voicechat/shared').AgentUpdateResponse | { status: number; error: string }> {
+export async function updateAgentOnMachine(registry: UpdateMachine, id: string, req: FastifyRequest | string): Promise<UpdateResult> {
   if (!registry.isOnline(id)) {
-    return { status: 409, error: 'Машина не в сети — обновить можно только запущенного агента' }
+    return { status: 409, code: 'machine_offline', error: 'Машина не в сети — обновить можно только запущенного агента' }
   }
   const telemetry = registry.telemetryOf(id)
   const os = telemetry ? agentOsFromPlatform(telemetry.os.platform, telemetry.os.isAndroid) : null
@@ -110,7 +127,7 @@ export async function updateAgentOnMachine(registry: MachinesService, id: string
     return { status: 503, error: 'Сборка агента недоступна' }
   }
   if (current && compareVersions(current, served.version) >= 0) {
-    return { ok: true, os: os ?? 'unknown', alreadyCurrent: true, output: 'Версия актуальна' }
+    return { ok: true, previousVersion: current, newVersion: current, os: os ?? 'unknown', alreadyCurrent: true, output: 'Версия актуальна' }
   }
   if (current && updatesItself(os, current) && registry.requestUpdate) {
     const policy = registry.policyOf(id)
@@ -119,7 +136,7 @@ export async function updateAgentOnMachine(registry: MachinesService, id: string
     }
     try {
       const updateStatus = registry.requestUpdate(id, served.version, served.sha256)
-      return { ok: true, os: os ?? 'unknown', output: 'update-started', updateStatus }
+      return { ok: true, previousVersion: current, newVersion: updateStatus.targetVersion ?? served.version, os: os ?? 'unknown', output: 'update-started', updateStatus }
     } catch {
       return { status: 502, error: 'Не удалось отправить запрос обновления агенту' }
     }
@@ -131,12 +148,12 @@ export async function updateAgentOnMachine(registry: MachinesService, id: string
   // Адрес, по которому машина достанет установщик. Берём тот, по которому пришёл
   // запрос; если он локальный (dev, проброс порта) — нужен явный VC_PUBLIC_URL,
   // иначе команда уйдёт в саму машину и обновление тихо не случится.
-  const requestBase = externalBase(req)
+  const requestBase = typeof req === 'string' ? req : externalBase(req)
   const base = reachableFromMachine(requestBase)
     ? requestBase
     : (process.env.VC_PUBLIC_URL ?? '').replace(/\/+$/, '')
   if (!base) {
-    return { status: 409, error: `Сервер видит себя как ${requestBase} — с машины такой адрес недостижим. ` +
+    return { status: 409, error: `Сервер видит себя как ${requestBase || 'локальный сервер'} — с машины такой адрес недостижим. ` +
         'Задайте VC_PUBLIC_URL или скопируйте команду обновления и запустите её на машине.'
     }
   }
@@ -148,7 +165,10 @@ export async function updateAgentOnMachine(registry: MachinesService, id: string
       : detachedUnixUpdate(installCommand(os, base))
   try {
     const res = await registry.exec(id, detached, UPDATE_EXEC_TIMEOUT_MS)
-    return { ok: true as const, os, output: res.output.slice(0, 2000) }
+    if (res.timedOut || res.exitCode !== 0) {
+      return { status: 502, error: res.timedOut ? 'Истекло время запуска обновления' : 'Не удалось запустить установщик агента' }
+    }
+    return { ok: true, previousVersion: current ?? null, newVersion: served.version, os, output: res.output.slice(0, 2000) }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
     // Гейт политики проверяется и на сервере, и на агенте: обновление качает
@@ -798,10 +818,7 @@ export async function registerAgentRoutes(
   })
 
   app.post<{ Params: { id: string } }>('/api/agents/:id/update', async (req, reply) => {
-    const u = uid(req)
-    const id = req.params.id
-    if (!await ownsAgent(u, id)) return reply.code(404).send({ error: 'not found' })
-    const result = await updateAgentOnMachine(registry, id, req)
+    const result = await updateOwnedAgent(db, registry, uid(req), req.params.id, { request: req })
     if ('status' in result) return reply.code(result.status).send({ error: result.error })
     return result
   })

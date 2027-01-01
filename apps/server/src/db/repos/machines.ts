@@ -7,7 +7,7 @@ import { parseRoleCommandPolicies, type ProjectDetail, type MachineStorage, type
 import type { AgentCreated } from '@sislexa/agent-contracts'
 import { DEFAULT_AGENT_POLICY, isMediaPolicy, MEDIA_OFF, REMOTE_SCREEN_MODES, type AgentPolicy } from '@voicechat/shared'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
-import { machineBusy, commitStorageMove, type StorageMove } from './storageMigration.js'
+import { machineBusy, machineHasActiveRuns, commitStorageMove, type StorageMove } from './storageMigration.js'
 import { BaseRepo } from './base.js'
 
 interface AgentRow {
@@ -67,6 +67,10 @@ export class MachinesRepo extends BaseRepo {
 
   async clearStorageMove(id: string): Promise<void> {
     await this.sql.run('DELETE FROM pending_storage_moves WHERE machine_id=?', [id])
+  }
+
+  hasActiveRuns(id: string): Promise<boolean> {
+    return machineHasActiveRuns(this.sql, id)
   }
 
   async storageMoveBusy(id: string, postgres: boolean): Promise<boolean> {
