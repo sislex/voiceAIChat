@@ -97,7 +97,7 @@ export const toolDefaults = [
   ["builtin.tool.kb.release_create", "release_create", "apps/server/src/kb/releaseMcp.ts", "Подготовить release/x.y.z из main текущего проекта через Release Center. Вернёт ID подготовки."],
   ["builtin.tool.kb.release_status", "release_status", "apps/server/src/kb/releaseMcp.ts", "Проверить состояние подготовки или деплоя по ID в текущем проекте."],
   ["builtin.tool.kb.release_deploy", "release_deploy", "apps/server/src/kb/releaseMcp.ts", "После явного согласия на выбранный релиз передать ready-подготовку в Release Center. Вернёт ID деплоя."],
-  ["builtin.tool.kb.search", "search", "packages/knowledge/src/mcp.ts", "Поиск по базе знаний проекта voiceAIChat (фичи, подсистемы, протоколы, подходы). Возвращает разделы с id вида documentId#anchor — их читают инструментом document."],
+  ["builtin.tool.kb.search", "search", "packages/knowledge/src/mcp.ts", "Поиск по базе знаний проекта voiceAIChat (фичи, подсистемы, протоколы, подходы). Возвращает разделы с id вида documentId#anchor. Для ответа «где править» передай answer=\"where\"."],
   ["builtin.tool.kb.document", "document", "packages/knowledge/src/mcp.ts", "Раздел базы знаний целиком. documentId — из search или topics; anchor — раздел внутри документа (без anchor вернётся весь документ). Для продолжения длинного раздела передай offset из ответа."],
   ["builtin.tool.kb.topics", "topics", "packages/knowledge/src/mcp.ts", "Без module — список модулей базы знаний и число документов в каждом. С module — до 100 документов модуля. Для продолжения передай module и offset из ответа."]
 ] as const
