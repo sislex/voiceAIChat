@@ -464,6 +464,9 @@ export interface StartTurnRequest {
   assistantContext?: WidgetAssistantContext
 }
 
+type QueueFrame = Extract<ServerMessage, { t: 'claude.queue' }>
+type QueueSink = (frame: QueueFrame) => void
+
 export interface TurnManager {
   readonly labRolesEnabled?: boolean
   /** Запустить ход в разговоре (прежний ход этого разговора отменяется). */
@@ -475,8 +478,8 @@ export interface TurnManager {
   reorderQueued(userId: string, conversationId: string, ids: string[]): Promise<void>
   sendQueuedNow(userId: string, conversationId: string, id: string): Promise<void>
   queueControl(userId: string, request: import('@voicechat/shared').QueueControlRequest): Promise<void>
-  queueSnapshot(userId: string, conversationId: string): Promise<void>
-  resumeQueues(userId: string): Promise<void>
+  queueSnapshot(userId: string, conversationId: string, send: QueueSink): Promise<void>
+  resumeQueues(userId: string, send?: QueueSink): Promise<void>
   /** Resume queues paused only because the previous public chat turn of this billed subject was not settled yet. */
   resumeAfterAccounting(subject: string): Promise<void>
   /**
@@ -680,7 +683,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
     for (const l of listeners) l(m, ownerUserId)
   }
 
-  async function emitQueue(userId: string, conversationId: string, published?: Message, removedMessageIds?: string[]): Promise<void> {
+  async function readQueue(userId: string, conversationId: string, published?: Message, removedMessageIds?: string[]): Promise<QueueFrame> {
     const waitingForUser = Boolean(await deps.db.chat.pendingUserInput(userId, conversationId))
     const preferences = await deps.db.chat.queuePreferences(userId, conversationId)
     const items = await deps.db.chat.listQueuedTurns(userId, conversationId)
@@ -688,17 +691,24 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
     const approvalId = !published && !preferences.autoSend && !preferences.waiting && !paused &&
       !turns.has(conversationId) && !starting.has(conversationId) && !saving.has(conversationId) && !queueStarting.has(conversationId)
       ? items.find(item => item.status === 'queued')?.id : undefined
-    broadcast({
+    return {
       t: 'claude.queue',
       conversationId,
-      items,
+      // Keep editable text and preview references, never the image editor's mask.
+      items: items.map(item => item.attachmentDetails ? {
+        ...item, attachmentDetails: item.attachmentDetails.map(({ retouch: _retouch, ...preview }) => preview)
+      } : item),
       paused,
       control: { ...preferences, ...(approvalId ? { approvalId } : {}) },
       // A queue held only for the previous answer's cost is waiting, not failed.
       ...(waitingForUser ? { pauseReason: 'user-input' as const } : accountingPaused.has(conversationId) ? { pauseReason: 'accounting' as const } : {}),
       ...(published ? { published } : {}),
       ...(removedMessageIds?.length ? { removedMessageIds } : {})
-    }, userId)
+    }
+  }
+
+  async function emitQueue(userId: string, conversationId: string, published?: Message, removedMessageIds?: string[]): Promise<void> {
+    broadcast(await readQueue(userId, conversationId, published, removedMessageIds), userId)
   }
 
   /** Время сообщения в формате ленты (HH:MM), как у клиента. */
@@ -3485,14 +3495,15 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
   const dispatching = new Set<string>()
   const dispatchAgain = new Set<string>()
   const queueStarting = new Map<string, TurnIdentity>()
-  async function dispatchNext(userId: string, conversationId: string, approvedId?: string, answerQuestion = false): Promise<void> {
+  type DispatchOptions = { approvedId?: string; answerQuestion?: boolean; recovering?: boolean }
+  async function dispatchNext(userId: string, conversationId: string, options: DispatchOptions = {}): Promise<void> {
     if (queueStarting.has(conversationId)) return
     if (dispatching.has(conversationId)) {
-      if (!approvedId) dispatchAgain.add(conversationId)
+      if (!options.approvedId && !options.recovering) dispatchAgain.add(conversationId)
       return
     }
     dispatching.add(conversationId)
-    try { await dispatchNextLocked(userId, conversationId, approvedId, answerQuestion) }
+    try { await dispatchNextLocked(userId, conversationId, options) }
     catch (error) {
       // Background callers do not await this: an escaped error would stop the whole server.
       console.error('[queue] dispatch failed', conversationId, error)
@@ -3504,15 +3515,16 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
     }
   }
 
-  async function dispatchNextLocked(userId: string, conversationId: string, approvedId?: string, answerQuestion = false): Promise<void> {
+  async function dispatchNextLocked(userId: string, conversationId: string, options: DispatchOptions): Promise<void> {
+    const { approvedId, answerQuestion, recovering } = options
+    // Recovery sends its own private snapshot. Only actual changes should reach other tabs.
+    const unchanged = () => recovering ? undefined : emitQueue(userId, conversationId)
     const question = await deps.db.chat.pendingUserInput(userId, conversationId)
     if (question && !(answerQuestion && approvedId)) {
-      await emitQueue(userId, conversationId)
-      return
+      return unchanged()
     }
     if (await deps.db.chat.isTurnQueuePaused(userId, conversationId) || turns.has(conversationId) || starting.has(conversationId) || saving.has(conversationId)) {
-      await emitQueue(userId, conversationId)
-      return
+      return unchanged()
     }
     const queued = deps.chatTextOnly && deps.accounting
       ? (await deps.db.chat.listQueuedTurns(userId, conversationId)).find(item => item.status === 'queued' && (!approvedId || item.id === approvedId)) : undefined
@@ -3526,11 +3538,10 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
     }
     const preferences = await deps.db.chat.queuePreferences(userId, conversationId)
     if (!approvedId && (preferences.waiting || !preferences.autoSend)) {
-      await emitQueue(userId, conversationId)
-      return
+      return unchanged()
     }
     const next = await deps.db.chat.takeQueuedTurn(userId, conversationId, approvedId)
-    if (!next) { await emitQueue(userId, conversationId); return }
+    if (!next) return unchanged()
     // Reserve admission across asynchronous access checks so another approval cannot take a second item.
     queueStarting.set(conversationId, { userId, conversationId, messageId: next.messageId })
     queueMicrotask(() => track((async () => {
@@ -3676,13 +3687,13 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
       await deps.db.chat.setQueuePreferences(userId, conversationId, false, true)
     } else if (action === 'approve' && typeof request.id === 'string') {
       // Approval never interrupts an active turn or falls back to another queue item.
-      await dispatchNext(userId, conversationId, request.id)
+      await dispatchNext(userId, conversationId, { approvedId: request.id })
     }
     await emitQueue(userId, conversationId)
   }
 
-  async function queueSnapshot(userId: string, conversationId: string): Promise<void> {
-    await emitQueue(userId, conversationId)
+  async function queueSnapshot(userId: string, conversationId: string, send: QueueSink): Promise<void> {
+    if (!labEffects(conversationId)?.liveReads) send(await readQueue(userId, conversationId))
   }
 
   async function editQueued(userId: string, conversationId: string, id: string, text: string, segments: SttSegmentWire[]): Promise<void> {
@@ -3729,7 +3740,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
       await deps.db.chat.retryQueuedTurn(userId, conversationId, id)
       await deps.db.chat.prioritizeQueuedTurn(userId, conversationId, id)
       await deps.db.chat.setTurnQueuePaused(userId, conversationId, false)
-      await dispatchNext(userId, conversationId, id, true)
+      await dispatchNext(userId, conversationId, { approvedId: id, answerQuestion: true })
       return
     }
 
@@ -3811,17 +3822,40 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
     }
   }
 
-  async function resumeQueues(userId: string): Promise<void> {
-    // The chat list covers only the `chat` scope; Make, Kanban and reader conversations keep their
-    // queue too, so a reload must restore it (a failed item would otherwise look like a lost message).
-    const ids = new Set([
-      ...(await deps.db.chat.listConversations(userId)).map(conversation => conversation.id),
-      ...await deps.db.chat.listTurnQueueConversationIds(userId)
-    ])
-    for (const id of ids) {
-      if (!await deps.db.chat.isTurnQueuePaused(userId, id)) await dispatchNext(userId, id)
-      else await emitQueue(userId, id)
+  const recoveringQueues = new Map<string, Promise<QueueFrame[]>>()
+
+  async function recoverQueues(userId: string): Promise<QueueFrame[]> {
+    const snapshots = new Map<string, QueueFrame>()
+    // Live changes win over in-flight reads. Never replay publication or removal side effects.
+    const capture = (message: ServerMessage, owner: string) => {
+      if (owner !== userId || message.t !== 'claude.queue') return
+      const { published, removedMessageIds, ...state } = message
+      snapshots.set(state.conversationId, state)
     }
+    listeners.add(capture)
+    try {
+      const queued = await deps.db.chat.listTurnQueueConversationIds(userId)
+      for (const id of queued) await dispatchNext(userId, id, { recovering: true })
+      const ids = new Set([...queued, ...await deps.db.chat.listQueueControlConversationIds(userId)])
+      for (const id of ids) {
+        if (snapshots.has(id) || labEffects(id)?.liveReads) continue
+        const frame = await readQueue(userId, id)
+        if (!snapshots.has(id)) snapshots.set(id, frame)
+      }
+      return [...snapshots.values()].filter(frame => frame.items.length || frame.paused || frame.control?.waiting)
+    } finally {
+      listeners.delete(capture)
+    }
+  }
+
+  async function resumeQueues(userId: string, send?: QueueSink): Promise<void> {
+    let recovery = recoveringQueues.get(userId)
+    if (!recovery) {
+      recovery = recoverQueues(userId).finally(() => recoveringQueues.delete(userId))
+      recoveringQueues.set(userId, recovery)
+    }
+    const frames = await recovery
+    if (send) frames.forEach(frame => send(frame))
   }
 
   /**

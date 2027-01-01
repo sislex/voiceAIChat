@@ -4496,6 +4496,84 @@ describe('turns: управляемая персистентная очеред�
     db.close()
   })
 
+  it('sends sparse private snapshots to five tabs and clears a stale selection on reconnect', async () => {
+    const { createSession } = await import('./session.js')
+    type Frame = Extract<import('@voicechat/shared').ServerMessage, { t: 'claude.queue' }>
+    const db = await freshDb()
+    try {
+      const ids: string[] = []
+      for (let i = 0; i < 300; i++) ids.push((await db.chat.createConversation(U, String(i))).id)
+      const [cid, paused, question, waiting] = ids
+      await db.chat.setTurnQueuePaused(U, paused, true)
+      await db.chat.addMessage(U, question, 'ai', 'Выберите вариант: (1 / 2)', '10:00')
+      await db.chat.setQueuePreferences(U, waiting, false, true)
+      const attachment = { name: 'file', path: '/file', size: 12, mimeType: 'image/png',
+        retouch: { mask: 'x'.repeat(155000) } as unknown as import('@voicechat/shared').MessageAttachment['retouch'] }
+      const message = await db.chat.addMessage(U, cid, 'u0', 'Edit me', '10:00', undefined, undefined, null, [attachment])
+      const [item] = await db.chat.enqueueTurn(U, cid, message.id, { segments: [], attachments: ['upload'] })
+      await db.chat.setTurnQueuePaused(U, cid, true)
+      const turns = createTurnManager({ db, claude: controlled().client })
+      const scan = vi.spyOn(db.chat, 'listTurnQueueConversationIds')
+      function tab(cache = new Map<string, Frame>()) {
+        const frames: Frame[] = []
+        const handlers = createSession({ user: { name: U }, turns, db } as unknown as import('./session.js').SessionDeps)
+        const ctx = { send(frame: import('@voicechat/shared').ServerMessage) {
+          if (frame.t !== 'claude.queue') return
+          frames.push(frame)
+          cache.set(frame.conversationId, frame)
+        }, sendBinary: vi.fn() }
+        return { frames, cache, open: () => handlers.onOpen?.(ctx), close: () => handlers.onClose?.(ctx),
+          read: () => handlers.onMessage?.({
+          t: 'claude.queue.control', action: 'read', conversationId: cid
+        }, ctx) }
+      }
+      const tabs = Array.from({ length: 5 }, tab)
+      await Promise.all(tabs.map(t => t.open()))
+      expect(scan).toHaveBeenCalledTimes(1)
+      for (const { frames } of tabs) {
+        expect(frames.map(f => f.conversationId).sort()).toEqual([cid, paused, question, waiting].sort())
+        expect(frames.find(f => f.conversationId === question)?.pauseReason).toBe('user-input')
+        expect(frames.find(f => f.conversationId === cid)?.items[0]).toMatchObject({
+          text: 'Edit me', attachments: ['upload'], attachmentDetails: [{ name: 'file' }]
+        })
+        expect(Buffer.byteLength(JSON.stringify(frames))).toBeLessThan(2048)
+      }
+      const reconnect = tab()
+      await reconnect.open()
+      expect(reconnect.frames.find(f => f.conversationId === cid)?.items[0]?.id).toBe(item.id)
+      reconnect.close()
+      await turns.deleteQueued(U, cid, item.id)
+      for (const { frames } of tabs) {
+        expect(frames).toHaveLength(5)
+        expect(frames.at(-1)).toMatchObject({ conversationId: cid, items: [] })
+      }
+      await db.chat.setTurnQueuePaused(U, cid, false)
+      const restored = tab(reconnect.cache)
+      await restored.open()
+      expect(restored.cache.get(cid)?.items[0]?.id).toBe(item.id)
+      expect(restored.frames.some(f => f.conversationId === cid)).toBe(false)
+      await restored.read()
+      expect(restored.cache.get(cid)).toMatchObject({ conversationId: cid, items: [], paused: false })
+      expect(tabs.every(t => t.frames.length === 5)).toBe(true)
+    } finally { await db.close() }
+  })
+
+  it('dispatches a deferred turn only once across concurrent opens', async () => {
+    const db = await freshDb()
+    try {
+      const { id } = await db.chat.createConversation(U, 'Deferred')
+      const msg = await db.chat.addMessage(U, id, 'u0', 'Run once', '10:00')
+      await db.chat.enqueueTurn(U, id, msg.id, { segments: [{ speakerId: 1, text: msg.text }] })
+      const llm = controlled()
+      const turns = createTurnManager({ db, claude: llm.client })
+      await Promise.all(Array.from({ length: 5 }, () => turns.resumeQueues(U)))
+      await turns.idle()
+      expect(llm.requests).toHaveLength(1)
+      await llm.handlers[0].onDone('Done')
+      await turns.idle()
+    } finally { await db.close() }
+  })
+
   it('restores a failed queue item of a non-chat conversation in the connect snapshot', async () => {
     const db = await freshDb()
     try {
@@ -4507,8 +4585,7 @@ describe('turns: управляемая персистентная очеред�
       const llm = controlled()
       const turns = createTurnManager({ db, claude: llm.client })
       const events: import('@voicechat/shared').ServerMessage[] = []
-      turns.subscribe(event => events.push(event))
-      await turns.resumeQueues(U); await turns.idle()
+      await turns.resumeQueues(U, event => events.push(event)); await turns.idle()
       expect(events).toEqual([expect.objectContaining({ t: 'claude.queue', conversationId: make.id,
         items: [expect.objectContaining({ messageId: message.id, status: 'failed', error: 'runner unavailable' })] })])
       // A failed item waits for the user's decision; the reload must not rerun it.

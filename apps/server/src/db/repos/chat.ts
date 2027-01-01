@@ -2756,6 +2756,28 @@ export class ChatRepo extends BaseRepo {
   }
 
 
+  /** Include controls and unanswered questions even without a queue row, in any scope. */
+  async listQueueControlConversationIds(userId: string): Promise<string[]> {
+    const rows = await this.sql.all<{ id: string; paused: number | null; waiting: number | null; text: string | null; meta: string | null }>(
+      `SELECT c.id, ctl.paused, prefs.waiting, m.text, m.meta
+       FROM conversations c
+       LEFT JOIN conversation_turn_control ctl ON ctl.conversation_id = c.id
+       LEFT JOIN conversation_queue_preferences prefs ON prefs.conversation_id = c.id
+       LEFT JOIN messages m ON m.id = (
+         SELECT a.id FROM messages a WHERE a.conversation_id = c.id AND a.state = 'published'
+           AND a.role = 'ai' ORDER BY a.history_position DESC, a.id DESC LIMIT 1
+       )
+       WHERE c.user_id = ? AND (ctl.paused = 1 OR prefs.waiting = 1 OR m.id IS NOT NULL)`, [userId])
+    return rows.filter(row => row.paused || row.waiting ||
+      this.hasPendingInput(row.text ?? '', row.meta ? parseMeta(row.meta) : undefined)).map(row => row.id)
+  }
+
+  private hasPendingInput(text: string, meta?: TurnMeta): boolean {
+    if (meta?.userInput?.answeredBy || meta?.userInput?.dismissed) return false
+    // Older answers may have been stored before prose requests were normalized.
+    return Boolean(meta?.userInput || parseQuestions(ensureUserInputForm(text)))
+  }
+
   /** The latest published answer is the durable gate, independent of browser connections. */
   async pendingUserInput(userId: string, conversationId: string): Promise<Message | undefined> {
     if (!(await this.ownsConversation(userId, conversationId))) return undefined
@@ -2764,9 +2786,7 @@ export class ChatRepo extends BaseRepo {
        AND role = 'ai' ORDER BY history_position DESC, id DESC LIMIT 1`, [conversationId])
     if (!row) return undefined
     const message = this.messageRows([row])[0]
-    if (message.meta?.userInput?.answeredBy || message.meta?.userInput?.dismissed) return undefined
-    // Older answers may have been stored before prose requests were normalized.
-    return message.meta?.userInput || parseQuestions(ensureUserInputForm(message.text)) ? message : undefined
+    return this.hasPendingInput(message.text, message.meta) ? message : undefined
   }
 
   /** Queued/historical questions cannot impersonate the user's reply to a later form. */

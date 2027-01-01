@@ -205,7 +205,7 @@ export function createSession(deps: SessionDeps): WsHandlers {
       if (deps.widgetUi) {
         unsubWidgetUi = deps.widgetUi.subscribe(deps.user.name, (m) => ctx.send(m))
       }
-      await deps.turns.resumeQueues(deps.user.name)
+      await deps.turns.resumeQueues(deps.user.name, frame => ctx.send(frame))
       if (deps.agentsFeed) {
         ctx.send({ t: 'agents', agents: await deps.agentsFeed.list() })
         unsubAgents = deps.agentsFeed.subscribe(async () =>
@@ -306,7 +306,9 @@ export function createSession(deps: SessionDeps): WsHandlers {
           break
         }
         case 'claude.queue.control':
-          await deps.turns.queueControl(deps.user.name, msg)
+          // The UI reads the selected conversation on reconnect, including an empty queue.
+          if (msg.action === 'read') await deps.turns.queueSnapshot(deps.user.name, msg.conversationId, frame => ctx.send(frame))
+          else await deps.turns.queueControl(deps.user.name, msg)
           break
         case 'claude.queue.edit':
           await deps.turns.editQueued(deps.user.name, msg.conversationId, msg.id, msg.text, msg.segments)
