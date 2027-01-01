@@ -80,6 +80,16 @@ it('persists an exception in start across concurrent retries without disclosing 
   expect(send).not.toHaveBeenCalled()
 })
 
+it('does not dispatch if the admission write fails', async () => {
+  await h.db.chat.setConversationProcessing(h.U, id, 'dispatcher')
+  vi.spyOn(h.db.chat, 'finishHttpAdmission').mockRejectedValueOnce(Error('write failed'))
+  const [first, retry] = await Promise.all([post('write'), post('write')])
+  expect(first.statusCode).toBe(500)
+  expect(first.json().error).toBe('turn_start_failed')
+  expect(retry.json()).toEqual(first.json())
+  expect(send).not.toHaveBeenCalled()
+})
+
 it('keeps the original IDs and fails closed on restart after reservation', async () => {
   const reserve = h.db.chat.reserveHttpTurn.bind(h.db.chat)
   const crash = vi.spyOn(h.db.chat, 'reserveHttpTurn').mockImplementationOnce(async (...args) => {
@@ -115,7 +125,7 @@ it('shares a single delivery across simultaneous requests and completed replays'
   const [a, b] = await Promise.all([post('one'), post('one')])
   expect(a.statusCode, a.body).toBe(202)
   expect(b.json()).toEqual(a.json())
-  expect(send).toHaveBeenCalledTimes(1)
+  await vi.waitFor(() => expect(send).toHaveBeenCalledOnce())
   expect(send.mock.calls[0]![0].model).toContain('haiku')
   expect(send.mock.calls[0]![0].prompt).toContain('Hello')
   await send.mock.calls[0]![1].onDone('Answer')
@@ -135,7 +145,7 @@ it('rejects concurrent conflicting bodies and queues a different key only once',
   expect(queued.statusCode, queued.body).toBe(202)
   expect((await post('next')).json()).toEqual(queued.json())
   expect(await h.db.chat.listQueuedTurns(h.U, id)).toHaveLength(1)
-  expect(send).toHaveBeenCalledTimes(1)
+  await vi.waitFor(() => expect(send).toHaveBeenCalledOnce())
   await send.mock.calls[0]![1].onDone('First')
   await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2))
   await send.mock.calls[1]![1].onDone('Second')
@@ -143,6 +153,7 @@ it('rejects concurrent conflicting bodies and queues a different key only once',
 })
 
 it('reports missing model and offline workspace machine through the common admission path', async () => {
+  await h.db.chat.setConversationProcessing(h.U, id, 'dispatcher')
   await h.db.chat.setConversationExecTarget(h.U, id, 'none', undefined, undefined, 'claude', 'default')
   const missing = await post('missing')
   expect(missing.json()).toMatchObject({ error: 'model_required' })
@@ -154,9 +165,73 @@ it('reports missing model and offline workspace machine through the common admis
   expect(offline.json()).toMatchObject({ error: 'machine_offline' })
   expect((await post('offline')).json()).toEqual(offline.json())
   expect(send).not.toHaveBeenCalled()
+  await h.db.chat.setConversationProcessing(h.U, id, 'normal')
   const chat = await post('disabled', { text: 'Hello', execTarget: 'none' })
   expect(chat.statusCode, chat.body).toBe(202)
+  await vi.waitFor(() => expect(send).toHaveBeenCalledOnce())
   await send.mock.calls[0]![1].onDone('OK')
+})
+
+it.each(['dispatcher', 'worker'])('acknowledges and stops a held %s without duplicate execution', async stage => {
+  await h.db.chat.setConversationAssistantMode(h.U, id, 'chat')
+  await h.db.chat.setConversationProcessing(h.U, id, 'dispatcher')
+  const stopDispatcher = vi.fn()
+  const stopWorker = vi.fn()
+  send.mockImplementationOnce(() => ({ cancel: stopDispatcher }))
+  const started = Date.now()
+  const [first, retry] = await Promise.all([post('held'), post('held')])
+  expect(Date.now() - started).toBeLessThanOrEqual(2000)
+  expect(first.statusCode, first.body).toBe(202)
+  expect(retry.statusCode).toBe(202)
+  expect(retry.json()).toEqual(first.json())
+  const { turnId } = first.json()
+  expect((await get(turnId)).json()).toMatchObject({ status: 'running', stage: 'dispatcher' })
+  expect((await post('held', { text: 'different' })).statusCode).toBe(409)
+  await vi.waitFor(() => expect(send).toHaveBeenCalledOnce())
+  if (stage === 'worker') {
+    send.mockImplementationOnce(() => ({ cancel: stopWorker }))
+    await send.mock.calls[0]![1].onDone(JSON.stringify({ path: 'worker', history: 'none', data: [], reason: 'write' }))
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2))
+    expect((await get(turnId)).json()).toMatchObject({ status: 'running', stage: 'model' })
+  }
+  const stopped = await action(turnId)
+  expect(stopped.statusCode, stopped.body).toBe(200)
+  expect(stopped.json()).toMatchObject({ turnId, status: 'cancelled' })
+  expect(stage === 'worker' ? stopWorker : stopDispatcher).toHaveBeenCalledOnce()
+  expect((await get(turnId)).json().status).toBe('cancelled')
+  expect((await post('held')).json()).toEqual(first.json())
+  expect(send).toHaveBeenCalledTimes(stage === 'worker' ? 2 : 1)
+})
+
+it('keeps the accepted receipt when execution fails later', async () => {
+  const { turnId, handlers } = await startTurn()
+  await handlers.onError('invalid request')
+  await vi.waitFor(async () => expect((await get(turnId)).json().status).toBe('error'))
+  const retry = await post('start')
+  expect(retry.statusCode).toBe(202)
+  expect(retry.json().turnId).toBe(turnId)
+  expect(send).toHaveBeenCalledOnce()
+})
+
+it('reports an interrupted accepted turn after restart without dispatching it twice', async () => {
+  const { turnId } = await startTurn()
+  const receipt = (await post('start')).json()
+  const restarted = await buildServer({
+    db: h.db, config: loadConfig({ PORT: '0', VC_DATA_DIR: h.dataDir, VC_ROLES_MODE: '1', VC_CHAT_HTTPS_PROXY: '127.0.0.1' }),
+    sessionSecret: h.SECRET, claude: { send }, codex: { send }
+  })
+  try {
+    const headers = { authorization: 'Bearer ' + token, 'idempotency-key': 'start', 'x-forwarded-proto': 'https' }
+    const state = await restarted.inject({ method: 'GET', url: REST.conversationTurn(id, turnId), headers })
+    expect(state.json()).toMatchObject({ turnId, status: 'error' })
+    const replay = await restarted.inject({ method: 'POST', url: REST.conversationTurns(id), headers, payload: { text: 'Hello' } })
+    expect(replay.statusCode).toBe(202)
+    expect(replay.json()).toEqual(receipt)
+    expect(send).toHaveBeenCalledOnce()
+  } finally {
+    await action(turnId)
+    await restarted.close()
+  }
 })
 
 it('uses dispatcher processing and respects chat mode with an offline workspace target', async () => {
@@ -212,6 +287,7 @@ it('delivers an HTTPS upload to the model and records its metadata exactly once'
   const body = { text: 'Read this', attachments: [file.id] }
   const accepted = await post('file', body)
   expect(accepted.statusCode, accepted.body).toBe(202)
+  await vi.waitFor(() => expect(send).toHaveBeenCalledOnce())
   expect(send.mock.calls[0]![0].prompt).toContain('HTTP attachment contents')
   await send.mock.calls[0]![1].onDone('Read')
   expect((await post('file', body)).json()).toEqual(accepted.json())
@@ -264,6 +340,7 @@ it('rejects invalid batches before reserving a message and keeps legacy session 
   expect(await h.db.chat.listMessages(h.U, id)).toEqual([])
   expect(send).not.toHaveBeenCalled()
   expect((await post('batch', { text: '', attachments: [valid] })).statusCode).toBe(202)
+  await vi.waitFor(() => expect(send).toHaveBeenCalledOnce())
   await send.mock.calls[0]![1].onDone('OK')
 })
 
@@ -275,6 +352,7 @@ function get(turnId: string, query = '', bearer = token, proto = 'https', remote
 async function startTurn() {
   const result = await post('start')
   expect(result.statusCode, result.body).toBe(202)
+  await vi.waitFor(() => expect(send).toHaveBeenCalledOnce())
   return { turnId: result.json().turnId as string, handlers: send.mock.calls[0]![1] }
 }
 
@@ -431,7 +509,7 @@ it('binds one admitted response to the pending form and continues in the same co
   const receipt = winner.json()
   expect(receipt.turnId).not.toBe(turnId)
   expect((await get(receipt.turnId)).json().status).toBe('running')
-  expect(send).toHaveBeenCalledTimes(2)
+  await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2))
   expect(send.mock.calls[1]![0].prompt).toContain('Yes')
   expect((await h.db.chat.getMessage(h.U, id, answerQuestionId))?.meta?.userInput?.answeredBy).toBe(receipt.messageId)
   await send.mock.calls[1]![1].onDone('Continued')

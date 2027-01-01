@@ -194,22 +194,44 @@ export function registerHttpTurns(app: FastifyInstance, deps: Dependencies) {
         return replay(winner)
       }
 
-      let accepted = false
+      const failed = { error: 'turn_start_failed', message: 'Ошибка при запуске хода.' }
       let rejection: Failure | undefined
+      let confirmed = false
+      let accept!: () => void
+      const admitted = new Promise<void>(resolve => { accept = resolve })
       try {
-        await turns.start({
+        const execution = turns.start({
           userId, conversationId, messageId: receipt.messageId, reservedTurnId: receipt.turnId,
           segments: [{ speakerId: 1, text }], attachments, execTarget, answerQuestionId, queueOnly,
           billingSession: deps.session(req),
-          onStartAccepted() { accepted = true },
-          onStartRejected(error, message) { rejection = { error, message } }
+          async onStartAccepted() {
+            try {
+              await db.chat.finishHttpAdmission(userId, conversationId, keyHash, null)
+            } catch (err) {
+              rejection = failed
+              req.log.error({ err, ...receipt }, 'HTTP turn confirmation failed')
+              throw err
+            }
+            confirmed = true
+            accept()
+          },
+          onStartRejected(error, message) {
+            if (!confirmed) rejection ??= { error, message }
+          }
         })
+        void execution.catch(err => {
+          if (confirmed) req.log.error({ err, ...receipt }, 'HTTP turn execution failed')
+        })
+        // A return without acceptance (including a deduplicated delivery) fails closed.
+        await Promise.race([admitted, execution])
       } catch (err) {
         req.log.error({ err, ...receipt }, 'HTTP turn admission failed')
-        rejection ??= { error: 'turn_start_failed', message: 'Ошибка при запуске хода.' }
+        rejection ??= failed
       }
-      if (!accepted) rejection ??= unconfirmed
-      await db.chat.finishHttpAdmission(userId, conversationId, keyHash, rejection ? JSON.stringify(rejection) : null)
+      if (!confirmed) {
+        rejection ??= unconfirmed
+        await db.chat.finishHttpAdmission(userId, conversationId, keyHash, JSON.stringify(rejection))
+      }
       // Hidden queue entries are announced by TurnManager when dispatched.
       if (await db.chat.getMessage(userId, conversationId, message.id))
         await deps.publish(userId, conversationId, message)

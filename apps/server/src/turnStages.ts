@@ -132,7 +132,7 @@ export class TurnStages {
   }
 
   ensureCurrent() {
-    if (!this.current) this.main('assembly')
+    if (!this.current || !this.running.has(this.current.row.ordinal)) this.main('assembly')
   }
 
   summaryBatch() {

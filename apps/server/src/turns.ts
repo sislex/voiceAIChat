@@ -417,7 +417,7 @@ async function loadAttachment(
 
 export interface StartTurnRequest {
   reservedTurnId?: string
-  onStartAccepted?: () => void
+  onStartAccepted?: () => void | Promise<void>
   onStartRejected?: (code: string, message: string) => void
   answerWithModel?: { messageId: string }
   runPlan?: { messageId: string; retry?: string[]; skip?: string[] }
@@ -608,7 +608,7 @@ type LiveProgress = Pick<import('@voicechat/shared').HttpTurnState, 'stage' | 't
 /** Scoped to one manager. No event history or completed answers are retained. */
 export class TurnProgress {
   private readonly listeners = new Set<(userId: string, conversationId: string, turnId?: string) => void>()
-  constructor(private readonly lookup: (id: string) => TurnState | undefined) {}
+  constructor(private readonly lookup: (id: string) => Pick<TurnState, 'userId' | 'turnId' | 'stages' | 'partial' | 'usage' | 'roleUsage'> | undefined) {}
 
   subscribe(userId: string, conversationId: string, turnId: string, wake: () => void) {
     const listener = (owner: string, id: string, changedTurn?: string) => {
@@ -643,7 +643,10 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
   type TurnIdentity = Pick<StartTurnRequest, 'userId' | 'conversationId' | 'messageId'>
   const admitting = new Set<TurnIdentity>()
   const saving = new Map<string, TurnIdentity & { turn?: TurnState }>()
-  const progress = new TurnProgress(id => turns.get(id) ?? saving.get(id)?.turn)
+  const preparing = new Map<string, Pick<TurnState, 'userId' | 'turnId' | 'stages' | 'partial'> & {
+    done: Promise<void>
+  }>()
+  const progress = new TurnProgress(id => turns.get(id) ?? saving.get(id)?.turn ?? preparing.get(id))
   /** Public chat queues held only until the previous turn is settled: conversation → Core user and billed subject. */
   const accountingPaused = new Map<string, { userId: string; subject: string }>()
   // Короткое окно атомарной замены хода через «Отправить сейчас»: повторная
@@ -753,7 +756,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
     admitting.add(req)
     try {
       if (delivery && (await deps.db.chat.hasQueuedTurnOrAnswer(userId, conversationId, messageId) || inFlight())) return
-      await startChecked(req)
+      const execution = startChecked(req)
+      if (req.onStartAccepted) track(execution)
+      await execution
     } finally {
       admitting.delete(req)
       if (checkingLimits.get(userId) === req) checkingLimits.delete(userId)
@@ -935,7 +940,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
           await recordStudioFailure(deps.db, conv.sharedModeId, String(monitoredMode), studioInputHash, after)
       }, () => {
         // A completed model still has an asynchronous answer write ahead of it.
-        if (turns.get(conversationId)?.turnId === turnId) progress.changed(userId, conversationId, turnId)
+        if (turns.get(conversationId)?.turnId === turnId || preparing.get(conversationId)?.turnId === turnId)
+          progress.changed(userId, conversationId, turnId)
       })
     // Delegated clients cannot use the ordinary REST message mutation. Persist
     // their admitted text here so each turn has its own durable queue identity.
@@ -973,7 +979,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
         execTarget: req.execTarget, assistantContext: req.assistantContext,
         delegation: req.delegation, billingSession: req.billingSession
       }, true, true)
-      lockOwner.onStartAccepted?.()
+      await lockOwner.onStartAccepted?.()
       await emitQueue(userId, conversationId)
       return
     }
@@ -1003,8 +1009,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
           delegation: req.delegation,
           billingSession: req.billingSession
         })
-        lockOwner.onStartAccepted?.()
         await deps.db.chat.setTurnQueuePaused(userId, conversationId, true)
+        await lockOwner.onStartAccepted?.()
         accountingPaused.set(conversationId, { userId, subject: entitlements.userId })
         await emitQueue(userId, conversationId)
         return
@@ -1035,7 +1041,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
         delegation: req.delegation,
         billingSession: req.billingSession
       })
-      lockOwner.onStartAccepted?.()
+      await lockOwner.onStartAccepted?.()
       await emitQueue(userId, conversationId)
       // The previous save or summary may have drained an empty queue during the insert.
       if (!turns.has(conversationId) && !starting.has(conversationId) && !saving.has(conversationId)) {
@@ -1091,6 +1097,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
     let historyToolGrantId: string | null = null
     let remoteFileToken: string | null = null
     let activeTurn: TurnState | undefined
+    let finishPreparation: (() => void) | undefined
     const deadline = Date.now() + Math.min(TURN_START_TIMEOUT_MS, budget.remaining)
     // Race each dependency, never the entire start function: late resolutions must
     // not resume preparation and dispatch a second run after the user retries.
@@ -1283,6 +1290,150 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
     const dispatchTarget = dispatching || dispatchable && !resume && !isolation && !req.labRun && process.env.VC_SHADOW_DISPATCHER === '1'
       ? roleDispatcher(deps, dispatchCapabilitiesOf?.dispatcher.model, usable, runner => accountedTurn
         ? deps.accounting!.wrap(runner, { login: userId, session: req.billingSession, originModuleId: billingOriginForConversation(conv!) }) : runner) : undefined
+    // Связанный с проектом чат всегда работает на паре проекта (или на
+    // пользовательском дефолте проекта). Для непривязанного чата остаётся
+    // обычное переопределение разговора → пользователь.
+    if (continuation && conv) conv = { ...conv, llmProvider: continuation.provider, llmModel: continuation.model }
+    const projectLlm = conv?.projectId && conv.llmProvider === null
+      ? await prepare('модель проекта', deps.db.ci.getCiLlmConfig('project', conv.projectId)) ?? await prepare('модель по умолчанию', deps.db.ci.ciLlmDefaultsForUser(userId))
+      : null
+    const wantProvider = conv?.llmProvider ?? projectLlm?.provider ?? settings.llmProvider
+    const fallbackProvider = firstAllowedProvider(access)
+    if (!fallbackProvider) {
+      starting.delete(conversationId)
+      startError('WARNING: Доступных движков и моделей для этого пользователя нет.', 'model_unavailable')
+      stages.ensureCurrent()
+      stages.close('error', undefined, undefined, 'runner_unavailable')
+      return
+    }
+    const permittedProvider = isProviderAllowed(access, wantProvider) ? wantProvider : fallbackProvider
+    const provider = permittedProvider === 'codex' && deps.codex ? 'codex' : 'claude'
+    const role = account.role
+    const wantedEngineId = conv?.llmEngineId ?? projectLlm?.llmEngineId ?? settings.llmEngineId
+    const resolvedEngine = await prepare('выбор движка', deps.db.llm.resolveLlmEngine(wantedEngineId, provider, role))
+    const selectedClient = resolvedEngine.engine && deps.engineClient
+      ? deps.engineClient(resolvedEngine.engine)
+      : provider === 'codex' ? deps.codex! : deps.claude
+    // A ticket delegation is admitted through the issuing user session, attributed to its application.
+    const ticket = req.delegation ? deps.delegation!.referenceTicket(req.delegation) : undefined
+    const selectedModel = conv?.llmProvider === provider
+      ? conv.llmModel
+      : (projectLlm?.provider === provider ? projectLlm.model : null)
+    const requestedModel = provider === 'codex'
+      ? (selectedModel ?? settings.codexModel)
+      : normalizeClaudeModel(selectedModel || settings.model)
+    const permittedModel = deploymentModel(access, provider, requestedModel, deps.chatModels)
+    if (!permittedModel) {
+      starting.delete(conversationId)
+      if (modelChosen(requestedModel)) startError('WARNING: Для выбранного движка нет доступных моделей.', 'model_unavailable')
+      else startError('WARNING: Выберите модель: запрос не отправлен.', 'model_required')
+      stages.ensureCurrent()
+      stages.close('error', undefined, undefined, 'unknown')
+      return
+    }
+    // A replay can carry a concrete runner ID from the source stage.
+    const catalogModel = provider === 'claude' ? CLAUDE_MODELS.find(item => item.id === permittedModel) : undefined
+    const model = isolation && selectedModel ? selectedModel
+      : catalogModel?.cliId ?? permittedModel
+    const runnerUrl = resolvedEngine.engine?.baseUrl
+    if (availability.blocked(provider, model, runnerUrl)) {
+      starting.delete(conversationId)
+      const message = modelUnavailableMessage(model)
+      await rejectStart(message, true)
+      stages.ensureCurrent()
+      stages.close('error', undefined, undefined, 'model_unavailable', undefined, 'switch_model', message)
+      return
+    }
+    if (deps.siteTariffs && !req.servicePaid) {
+      let refusal: string | undefined
+      try {
+        if (!deps.siteTariffs.isLocal(model)) {
+          await settling.get(userId)
+          refusal = stoppedSiteTurns.has(userId) ? ACCOUNTING_PENDING_MESSAGE : await accountLimit()
+        }
+        refusal ??= await deps.siteTariffs.checkChatLimits(userId, model, turnId)
+      } catch {
+        refusal = 'Не удалось проверить тариф. Повторите запрос позже.'
+      }
+      if (refusal) {
+        starting.delete(conversationId)
+        await rejectStart(refusal, true)
+        stages.ensureCurrent()
+        stages.close('error', undefined, undefined, 'budget_exhausted')
+        return
+      }
+    }
+    // Snapshot for the whole turn: a model API stand has tools only while the provider relays them.
+    // A stand configured as text-only stays tool-free even when the provider offers the transit:
+    // otherwise Make would lose both its tools and the text file protocol.
+    const modelApiTransit = !deps.chatModelApi || !!deps.modelApiTools?.()
+    if (isolation?.demo && !replay && !modelApiTransit) {
+      starting.delete(conversationId)
+      stages.ensureCurrent()
+      stages.close('error', undefined, undefined, 'runner_unavailable')
+      startError('Инструмент read недоступен через API моделей')
+      return
+    }
+    const modelApiNoTools = !!deps.chatModelApi && (!modelApiTransit || !!deps.chatTextOnly)
+    const chatFilesEnabled = !isolation && !replay && conv?.assistantKind !== 'make' && !req.delegation
+      && (!isWorkspaceAssistantMode(conv?.assistantMode) || !!deps.chatTextOnly || modelApiNoTools)
+      && modelApiTransit && !!deps.chatFileStorage && !!deps.historyTool && !!deps.historyMcpBaseUrl
+    const workspaceMode = !replay && !(deps.webGrant && deps.chatTextOnly) && !modelApiNoTools && !chatFilesEnabled && isWorkspaceAssistantMode(conv?.assistantMode)
+    // Make uses only an explicitly configured machine; project/default machines are not inherited.
+    // The remote endpoint confines its operations to workdir; project writes use the Make API.
+    const makeChat = conv?.assistantKind === 'make'
+    // Единый resolver используется также REST-каталогом и task-chat context:
+    // null хранит наследование, явный override не получает молчаливый fallback.
+    // The server's tool-free policy needs neither a machine nor Git preflight,
+    // regardless of saved or request-level machine preferences.
+    const stand = workspaceMode && !makeChat && !req.delegation && !deps.chatTextOnly &&
+      req.execTarget !== 'none' && conv?.execTarget !== 'none' && conv?.workspace?.mode !== 'task_workspace'
+      ? await prepare('привязка стенда', deps.db.chat.machineStand(userId, conversationId)) : null
+    const machine = !workspaceMode || (makeChat && (!conv?.execTarget || conv.execTarget === 'none')) || deps.chatTextOnly === true ? null : await prepare('выбор машины', deps.db.chat.resolveConversationMachine(userId, conversationId, {
+      ...(stand ? { execTarget: stand.machineId } : !makeChat && req.execTarget !== undefined ? { execTarget: req.execTarget } : {}),
+      ...(deps.agents ? { isOnline: (agentId: string) => deps.agents!.isOnline(agentId) } : {})
+    }))
+    const executionDisabled = !workspaceMode || deps.chatTextOnly === true || machine?.source === 'disabled' || !!(stand && machine?.error)
+    if (!stand && machine?.error === 'unavailable') {
+      starting.delete(conversationId)
+      await rejectStart('Выбранная машина больше недоступна для этого чата', false, 'machine_unavailable')
+      stages.ensureCurrent()
+      stages.close('error', undefined, undefined, 'runner_unavailable')
+      return
+    }
+    if (!stand && machine?.error === 'offline' && machine.agentId) {
+      starting.delete(conversationId)
+      await rejectStart(`Выбранная машина «${deps.agents?.nameOf(machine.agentId) ?? machine.agentId}» offline`, false, 'machine_offline')
+      stages.ensureCurrent()
+      stages.close('error', undefined, undefined, 'runner_unavailable')
+      return
+    }
+    const target = executionDisabled ? null : machine?.agentId ?? null
+    // Пустой проект у admin сохраняет legacy server-side ход; если машины у
+    // проекта есть, но ни одна не доступна online, это уже явная блокировка.
+    // Make сюда не попадает: ему машина не нужна, и её отсутствие не блокировка.
+    if (!makeChat && !executionDisabled && !target && conv?.projectId && (await prepare('список машин', deps.db.machines.listUsableAgents(userId, conv.projectId))).length > 0) {
+      starting.delete(conversationId)
+      await rejectStart('Нет доступной online-машины: запуск чата заблокирован', false, 'machine_unavailable')
+      stages.ensureCurrent()
+      stages.close('error', undefined, undefined, 'runner_unavailable')
+      return
+    }
+    const attachmentSource = req.labRun ? req.attachmentSource : undefined
+    const readAttachments = (ids?: string[]) => prepare('вложения', Promise.all((ids ?? []).map(async (uploadId) => ({
+      uploadId, attachment: await loadAttachment(deps.resolveUpload?.(uploadId, userId, { conversationId: attachmentSource ?? conversationId, storageTools: chatFilesEnabled }))
+    }))))
+    const httpFiles = req.reservedTurnId ? await readAttachments(req.attachments) : undefined
+    if (httpFiles?.some(file => !file.attachment)) throw Error('Вложение недоступно')
+    // HTTP admission ends before the first dispatcher or worker call. Queued
+    // turns use the same live identity when their stored request is dispatched.
+    if (req.reservedTurnId) {
+      const done = new Promise<void>(resolve => { finishPreparation = resolve })
+      preparing.set(conversationId, { userId, turnId, stages, partial: '', done })
+      await lockOwner.onStartAccepted?.()
+      progress.changed(userId, conversationId, turnId)
+      if (budget.stopped) throw new TurnStartTimeout('cancelled')
+    }
     const dispatchUsage: TurnMeta = {}
     const liveStage = dispatching && dispatchTarget ? stages.main('dispatcher') : undefined
     // Without a choice the turn goes the ordinary way with everything it has.
@@ -1349,81 +1500,12 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
     }
     const assemblyStage = stages.main('assembly')
     assemblyStage.row.inputBytes = bytes(dispatchText)
-    // Связанный с проектом чат всегда работает на паре проекта (или на
-    // пользовательском дефолте проекта). Для непривязанного чата остаётся
-    // обычное переопределение разговора → пользователь.
-    if (continuation && conv) conv = { ...conv, llmProvider: continuation.provider, llmModel: continuation.model }
-    const projectLlm = conv?.projectId && conv.llmProvider === null
-      ? await prepare('модель проекта', deps.db.ci.getCiLlmConfig('project', conv.projectId)) ?? await prepare('модель по умолчанию', deps.db.ci.ciLlmDefaultsForUser(userId))
-      : null
-    const wantProvider = conv?.llmProvider ?? projectLlm?.provider ?? settings.llmProvider
-    const fallbackProvider = firstAllowedProvider(access)
-    if (!fallbackProvider) {
-      starting.delete(conversationId)
-      startError('WARNING: Доступных движков и моделей для этого пользователя нет.', 'model_unavailable')
-      stages.close('error', undefined, undefined, 'runner_unavailable')
-      return
-    }
-    const permittedProvider = isProviderAllowed(access, wantProvider) ? wantProvider : fallbackProvider
-    const provider = permittedProvider === 'codex' && deps.codex ? 'codex' : 'claude'
-    const role = account.role
-    const wantedEngineId = conv?.llmEngineId ?? projectLlm?.llmEngineId ?? settings.llmEngineId
-    const resolvedEngine = await prepare('выбор движка', deps.db.llm.resolveLlmEngine(wantedEngineId, provider, role))
-    const selectedClient = resolvedEngine.engine && deps.engineClient
-      ? deps.engineClient(resolvedEngine.engine)
-      : provider === 'codex' ? deps.codex! : deps.claude
-    // A ticket delegation is admitted through the issuing user session, attributed to its application.
-    const ticket = req.delegation ? deps.delegation!.referenceTicket(req.delegation) : undefined
     const countRun = useRoles ? budget.roleRuns : roleRunLimit(false)
     const client = countRun(accountedTurn ? deps.accounting!.wrap(selectedClient, { login: userId, session: ticket ? ticket.billingSession : req.billingSession,
       delegatedAuthorization: req.delegation && !ticket ? () => deps.delegation!.billingAuthorization(req.delegation!, conversationId) : undefined,
       application: req.delegation ? deps.delegation!.attribution(req.delegation) : undefined,
       authorize: req.delegation ? () => deps.delegation!.authorize(req.delegation!, 'execute', conversationId) : undefined,
       originModuleId: billingOriginForConversation(conv), ...(resolvedEngine.engine ? { engineId: resolvedEngine.engine.id } : {}) }) : selectedClient)
-    const selectedModel = conv?.llmProvider === provider
-      ? conv.llmModel
-      : (projectLlm?.provider === provider ? projectLlm.model : null)
-    const requestedModel = provider === 'codex'
-      ? (selectedModel ?? settings.codexModel)
-      : normalizeClaudeModel(selectedModel || settings.model)
-    const permittedModel = deploymentModel(access, provider, requestedModel, deps.chatModels)
-    if (!permittedModel) {
-      starting.delete(conversationId)
-      if (modelChosen(requestedModel)) startError('WARNING: Для выбранного движка нет доступных моделей.', 'model_unavailable')
-      else startError('WARNING: Выберите модель: запрос не отправлен.', 'model_required')
-      stages.close('error', undefined, undefined, 'unknown')
-      return
-    }
-    // A replay can carry a concrete runner ID from the source stage.
-    const catalogModel = provider === 'claude' ? CLAUDE_MODELS.find(item => item.id === permittedModel) : undefined
-    const model = isolation && selectedModel ? selectedModel
-      : catalogModel?.cliId ?? permittedModel
-    const runnerUrl = resolvedEngine.engine?.baseUrl
-    if (availability.blocked(provider, model, runnerUrl)) {
-      starting.delete(conversationId)
-      const message = modelUnavailableMessage(model)
-      await rejectStart(message, true)
-      stages.close('error', undefined, undefined, 'model_unavailable', undefined, 'switch_model', message)
-      return
-    }
-    if (deps.siteTariffs && !req.servicePaid) {
-      let refusal: string | undefined
-      try {
-        if (!deps.siteTariffs.isLocal(model)) {
-          await settling.get(userId)
-          refusal = stoppedSiteTurns.has(userId) ? ACCOUNTING_PENDING_MESSAGE : await accountLimit()
-        }
-        refusal ??= await deps.siteTariffs.checkChatLimits(userId, model, turnId)
-      } catch {
-        refusal = 'Не удалось проверить тариф. Повторите запрос позже.'
-      }
-      if (refusal) {
-        starting.delete(conversationId)
-        await rejectStart(refusal, true)
-        stages.close('error', undefined, undefined, 'budget_exhausted')
-        return
-      }
-    }
     // Preserve the approved version even when a legacy runner reports a family alias.
     pinnedClaude = provider === 'claude' && !isolation && /^claude-(haiku|sonnet|opus|fable)-\d/.test(model)
     assemblyStage.row.provider = provider
@@ -1439,17 +1521,6 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
       ,capabilitySelection && dispatchCapabilitiesOf ? dispatcherNotice(dispatchCapabilitiesOf, capabilitySelection) : ''
     ].filter(Boolean)
     const engineNotice = notices.join('\n')
-    // Snapshot for the whole turn: a model API stand has tools only while the provider relays them.
-    // A stand configured as text-only stays tool-free even when the provider offers the transit:
-    // otherwise Make would lose both its tools and the text file protocol.
-    const modelApiTransit = !deps.chatModelApi || !!deps.modelApiTools?.()
-    if (isolation?.demo && !replay && !modelApiTransit) {
-      starting.delete(conversationId)
-      stages.close('error', undefined, undefined, 'runner_unavailable')
-      startError('Инструмент read недоступен через API моделей')
-      return
-    }
-    const modelApiNoTools = !!deps.chatModelApi && (!modelApiTransit || !!deps.chatTextOnly)
     // session-id хранится с префиксом провайдера ("claude:…"/"codex:…"); при
     // смене движка чужой resume-id игнорируем (свежий ход).
     // A text-only Claude run is started with `--no-session-persistence`: the runner keeps no session
@@ -1495,21 +1566,12 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
     const immediate = useRoles && deps.rolesExecute && !saved && (planApproval === false || choice) && req.messageId
       ? await prepare('исходное сообщение', deps.db.chat.getMessage(userId, conversationId, req.messageId)) : undefined
     const roleSource = immediate && immediate.role !== 'ai' ? immediate : undefined
-    const attachmentSource = req.labRun ? req.attachmentSource : undefined
     const uploadIds = roleSource && !attachmentSource ? roleSource.attachments?.flatMap(a => a.uploadId ? [a.uploadId] : []) : req.attachments
-    const chatFilesCandidate = !isolation && !replay && conv?.assistantKind !== 'make' && !req.delegation
-      && (!isWorkspaceAssistantMode(conv?.assistantMode) || !!deps.chatTextOnly || modelApiNoTools)
-      && modelApiTransit && !!deps.chatFileStorage && !!deps.historyTool && !!deps.historyMcpBaseUrl
-    const storedChatFiles = chatFilesCandidate
+    const storedChatFiles = chatFilesEnabled
       ? await prepare('файлы чата', listChatFiles({ db: deps.db, storage: deps.chatFileStorage! }, { userId, conversationId }).catch(() => []))
       : []
-    const chatFilesEnabled = chatFilesCandidate
-    const loadedAttachments = await prepare('вложения', Promise.all((uploadIds ?? []).map(async (uploadId) => ({
-      uploadId, attachment: await loadAttachment(deps.resolveUpload?.(uploadId, userId, { conversationId: attachmentSource ?? conversationId, storageTools: chatFilesEnabled }))
-    }))))
+    const loadedAttachments = httpFiles ?? await readAttachments(uploadIds)
     const attachments = loadedAttachments.flatMap(({ attachment }) => attachment ? [attachment] : [])
-    // A file can disappear after HTTP admission, especially while a turn is queued.
-    if (req.reservedTurnId && attachments.length !== loadedAttachments.length) throw Error('Вложение недоступно')
     // A repeat without a file of the request would be compared with an answer that saw it.
     if (attachmentSource && attachments.length !== loadedAttachments.length) throw Error('Вложение просьбы недоступно')
     // Only the explicit comparison receives the normalized image. Never pass the upload path.
@@ -1601,7 +1663,6 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
     }
     applyRequiredOnly(disabledContext, requiredContext, settings.chatInstructions)
     applyWebMode(disabledContext, disabledContext.has(REQUIRED_ONLY_CONTEXT_ID) && !requiredContext.has(WEB_INSTRUCTION_CONTEXT_ID))
-    const workspaceMode = !replay && !(deps.webGrant && deps.chatTextOnly) && !modelApiNoTools && !chatFilesEnabled && isWorkspaceAssistantMode(conv?.assistantMode)
     const textOnlyTurn = !workspaceMode || !!deps.chatTextOnly || Boolean(req.delegation && !deps.delegation!.referenceTicket(req.delegation))
     // Build Core instructions independently of the conversation for tool-free turns.
     const webEnabled = !replay && !req.delegation && !disabledContext.has('mcp-web') && !!(deps.webGrant || deps.modelApiWeb)
@@ -1804,43 +1865,6 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
       ? `${promptBase}\n\n## Режим плана (большая переделка)\n${builtins.text('builtin.mode.plan')} Файлы в этом ходе менять нельзя. Закончи вопросом, подтверждает ли пользователь план — после «да» он пришлёт следующий запрос, и ты выполнишь его целиком.`
       : promptQ
     const afterPlan = prompt.length
-    // Make uses only an explicitly configured machine; project/default machines are not inherited.
-    // The remote endpoint confines its operations to workdir; project writes use the Make API.
-    const makeChat = conv?.assistantKind === 'make'
-    // Единый resolver используется также REST-каталогом и task-chat context:
-    // null хранит наследование, явный override не получает молчаливый fallback.
-    // The server's tool-free policy needs neither a machine nor Git preflight,
-    // regardless of saved or request-level machine preferences.
-    const stand = workspaceMode && !makeChat && !req.delegation && !deps.chatTextOnly &&
-      req.execTarget !== 'none' && conv?.execTarget !== 'none' && conv?.workspace?.mode !== 'task_workspace'
-      ? await prepare('привязка стенда', deps.db.chat.machineStand(userId, conversationId)) : null
-    const machine = !workspaceMode || (makeChat && (!conv?.execTarget || conv.execTarget === 'none')) || deps.chatTextOnly === true ? null : await prepare('выбор машины', deps.db.chat.resolveConversationMachine(userId, conversationId, {
-      ...(stand ? { execTarget: stand.machineId } : !makeChat && req.execTarget !== undefined ? { execTarget: req.execTarget } : {}),
-      ...(deps.agents ? { isOnline: (agentId: string) => deps.agents!.isOnline(agentId) } : {})
-    }))
-    const executionDisabled = !workspaceMode || deps.chatTextOnly === true || machine?.source === 'disabled' || !!(stand && machine?.error)
-    if (!stand && machine?.error === 'unavailable') {
-      starting.delete(conversationId)
-      await rejectStart('Выбранная машина больше недоступна для этого чата', false, 'machine_unavailable')
-      stages.close('error', undefined, undefined, 'runner_unavailable')
-      return
-    }
-    if (!stand && machine?.error === 'offline' && machine.agentId) {
-      starting.delete(conversationId)
-      await rejectStart(`Выбранная машина «${deps.agents?.nameOf(machine.agentId) ?? machine.agentId}» offline`, false, 'machine_offline')
-      stages.close('error', undefined, undefined, 'runner_unavailable')
-      return
-    }
-    const target = executionDisabled ? null : machine?.agentId ?? null
-    // Пустой проект у admin сохраняет legacy server-side ход; если машины у
-    // проекта есть, но ни одна не доступна online, это уже явная блокировка.
-    // Make сюда не попадает: ему машина не нужна, и её отсутствие не блокировка.
-    if (!makeChat && !executionDisabled && !target && conv?.projectId && (await prepare('список машин', deps.db.machines.listUsableAgents(userId, conv.projectId))).length > 0) {
-      starting.delete(conversationId)
-      await rejectStart('Нет доступной online-машины: запуск чата заблокирован', false, 'machine_unavailable')
-      stages.close('error', undefined, undefined, 'runner_unavailable')
-      return
-    }
     if (!makeChat && !executionDisabled && !target && role !== 'admin') {
       broadcast({ t: 'claude.error', conversationId, message: 'Нет доступной online-машины: remote-команды заблокированы' }, userId)
     }
@@ -2254,7 +2278,11 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
     starting.delete(conversationId)
     activeTurn = turn
     turns.set(conversationId, turn)
-    lockOwner.onStartAccepted?.()
+    if (finishPreparation) {
+      preparing.delete(conversationId)
+      finishPreparation()
+      finishPreparation = undefined
+    }
     progress.changed(userId, conversationId, turnId)
     const finish = (): void => {
       if (deps.siteTariffs && !req.servicePaid) settleSiteTurn(userId, turnId, budget.siteCost())
@@ -3335,7 +3363,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
       if (activeTurn?.done) return
       const cancelled = budget.stopped
       const limit = budget.limit()
-      if (cancelled || limit) stages.ensureCurrent()
+      if (cancelled || limit || req.reservedTurnId) stages.ensureCurrent()
       stages.close(cancelled ? 'cancelled' : 'error', activeTurn?.partial, activeTurn?.usage,
         cancelled ? 'cancelled' : limit ?? (error instanceof TurnStartTimeout ? 'timeout' : 'unknown'))
       if (activeTurn) {
@@ -3348,7 +3376,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
       }
       if (cancelled || limit) {
         broadcast({ t: 'claude.error', conversationId, message: limit ?? 'cancelled' }, userId)
-        await retainFailedQueuedTurn(originalRequest, limit ?? 'cancelled')
+        if (!cancelled || !req.reservedTurnId) await retainFailedQueuedTurn(originalRequest, limit ?? 'cancelled')
         return
       }
       const timeout = error instanceof TurnStartTimeout
@@ -3360,6 +3388,13 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
         : 'Не удалось подготовить ход. Повторите запрос.'
       startError(message)
       await retainFailedQueuedTurn(originalRequest, message)
+    } finally {
+      if (finishPreparation) {
+        await stages.checkpointSaved()
+        if (preparing.get(conversationId)?.stages === stages) preparing.delete(conversationId)
+        finishPreparation()
+        progress.changed(userId, conversationId, turnId)
+      }
     }
   }
 
@@ -3860,6 +3895,13 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
       const current = turns.get(conversationId)
       // No await between checking the identity and capturing the turn in cancelTurn.
       if (current?.userId === userId && current.turnId === turnId) await cancelTurn(conversationId, true)
+      else {
+        const pending = preparing.get(conversationId)
+        if (pending?.userId !== userId || pending.turnId !== turnId) return
+        pending.stages.budget?.cancellation.abort()
+        await pending.done
+        await dispatchNext(userId, conversationId)
+      }
     },
     editQueued,
     deleteQueued,
