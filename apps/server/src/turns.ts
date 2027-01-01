@@ -1504,6 +1504,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
       uploadId, attachment: await loadAttachment(deps.resolveUpload?.(uploadId, userId, { conversationId: attachmentSource ?? conversationId, storageTools: chatFilesEnabled }))
     }))))
     const attachments = loadedAttachments.flatMap(({ attachment }) => attachment ? [attachment] : [])
+    // A file can disappear after HTTP admission, especially while a turn is queued.
+    if (req.reservedTurnId && attachments.length !== loadedAttachments.length) throw Error('Вложение недоступно')
     // A repeat without a file of the request would be compared with an answer that saw it.
     if (attachmentSource && attachments.length !== loadedAttachments.length) throw Error('Вложение просьбы недоступно')
     // Only the explicit comparison receives the normalized image. Never pass the upload path.
