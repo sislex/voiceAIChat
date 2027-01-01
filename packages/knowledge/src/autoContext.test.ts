@@ -1,13 +1,13 @@
 import type { KbContextBundle } from '@voicechat/shared'
 import { describe, expect, it } from 'vitest'
-import { buildKbAutoContext, KB_AUTO_CONTEXT_BUDGET } from './autoContext.js'
+import { buildKbAutoContext as runtime, evaluateKbAutoContext as buildKbAutoContext, KB_AUTO_CONTEXT_BUDGET } from './autoContext.js'
 import type { KnowledgeBaseService } from './types.js'
 
 function section(index: number, text: string) {
   return {
     documentId: `doc-${index}`, chunkId: `doc-${index}#section-${index}`,
     title: `Документ ${index}`, heading: `Раздел ${index}`,
-    excerpt: text.slice(0, 10), text, score: 12 - index,
+    excerpt: text.slice(0, 10), text, score: 16 - 2 * index,
     matchTypes: ['symbol' as const], explanation: 'Точное совпадение символа',
     freshness: 'current' as const, sourcePath: `docs/kb/doc-${index}.md`,
     anchor: `section-${index}`, symbols: [], relatedFiles: []
@@ -25,7 +25,37 @@ function kb(bundle: KbContextBundle): KnowledgeBaseService {
 }
 
 describe('buildKbAutoContext', () => {
-  it('кладёт полные тела первых двух разделов, а остальные — ссылками в пределах бюджета', async () => {
+  const view = { userId: 'u', projectIds: [] }
+  const exact: KbContextBundle = {
+    query: 'q', confidence: 'high', autoInjectAllowed: true,
+    sections: [section(1, 'body')], relatedFiles: [], relatedDocuments: [], staleWarnings: [], estimatedTokens: 0
+  }
+
+  it('disables runtime lookup even for an exact match', async () => {
+    const service = kb(exact)
+    service.context = service.preferredModule = async () => { throw Error('unexpected lookup') }
+    expect(await runtime(service, 'q', view)).toMatchObject({
+      text: '', sections: [], contextSections: [], lane: null, bundle: { estimatedTokens: 0, autoInjectAllowed: false }
+    })
+  })
+
+  it.each([[4], [12, 12], [12, 5, 11]])('rejects weak or ambiguous evidence on both lanes (%i)', async (...scores) => {
+    const sections = scores.map((score, i) => ({ ...section(i, 'body'), score }))
+    const result = await buildKbAutoContext(kb({ ...exact, sections }),
+      { text: 'q', paths: [], symbols: ['exactName'] }, view)
+    expect(result).toMatchObject({ text: '', sections: [], contextSections: [], emptyReason: 'low-confidence' })
+  })
+
+  it('accepts the score and margin boundaries and accounts for the exact rendered blocks', async () => {
+    const sections = [5, 3].map((score, i) => ({ ...section(i, 'body' + i), score }))
+    const result = await buildKbAutoContext(kb({ ...exact, sections }), 'q', view)
+    expect(result.text).toContain('body0')
+    expect(result.text).not.toContain('body1')
+    expect(result.sections.reduce((sum, s) => sum + s.chars, 0) + 2)
+      .toBe(result.text.slice(result.text.indexOf('### ')).length)
+  })
+
+  it('only includes the body of the strong leader, keeping other results as links', async () => {
     const body1 = 'Полное тело первого раздела, включая важную концовку.'
     const body2 = 'Полное тело второго раздела, тоже без excerpt-обрезки.'
     const bundle: KbContextBundle = {
@@ -35,7 +65,7 @@ describe('buildKbAutoContext', () => {
     }
     const result = await buildKbAutoContext(kb(bundle), 'q', { userId: 'u', projectIds: [] })
     expect(result.text).toContain(body1)
-    expect(result.text).toContain(body2)
+    expect(result.text).not.toContain(body2)
     expect(result.text).not.toContain('третье тело')
     expect(result.text).toContain('Документ 3 / Раздел 3 · `doc-3#section-3`')
     expect(result.text.length).toBeLessThanOrEqual(KB_AUTO_CONTEXT_BUDGET)
@@ -106,9 +136,9 @@ describe('buildKbAutoContext', () => {
       relatedFiles: [], relatedDocuments: [], staleWarnings: [], estimatedTokens: 0
     }
     const byPath: KbContextBundle = {
-      ...lexical, confidence: 'medium',
+      ...lexical, confidence: 'high', autoInjectAllowed: true,
       sections: [
-        { ...section(9, 'тело раздела про CI-раннер'), matchTypes: ['lexical'], relatedFiles: ['apps/server/src/ci'] },
+        { ...section(9, 'тело раздела про CI-раннер'), score: 9, matchTypes: ['lexical'], relatedFiles: ['apps/server/src/ci'] },
         { ...section(8, 'мимо'), matchTypes: ['lexical'], relatedFiles: ['packages/ui/src/components/kanban'] }
       ]
     }

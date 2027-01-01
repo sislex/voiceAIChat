@@ -51,7 +51,7 @@ import type { RunnerFsClient } from '../llm/runnerFsClient.js'
 import { conversationThreadCost, ThreadResetError } from '../conversationThread.js'
 import type { ConversationSummaryService } from '../conversationSummary.js'
 import type { AgentsChainFile, AgentsChainResult, AssistantKind, ContextDiff, KbStatus, ContextKbPreview, ContextLastTurn, ContextTurnSize, ContextWarning, ConversationAssistantMode, ConversationContextSnapshot, ContextSnapshotGroup, ContextSnapshotItem, KbContextMode, LlmProvider, PermissionMode } from '@voicechat/shared'
-import { buildKbAutoContext } from '../kb/autoContext.js'
+import { buildKbAutoContext, kbAutoContextEnabled } from '../kb/autoContext.js'
 import { kbViewOf } from '../kb/access.js'
 import { MAKE_ONLY_DISALLOWED_TOOLS, makeBrowserSession } from '../turns.js'
 import { InvalidChatSettings } from '../chatSettingsValidation.js'
@@ -1813,6 +1813,7 @@ export async function registerRest(
       ({ mode, text: '', chars: 0, approxTokens: 0, confidence: null, sections: [], emptyReason })
     if (mode !== 'auto') return empty('mode')
     if (!draft) return empty('empty-query')
+    if (!kbAutoContextEnabled()) return empty('auto-disabled')
     const kb = opts.kb?.()
     if (!kb) return empty('kb-unavailable')
     const auto = await buildKbAutoContext(kb, draft, {

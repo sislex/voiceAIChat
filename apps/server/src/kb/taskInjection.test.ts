@@ -14,7 +14,7 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { buildKbAutoContext, KB_AUTO_CONTEXT_BUDGET } from './autoContext.js'
+import { evaluateKbAutoContext as buildKbAutoContext, KB_AUTO_CONTEXT_BUDGET } from './autoContext.js'
 import { FileKnowledgeBaseService } from './service.js'
 import { areaTouchesPath, kbTaskQuery } from './taskQuery.js'
 import { PUBLIC_KB_VIEW } from './types.js'

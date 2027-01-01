@@ -79,7 +79,7 @@ import { resolveManagedChatStorage } from './uploads.js'
 import type { LlmClient, LlmHandle, LlmStreamHandlers } from './claude/types.js'
 import type { KnowledgeBaseService } from './kb/types.js'
 import { kbViewOf } from './kb/access.js'
-import { buildKbAutoContext } from './kb/autoContext.js'
+import { buildKbAutoContext, kbAutoContextEnabled } from './kb/autoContext.js'
 import type { KbUsageTracker } from './kb/usage.js'
 import { WEB_RULE, type WebGrantFactory } from './mcp/webMcp.js'
 import { applyWebMode, withWebMode } from './prompt/webMode.js'
@@ -1631,7 +1631,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
       basePrompt += '\n\n' + builtins.text('builtin.history')
     }
     const knowledgeStart = basePrompt.length
-    if (workspaceMode && !req.delegation && deps.kb && kbMode === 'auto') {
+    if (workspaceMode && !req.delegation && deps.kb && kbMode === 'auto' && kbAutoContextEnabled()) {
       const kbQuery = req.segments.map((segment) => segment.text).join(' ').trim()
       if (kbQuery) {
         const usage = await prepare('учёт обращений к базе знаний', deps.kbUsage?.begin(

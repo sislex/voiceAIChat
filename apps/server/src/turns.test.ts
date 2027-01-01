@@ -2,7 +2,7 @@ import { setCapabilityDraft } from './prompt/capabilitySource.js'
 import { parseChatModelPolicy } from './chatModelPolicy.js'
 import { randomUUID } from 'node:crypto'
 import type { StageTool } from './roles/stageTool.js'
-import { afterEach, describe, it, expect, onTestFinished, vi } from 'vitest'
+import { afterEach, beforeEach, describe, it, expect, onTestFinished, vi } from 'vitest'
 import { TOOL_TRANSIT_UNAVAILABLE_MESSAGE } from './llm/remoteClient.js'
 import { LabEffects } from './lab/effects.js'
 import { ModelAvailability } from './llm/modelAvailability.js'
@@ -12,6 +12,7 @@ import { STOPPED_EMPTY_NOTE, STOPPED_PARTIAL_NOTE } from './db/repos/chat.js'
 import { imageBlock, parseApplications } from '@voicechat/shared'
 import { DEFAULT_AGENT_POLICY } from '@sislexa/agent-contracts'
 import type { LlmClient, LlmRequest, LlmStreamHandlers } from './claude/types.js'
+import * as autoPolicy from '../../../packages/knowledge/src/autoPolicy.js'
 import { createKbUsageTracker } from './kb/usage.js'
 import { mkdtempSync, writeFileSync, rmSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -2019,7 +2020,11 @@ describe('turns: остановка сервера (flushInterrupted)', () => {
   })
 })
 
-describe('turns: автоматический контекст базы знаний', () => {
+describe('turns: automatic context with the candidate enabled', () => {
+  beforeEach(() => {
+    const policy = vi.spyOn(autoPolicy, 'kbAutoContextEnabled').mockReturnValue(true)
+    return () => { policy.mockRestore() }
+  })
   const bundle = {
     query: 'как устроены ходы', confidence: 'high' as const, autoInjectAllowed: true,
     sections: [{ documentId:'project-knowledge-base',chunkId:'project-knowledge-base#flow',title:'База знаний проекта',heading:'Поток поиска',excerpt:'Сначала exact и BM25.',text:'Сначала exact и BM25.',score:12,matchTypes:['symbol' as const],explanation:'Точное совпадение символа',freshness:'current' as const,sourcePath:'docs/kb/features/project-knowledge-base.md',anchor:'flow',symbols:[],relatedFiles:[] }],
@@ -2547,12 +2552,13 @@ describe('turns: MCP-инструменты базы знаний и режим�
 
   it('auto: инструмент подключён и без машины, режим хинта — auto', async () => {
     const db = await freshDb(); const conv = await db.chat.createConversation(U, 'Чат'); const rec = recorder(); const tool = broker()
-    const turns = createTurnManager({ db: await db, claude: rec.client, kb, kbMcpBaseUrl: KB_MCP, kbToolEnabled: true, kbTool: tool })
+    const turns = createTurnManager({ db: await db, claude: rec.client, kb, kbUsage: createKbUsageTracker({ db }), kbMcpBaseUrl: KB_MCP, kbToolEnabled: true, kbTool: tool })
     await turns.start({ userId: U, conversationId: conv.id, segments: [{ speakerId: 1, text: 'как устроены ходы' }] })
+    expect((await db.kb.kbUsageReport(U, conv.id))?.recent ?? []).toEqual([])
     expect(rec.last()?.remote).toBeUndefined() // машины нет — а инструмент БЗ есть
     expect(rec.last()?.kbMcpUrl).toContain('/mcp/kb?k=secret&turn=')
     expect(rec.last()?.kbMode).toBe('auto')
-    expect(rec.last()?.prompt).toContain('Контекст базы знаний voiceAIChat')
+    expect(rec.last()?.prompt).not.toContain('Контекст базы знаний voiceAIChat')
     expect(tool.live()).toEqual([]) // ход завершился — токен снят
     await turns.idle()
     db.close()

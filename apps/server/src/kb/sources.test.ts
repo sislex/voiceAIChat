@@ -10,7 +10,7 @@ import { PUBLIC_KB_VIEW } from './types.js'
 import { registerKbRoutes } from './routes.js'
 import { ScopedKnowledgeBase } from './scoped.js'
 import type { VoiceChatDb } from '../db/database.js'
-import { buildKbAutoContext } from './autoContext.js'
+import { evaluateKbAutoContext as buildKbAutoContext } from './autoContext.js'
 
 const dirs: string[] = []
 const services: ModuleKnowledgeBaseService[] = []
@@ -176,14 +176,14 @@ describe('KB module sources', () => {
     const db = { projects: { getProject }, kb: { kbDocumentsVersion: async () => '1', kbDocuments: async () => [] } } as unknown as VoiceChatDb
     const scoped = new ScopedKnowledgeBase(kb, db)
     const view = { userId: 'user', projectIds: ['project'], projectId: 'project' }
-    // The project repository goes first with the full section body; other
-    // modules that also match follow only as navigation links.
+    // The scoped leader is clear, but the global Widget hits compete.
+    // Suppress the ambiguous global pass, including its links.
     const preferred = await buildKbAutoContext(scoped, 'Widget', view)
-    expect(preferred.bundle.relatedDocuments).toEqual(['remote:topic.md', 'core:topic.md'])
+    expect(preferred.bundle.relatedDocuments).toEqual(['remote:topic.md'])
     expect(preferred.sections[0]?.documentId).toBe('remote:topic.md')
     expect(preferred.text).toContain('Widget first version.')
     expect(preferred.text).not.toContain('Widget core knowledge.')
-    expect(preferred.text).toContain('Связанные модули:')
+    expect(preferred.text).not.toContain('Связанные модули:')
     expect(await scoped.preferredModule({ ...view, projectIds: [] })).toBeUndefined()
     expect(getProject).toHaveBeenCalledTimes(1)
     expect((await buildKbAutoContext(scoped, 'CoreOnly', view)).bundle.relatedDocuments).toEqual(['core:topic.md'])

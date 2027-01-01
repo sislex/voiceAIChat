@@ -13,6 +13,8 @@ import { estimateKbTokens, type KbContextBundle, type KbContextSection, type KbM
 import { areaTouchesPath, kbCodeQuery, prepareKbQuery, type KbQuery } from './taskQuery.js'
 import type { KbView, KnowledgeBaseService } from './types.js'
 import type { KbEmptyReason, KbUsageSectionInput } from './usage.js'
+import { kbAutoContextEnabled, strongLeader } from './autoPolicy.js'
+export { kbAutoContextEnabled }
 
 /** Бюджет авто-инъекции по умолчанию (символы) — для обычного хода чата. */
 export const KB_AUTO_CONTEXT_BUDGET = 3500
@@ -29,7 +31,7 @@ export const CI_KB_AUTO_CONTEXT_BUDGET = 1600
  */
 const MIN_BODY_CHARS = 400
 
-/** Совпадение метаданных: сигнал сильный сам по себе, без порога уверенности. */
+/** Additional evidence for the code lane. */
 const EXACT_MATCH: readonly KbMatchType[] = ['symbol', 'alias', 'path', 'protocol']
 
 /** Заголовок блока: по нему модель отличает контекст БЗ от остального промпта. */
@@ -80,11 +82,7 @@ function fitBody(section: KbContextSection, room: number, trim: boolean): string
   return `${(at > room2 / 2 ? cut.slice(0, at) : cut).trimEnd()}${note}`
 }
 
-/**
- * Кодовая дорожка: разделы, привязанные к упомянутым в задаче путям и символам.
- * Работает по `areas` (они же `related_files` раздела) и точным совпадениям
- * метаданных, поэтому порог уверенности ей не нужен — сигнал и так точный.
- */
+// Require code evidence on the original leader before filtering navigation links.
 async function codeLaneSections(
   kb: KnowledgeBaseService,
   parts: KbQuery,
@@ -94,10 +92,11 @@ async function codeLaneSections(
   const query = kbCodeQuery(parts)
   if (!query) return null
   const bundle = await kb.context(query, budget, view)
-  const sections = bundle.sections.filter((section) =>
+  const supported = (section: KbContextSection) =>
     section.matchTypes.some((type) => EXACT_MATCH.includes(type)) ||
-    section.relatedFiles.some((area) => parts.paths.some((path) => areaTouchesPath(area, path))))
-  return sections.length ? { ...bundle, sections } : null
+    section.relatedFiles.some((area) => parts.paths.some((path) => areaTouchesPath(area, path)))
+  if (!eligible(bundle) || !supported(bundle.sections[0])) return { ...bundle, autoInjectAllowed: false }
+  return { ...bundle, sections: bundle.sections.filter(supported) }
 }
 
 /**
@@ -109,6 +108,25 @@ export async function buildKbAutoContext(
   kb: KnowledgeBaseService,
   query: string | KbQuery,
   view: KbView,
+  budget: number = KB_AUTO_CONTEXT_BUDGET
+): Promise<KbAutoContext> {
+  if (kbAutoContextEnabled()) return evaluateKbAutoContext(kb, query, view, budget)
+  return {
+    bundle: { query: typeof query === 'string' ? query : query.text, confidence: 'low',
+      autoInjectAllowed: false, sections: [], relatedFiles: [], relatedDocuments: [], staleWarnings: [], estimatedTokens: 0 },
+    text: '', sections: [], contextSections: [], emptyReason: null, lane: null
+  }
+}
+
+function eligible(bundle: KbContextBundle | null): boolean {
+  return !!bundle?.autoInjectAllowed && bundle.confidence === 'high' && strongLeader(bundle.sections)
+}
+
+/** Candidate for offline replay. Runtime callers use buildKbAutoContext. */
+export async function evaluateKbAutoContext(
+  kb: KnowledgeBaseService,
+  query: string | KbQuery,
+  view: KbView,
   budget: number = KB_AUTO_CONTEXT_BUDGET,
   skipPreferred = false
 ): Promise<KbAutoContext> {
@@ -117,7 +135,7 @@ export async function buildKbAutoContext(
     // Оставляем часть бюджета для навигации по другим модулям. Основной модуль
     // по-прежнему идёт первым и получает полные тела релевантных разделов.
     const navigationReserve = Math.min(700, Math.floor(budget * .2))
-    const scoped = await buildKbAutoContext(
+    const scoped = await evaluateKbAutoContext(
       kb,
       query,
       { ...view, module: preferred },
@@ -127,7 +145,7 @@ export async function buildKbAutoContext(
     // Preserve the second pass for navigation and the low-confidence fallback.
     view = { ...view, autoContextGlobal: true }
     if (scoped.text) {
-      const global = await buildKbAutoContext(kb, query, view, budget, true)
+      const global = await evaluateKbAutoContext(kb, query, view, budget, true)
       if (!global.text) return scoped
       const used = new Set(scoped.bundle.sections.map((section) => section.chunkId))
       const extras = global.bundle.sections.filter((section) =>
@@ -185,24 +203,22 @@ export async function buildKbAutoContext(
   const lexical = parts.text ? await kb.context(parts.text, budget, view) : null
   let bundle = lexical
   let lane: 'lexical' | 'code' = 'lexical'
-  if (!lexical?.autoInjectAllowed || !lexical.sections.length) {
+  if (!eligible(lexical)) {
     // Проза не сложилась — идём по путям и символам. Ровно этот случай и есть
     // техническая задача: описание из путей и идентификаторов размывает BM25.
     const code = await codeLaneSections(kb, parts, budget, view)
-    if (code) {
+    if (code?.sections.length) {
       bundle = code
       lane = 'code'
     }
   }
   const empty = (reason: KbEmptyReason): KbAutoContext => ({
-    bundle: bundle ?? { query: parts.text, confidence: 'low', autoInjectAllowed: false, sections: [], relatedFiles: [], relatedDocuments: [], staleWarnings: [], estimatedTokens: 0 },
+    bundle: bundle ? { ...bundle, autoInjectAllowed: false, estimatedTokens: 0 } : { query: parts.text, confidence: 'low', autoInjectAllowed: false, sections: [], relatedFiles: [], relatedDocuments: [], staleWarnings: [], estimatedTokens: 0 },
     text: '', sections: [], contextSections: [], emptyReason: reason, lane: null
   })
   if (!bundle || !bundle.sections.length) return empty('no-match')
-  if (lane === 'lexical' && !bundle.autoInjectAllowed) return empty('low-confidence')
-  // Первые два результата несут тело раздела целиком. Остальные — дешёвая
-  // навигация к kb:document. Бюджет применяется к готовому тексту, включая
-  // заголовок и разделители: только это число соответствует реальному промпту.
+  if (!eligible(bundle)) return empty('low-confidence')
+  // Only the leader passed the evidence gate. Keep other hits as navigation.
   const prefix = `\n\n${KB_CONTEXT_HEADING}\nИспользуй как навигацию и сверяй с кодом при изменении поведения.\n\n`
   const selected: KbContextSection[] = []
   const blocks: string[] = []
@@ -210,7 +226,7 @@ export async function buildKbAutoContext(
   for (const section of bundle.sections) {
     const room = budget - chars - (blocks.length ? 2 : 0)
     const head = `### ${section.title} / ${section.heading}\nИсточник: ${section.sourcePath}${section.anchor ? `#${section.anchor}` : ''}\n`
-    const body = selected.length < 2 ? fitBody(section, room - head.length, !blocks.length) : null
+    const body = selected.length === 0 ? fitBody(section, room - head.length, !blocks.length) : null
     // Тело не влезло — раздел уходит ссылкой, а не выкидывает весь остаток
     // выдачи: раньше первый же слишком большой раздел давал пустую инъекцию.
     const block = body === null ? `${section.title} / ${section.heading} · \`${refOf(section)}\`` : `${head}${body}`
@@ -220,7 +236,7 @@ export async function buildKbAutoContext(
     chars += block.length + (blocks.length > 1 ? 2 : 0)
   }
   if (!blocks.length) return empty('budget')
-  bundle.estimatedTokens = estimateKbTokens(chars)
+  bundle = { ...bundle, estimatedTokens: estimateKbTokens(chars) }
   return {
     bundle,
     text: `${prefix}${blocks.join('\n\n')}`,
