@@ -63,6 +63,16 @@ afterEach(async () => {
 })
 
 describe('HttpMachines', () => {
+  it('restores only allowed camera diagnostics from the machines process', async () => {
+    const fake = await fakeMachines(() => ({ status: 500, body: {
+      error: 'camera_busy', stage: 'camera_open', browserError: 'private'
+    } }))
+    current = new HttpMachines({ machinesUrl: fake.url, token: 'tok', publish: vi.fn() })
+    const pending = current.remoteMedia('id', { t: 'media.snapshot', format: 'jpeg' })
+    await expect(pending).rejects.toMatchObject({ message: 'camera_busy', diagnostics: { stage: 'camera_open' } })
+    await expect(pending).rejects.not.toHaveProperty('diagnostics.browserError')
+  })
+
   it('зеркало: снимок машин и PTY отвечает на синхронные чтения и зовёт onChange; закрытие шины делает всех offline', async () => {
     const fake = await fakeMachines(() => ({ body: { result: null } }))
     const publish = vi.fn()

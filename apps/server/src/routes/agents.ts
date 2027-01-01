@@ -10,6 +10,7 @@ import { createReadStream, existsSync } from 'node:fs'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { REST, MACHINE_STORAGE_FORMAT_VERSION, chatStorageDirectories, type ChatStorageView, recommendedChatStoragePath, managedChatAttachmentsPath, managedChatArtifactsPath, managedChatTemporaryPath, MANAGED_ENVIRONMENT_DIRECTORIES, validateStorageRelativePath, isMachineStoragePathAllowed, normalizeMachineStoragePath, agentOsFromPlatform, installCommand, installScriptUrl, windowsInstallCommand } from '@voicechat/shared'
 import { compareVersions, AGENT_VERSION, type FsCopyResult, BATCH_MAX_MACHINES, BATCH_OUTPUT_LIMIT, type BatchExecItem, type BatchExecResult, LOGIN_ENROLLMENT_TTL_MS, loginEnrollmentDeepLink } from '@sislexa/agent-contracts'
+import { MediaFailure } from '../agents/mediaError.js'
 import { executeMedia, mediaInputs } from '../agents/remoteMedia.js'
 import { AGENT_UNINSTALL_MIN_VERSION, type AgentUninstallReport, type AgentUninstallResponse, isMediaPolicy, isMediaErrorCode, MEDIA_BODY_LIMIT, type RemoteMediaMethod, REMOTE_SCREEN_MODES, type AgentPolicy, type RemoteScreenMethod } from '@voicechat/shared'
 import { auditMachineAction, executeScreen, screenInputs } from '../agents/remoteScreen.js'
@@ -779,7 +780,9 @@ export async function registerAgentRoutes(
           const code = e instanceof Error ? e.message : ''
           const status = new Map([['media_forbidden', 403], ['invalid_command', 400], ['agent_offline', 503], ['media_timeout', 504]])
           const publicCode = status.has(code) || isMediaErrorCode(code) ? code : 'media_failed'
-          return reply.code(status.get(code) ?? 502).send({ error: publicCode, code: publicCode })
+          return reply.code(status.get(code) ?? 502).send({
+            error: publicCode, code: publicCode, ...(e instanceof MediaFailure ? e.diagnostics : {})
+          })
         }
       }
     })

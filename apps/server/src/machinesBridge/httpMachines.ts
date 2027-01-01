@@ -1,3 +1,5 @@
+import { MediaFailure } from '../agents/mediaError.js'
+import { isMediaErrorCode } from '@voicechat/shared'
 import { VpnError } from '../machines/vpn/tailscale.js'
 import type { VpnEnvironment, EnvironmentGrantState } from '../machines/vpn/service.js'
 import { vpnAddress } from '../machines/vpn/telemetry.js'
@@ -153,6 +155,9 @@ export class HttpMachines implements MachinesService {
       if (['ensureEnvironmentGrant', 'removeEnvironmentGrant', 'environmentGrantState'].includes(method) && err.code) {
         const code = err.code as VpnError['code']
         throw new VpnError(code, err.error.startsWith(code + ': ') ? err.error.slice(code.length + 2) : undefined)
+      }
+      if (method === 'remoteMedia' && isMediaErrorCode(err.error)) {
+        throw new MediaFailure(err.error, err.stage, err.browserError)
       }
       throw err.code ? new AgentFsError(err.error, err.code) : new Error(err.error)
     }

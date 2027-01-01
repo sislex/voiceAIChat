@@ -168,6 +168,18 @@ describe('operator mode tools', () => {
     expect(json).toMatchObject({ health: { version: '0.1.676' }, applications: { applications: [{ id: 'storage', version: '0.1.4' }] } })
   })
 
+  it.each([true, false])('blocks legacy deploy before operator confirmation (required: %s)', async requireConfirmations => {
+    const send = vi.fn()
+    await makeApp({ requireConfirmations }, new ReleaseBridge(db, 'http://kanban', send))
+    for (const args of [{}, { confirmationCode: '123456' }]) {
+      const result = await call('deploy_prod', args)
+      expect(result.isError).toBe(true)
+      expect(result.json).toMatchObject({ error: { code: 'release_deploy_required' } })
+    }
+    expect(deploy).not.toHaveBeenCalled()
+    expect(send).not.toHaveBeenCalled()
+  })
+
   it('requires a one-time confirmation bound to the arguments before a production deploy and journals it', async () => {
     await makeApp()
     const first = await call('deploy_prod')

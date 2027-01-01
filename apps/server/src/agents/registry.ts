@@ -1,6 +1,7 @@
 import { maskGithubSecrets } from '../github/security.js'
 import type { AgentInstance, AgentHealth, AgentDuplicate } from '@voicechat/shared'
-import { DEFAULT_AGENT_POLICY, isMediaErrorCode, mediaNotice, allowsRemoteMedia, type RemoteMediaCommand, type RemoteMediaResult, type RemoteMediaResponse, allowsRemoteScreen, type RemoteScreenCommand, type RemoteScreenResponse, type RemoteScreenResult, type AgentPolicy, type ServerToAgent, screenNotice } from '@voicechat/shared'
+import { MediaFailure } from './mediaError.js'
+import { DEFAULT_AGENT_POLICY, mediaNotice, allowsRemoteMedia, type RemoteMediaCommand, type RemoteMediaResult, type RemoteMediaResponse, allowsRemoteScreen, type RemoteScreenCommand, type RemoteScreenResponse, type RemoteScreenResult, type AgentPolicy, type ServerToAgent, screenNotice } from '@voicechat/shared'
 import type { AgentUninstallReport, AgentUninstallResult, GitRunRequest, GitRunResult, GitRunResponseMessage } from '@voicechat/shared'
 import { parseWindowStatus, supportsWindowEnsure, type AgentWindowFrame, type AgentWindowStatus, type WindowRunnerRelease } from './browserWindowProtocol.js'
 import { CoreTunnel } from './coreTunnel.js'
@@ -256,7 +257,7 @@ export class AgentRegistry {
   private readonly pendingMedia = new Map<string, {
     agentId: string
     command: RemoteMediaCommand['t']
-    finish(result?: RemoteMediaResult, error?: string): void
+    finish(result?: RemoteMediaResult, error?: string | MediaFailure): void
   }>()
 
   remoteMedia(agentId: string, command: RemoteMediaCommand): Promise<RemoteMediaResult> {
@@ -267,11 +268,11 @@ export class AgentRegistry {
     }
     const requestId = this.newId()
     return new Promise((resolve, reject) => {
-      const finish = (result?: RemoteMediaResult, error?: string) => {
+      const finish = (result?: RemoteMediaResult, error?: string | MediaFailure) => {
         clearTimeout(timer)
         this.pendingMedia.delete(requestId)
         if (result && !error) resolve(result)
-        else reject(new Error(error ?? 'media_failed'))
+        else reject(error instanceof MediaFailure ? error : new Error(error ?? 'media_failed'))
       }
       const timer = setTimeout(() => finish(undefined, 'media_timeout'), 60_000)
       this.pendingMedia.set(requestId, { agentId, command: command.t, finish })
@@ -1401,7 +1402,9 @@ export class AgentRegistry {
       const pending = this.pendingMedia.get(msg.requestId)
       if (pending?.agentId !== agentId) return
       if (msg.ok === true && !('error' in msg)) pending.finish(msg.result)
-      else pending.finish(undefined, msg.ok === false && typeof msg.error === 'string' && 'code' in msg && isMediaErrorCode(msg.code) ? msg.code : 'media_failed')
+      else pending.finish(undefined, msg.ok === false
+        ? MediaFailure.fromAgent(msg, pending.command === 'media.snapshot')
+        : 'media_failed')
       return
     }
     if (msg.t === 'remoteScreen.result' || msg.t === 'remoteScreen.error') {

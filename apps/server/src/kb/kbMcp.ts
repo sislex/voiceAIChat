@@ -238,17 +238,14 @@ export function registerKbMcp(app: FastifyInstance, opts: RegisterKbMcpOptions):
       const operatorGuard = operatorActor && opts.db && opts.operator
         ? registerOperatorTools(server, { ...opts.operator, localStandAttached: attached, db: opts.db, releaseBridge: opts.releaseBridge }, operatorActor)
         : undefined
-      registerReleaseTools(server, opts.db, entry, opts.releaseBridge, operatorGuard)
+      const canDeployRelease = registerReleaseTools(server, opts.db, entry, opts.releaseBridge, operatorGuard)
       server.registerTool('deploy_prod', {
         description:
-          descriptionFor(server, 'builtin.tool.kb.deploy_prod', 'Запустить штатный production-деплой для запроса «обнови прод». Пользователь определяется из текущего хода; ' +
-          'инструмент доступен только актуальному незаблокированному admin и не принимает токены, команды или аргументы.'),
+          descriptionFor(server, 'builtin.tool.kb.deploy_prod', 'Устаревший production-деплой для незаблокированного admin. Если доступен release_deploy, используй его с releaseId готового выпуска. В режиме оператора может потребоваться confirmationCode.'),
         // The code is used only in operator conversations, where deploy needs a confirmed agreement.
         inputSchema: { confirmationCode: z.string().max(32).optional() }
       }, async (args) => {
         if (!entry || !opts.db) return noContext
-        const stop = operatorGuard ? await operatorGuard.before('deploy_prod', args ?? {}, 'Штатный production-деплой') : null
-        if (stop) return stop
         const user = await opts.db.identity.getUser(entry.userId)
         if (!user || user.blocked || user.role !== 'admin') {
           return {
@@ -256,6 +253,17 @@ export function registerKbMcp(app: FastifyInstance, opts: RegisterKbMcpOptions):
             isError: true
           }
         }
+        if (await canDeployRelease(user)) {
+          return {
+            content: [{ type: 'text', text: JSON.stringify({ error: {
+              code: 'release_deploy_required',
+              message: 'deploy_prod отключён. После явного согласия на выбранный выпуск используй release_deploy с releaseId готовой подготовки (ready).'
+            } }) }],
+            isError: true
+          }
+        }
+        const stop = operatorGuard ? await operatorGuard.before('deploy_prod', args ?? {}, 'Штатный production-деплой') : null
+        if (stop) return stop
         if (!opts.deployTrigger) {
           return {
             content: [{ type: 'text', text: JSON.stringify({ error: { code: 'deploy_unavailable', message: 'Host-side deploy API не настроен.' } }) }],

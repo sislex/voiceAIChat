@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { MediaFailure } from './mediaError.js'
 import {
   allowsRemoteMedia, isMediaErrorCode, MEDIA_ERROR_CODES, MEDIA_PLAY_BYTES, type RemoteMediaCommand, type RemoteMediaMethod,
   type RemoteMediaRpc, type RemoteMediaResult
@@ -56,6 +57,10 @@ export async function executeMedia(db: VoiceChatDb, registry: MachinesService, a
   } catch (e) {
     error = e instanceof Error && (isMediaErrorCode(e.message) || ['invalid_command', 'media_timeout', 'media_forbidden', 'agent_offline'].includes(e.message))
       ? e.message : 'media_failed'
+    if (e instanceof MediaFailure && isMediaErrorCode(error)) {
+      error = e.auditMessage()
+      throw e
+    }
     throw new Error(error)
   } finally {
     await auditMachineAction(db, actor, id, method, started, error)

@@ -94,7 +94,7 @@ it('rejects negative and malformed media.result frames without leaking agent dat
   expect(JSON.stringify(await h.db.machines.listMachineCommands(id))).not.toContain('private')
 })
 
-it.each(['permission_pending', 'permission_denied', 'device_missing', 'browser_missing'])('preserves %s from agent through registry and REST', async code => {
+it.each(['permission_pending', 'permission_denied', 'device_missing', 'browser_missing', 'camera_no_frames', 'camera_busy', 'media_failed'])('preserves %s from agent through registry and REST', async code => {
   await policy(all)
   override = {ok:false,error:'private device details',code}
   for (const response of [
@@ -109,6 +109,42 @@ it.each(['permission_pending', 'permission_denied', 'device_missing', 'browser_m
   expect(log).toContain(code)
   expect(log).not.toContain('private device details')
 })
+
+it.each([
+  { frame: { error: 'private; stage=camera_open; browserError=NotReadableError' },
+    expected: { stage: 'camera_open', browserError: 'NotReadableError' } },
+  { frame: { stage: 'camera_open', browserError: 'TrackStartError', extra: 'private' },
+    expected: { stage: 'camera_open', browserError: 'TrackStartError' } },
+  { frame: { stage: 'private', browserError: 'NotReadableError\nprivate' }, expected: {} },
+  { frame: { stage: ['camera_open'], browserError: { name: 'private' } }, expected: {} },
+  { frame: { error: 'private; stage=private; browserError=PrivateError' }, expected: {} },
+  { frame: { error: 'private; stage=camera_open; browserError=NotReadableError private' }, expected: {} }
+])('filters snapshot diagnostics from media.result %#', async ({ frame, expected }) => {
+  await policy(all)
+  override = { ok: false, code: 'camera_busy', error: 'private', ...frame }
+  const response = await action('snapshot')
+  expect(response.statusCode).toBe(502)
+  expect(response.json()).toEqual({ error: 'camera_busy', code: 'camera_busy', ...expected })
+  const log = await h.db.machines.listMachineCommands(id)
+  const details = Object.entries(expected).map(([key, value]) => ' ' + key + '=' + value).join('')
+  expect(log.find(row => row.command === 'media.snapshot')?.error).toBe('camera_busy' + details)
+  expect(JSON.stringify(log)).not.toContain('private')
+})
+
+it('only accepts camera diagnostics on snapshot failures with a known code', async () => {
+  await policy(all)
+  const frame = { ok: false, error: 'private; stage=frame_read; browserError=TimeoutError' }
+  const failure = { error: 'media_failed', code: 'media_failed' }
+  override = { ...frame, code: 'media_failed' }
+  expect((await action('snapshot')).json()).toEqual({ ...failure, stage: 'frame_read', browserError: 'TimeoutError' })
+  expect((await action('record', { seconds: 1 })).json()).toEqual(failure)
+  for (const code of [undefined, 'private', '__proto__']) {
+    override = { ...frame, code }
+    expect((await action('snapshot')).json()).toEqual(failure)
+  }
+  expect(JSON.stringify(await h.db.machines.listMachineCommands(id))).not.toContain('private')
+})
+
 it('masks unknown error codes and preserves partial-device hints', async () => {
   await policy(all)
   override = {ok:false,error:'private',code:'private_code'}
