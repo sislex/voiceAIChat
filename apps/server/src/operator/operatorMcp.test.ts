@@ -722,10 +722,11 @@ describe('operator mode tools', () => {
     exec.mockResolvedValueOnce(result({ kind: 'core-ui' }))
       .mockResolvedValueOnce(result({ exit: '0', events: 'RELEASE docker started\nRELEASE reuse core-ui 1.5.213' }))
       .mockResolvedValueOnce(result({}))
-      .mockResolvedValueOnce(result({ exit: '0', events: 'RELEASE reuse kanban 2.0.1\nRELEASE docker retained' }))
+      .mockResolvedValueOnce(result({ exit: '0', events: 'RELEASE reuse kanban 2.0.1\nRELEASE cli ci-pending aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nRELEASE docker retained' }))
     await call('release_ship', { agentId: 'm2', deploy: false, coreUi: true, applications: ['kanban'], summary: 'UI fixes' })
     await vi.waitFor(async () => expect(await status()).toMatchObject({
-      stage: 'ready', dockerStarted: true, docker: 'retained', reused: { 'core-ui': '1.5.213', kanban: '2.0.1' }
+      stage: 'ready', dockerStarted: true, docker: 'retained', reused: { 'core-ui': '1.5.213', kanban: '2.0.1' },
+      cli: { status: 'ci-pending', sha: 'a'.repeat(40), keptPrevious: true }
     }))
     expect(exec).toHaveBeenCalledWith('m2', expect.stringContaining(' ship-ui VUkgZml4ZXM= kanban'), expect.anything(), expect.anything())
   })

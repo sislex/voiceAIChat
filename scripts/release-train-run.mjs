@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFil
 import { join, relative, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
+import { buildCliDownload } from './build-cli-download.mjs'
 import { withReleaseDocker } from './release-train-docker.mjs'
 import { githubClient, planReleaseTrain, nextPatch, pinnedRelease, inspectRelease, sislexaPaths } from './release-train.mjs'
 import { vendorArchives, removeUnusedVendorArchives } from './vendor-archives.mjs'
@@ -153,6 +154,22 @@ export function recordFullKnowledgeCommit(path, commit) {
   writeFileSync(path, metadata + source.slice(front[0].length))
 }
 
+export async function inspectCliDownload(pinned, get) {
+  const base = '/repos/sislex/cli'
+  try {
+    const { sha } = await get(base + '/commits/dev')
+    if (!/^[a-f0-9]{40}$/.test(sha)) throw Error('Invalid CLI commit')
+    if (sha === pinned) return { status: 'unchanged', sha }
+    const { workflow_runs } = await get(base + '/actions/workflows/ci.yml/runs?branch=dev&event=push&head_sha=' + sha)
+    const run = workflow_runs.find(row => row.head_sha === sha)
+    if (!run || run.status !== 'completed') return { status: 'ci-pending', sha }
+    return { status: run.conclusion === 'success' ? 'update' : 'ci-failed', sha }
+  } catch {
+    // Never persist response bodies or authentication errors in the journal.
+    return { status: 'ci-unavailable', sha: pinned }
+  }
+}
+
 export function createJournal(plan, options, repository) {
   if (options.apps.includes('desktop')) throw Error('Desktop is frozen and excluded from release trains')
   // `--apps core` selects no owner: Core is released with its current pins.
@@ -228,7 +245,7 @@ export function checkOperatorResume(journal, project) {
   if (!project || journal.target?.project !== project) throw Error('project_mismatch')
   const { results, owners } = journal
   if (journal.status !== 'failed' || journal.pending !== 'branch' || journal.fromDev !== true ||
-      journal.deploy !== false || !Array.isArray(owners) || (!owners.length && !journal.core?.count) ||
+      journal.deploy !== false || !Array.isArray(owners) || (!owners.length && !journal.core?.count && journal.cli?.status !== 'update') ||
       Object.keys(journal.ownerPending ?? {}).length || !results || Object.hasOwn(results, 'branch') ||
       Object.hasOwn(results, 'deploy') || Object.hasOwn(results, 'health')) throw Error('not_resumable')
   if (!/^[a-f0-9]{40}$/.test(results.pin) || results.corePush !== results.pin ||
@@ -290,7 +307,7 @@ export async function executeJournal(journal, directory, adapter, operatorProjec
     if (failure) throw failure
     const rejected = owners.find(result => result.status === 'rejected')
     if (rejected?.status === 'rejected') throw rejected.reason
-    if (journal.owners.length || journal.core.count) {
+    if (journal.owners.length || journal.core.count || journal.cli?.status === 'update') {
       for (const action of ['pin', 'coreGate', journal.fromDev ? 'corePush' : 'coreMerge', 'preflight', 'branch',
         ...(journal.deploy ? ['deploy', 'health'] : [])]) await step(action, null)
     }
@@ -657,6 +674,12 @@ export function concreteAdapter({ repository, directory, pushLog = undefined, en
     }
     if (action === 'pin') {
       await clone((await git(repository, 'remote', 'get-url', 'origin')), journal.core.dev, cwd)
+      if (journal.cli?.status === 'update') {
+        const source = join(workspace, 'cli')
+        await clone('https://github.com/sislex/cli.git', journal.cli.sha, source)
+        await buildCliDownload(source, journal.cli.sha, join(cwd, 'apps/server/cli-download'), token)
+        await git(cwd, 'add', '--', 'apps/server/cli-download/main.js', 'apps/server/cli-download/manifest.json')
+      }
       const pins = json(join(cwd, 'deploy/tools.lock.json'))
       let compose = readFileSync(join(cwd, 'docker-compose.yml'), 'utf8')
       let doc = readFileSync(join(cwd, 'docs/kb/deploy.md'), 'utf8')
@@ -986,9 +1009,17 @@ export async function runCli(args, env = process.env, operatorProject = undefine
       finally { rmSync(join(directory, journal.id), { recursive: true, force: true }) }
       return
     }
+    if (!options.resume && journal.fromDev) {
+      const manifest = JSON.parse(execute('git', ['show', journal.core.dev + ':apps/server/cli-download/manifest.json'], repository))
+      journal.cli = await inspectCliDownload(manifest.gitHead, githubClient(env.GH_TOKEN || env.GITHUB_TOKEN))
+    }
     for (const owner of journal.owners) if (owner.reuseRelease)
       console.log(`RELEASE reuse ${owner.applications.join(',')} ${owner.version}`)
     await executeJournal(journal, directory, adapter, operatorProject)
+    if (journal.cli) {
+      const { status, sha } = journal.cli
+      console.log(`RELEASE cli ${status === 'update' ? 'updated' : status} ${sha}`)
+    }
     console.log(`Release train ${journal.id}: completed`)
   }, homedir(), publishUi ? () => {} : undefined, true)
 }

@@ -464,6 +464,7 @@ interface ShipState {
   stage: 'core-ui' | 'building' | 'waiting-turns' | 'deploying' | 'done' | 'failed' | 'ready' | 'cancelled'
   deploy: boolean; activeTurns?: number; interruptedTurns?: number; cancelledBy?: string
   docker?: string; dockerStarted?: boolean; reused?: Record<string, string>
+  cli?: { status: string; sha: string; keptPrevious: boolean }
   trainId?: string; agentId?: string; version?: string; releaseId?: string; error?: string; detail?: string; updatedAt: number
 }
 const ships = new Map<string, ShipState>()
@@ -820,6 +821,8 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
           state.docker = docker[1]
           if (state.docker === 'started') state.dockerStarted = true
         }
+        const cli = /^RELEASE cli (updated|unchanged|ci-pending|ci-failed|ci-unavailable) ([a-f0-9]{40})$/.exec(event)
+        if (cli) state.cli = { status: cli[1]!, sha: cli[2]!, keptPrevious: cli[1]!.startsWith('ci-') }
         const reuse = /^RELEASE reuse ([a-z0-9,-]+) (\d+\.\d+\.\d+)$/.exec(event)
         if (reuse) for (const app of reuse[1]!.split(',')) (state.reused ??= {})[app] = reuse[2]!
       }
@@ -855,7 +858,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
       if (state.cancelledBy) return
       // Commit to deployment before handing off to Release Center, without yielding to cancellation.
       Object.assign(state, { stage: 'deploying', interruptedTurns, updatedAt: Date.now() })
-      const target = { shipId: state.shipId, docker: state.docker, dockerStarted: state.dockerStarted, reused: state.reused, releaseId: release.id, version: release.version, sha: release.sha ?? undefined, interruptedTurns }
+      const target = { shipId: state.shipId, docker: state.docker, dockerStarted: state.dockerStarted, reused: state.reused, cli: state.cli, releaseId: release.id, version: release.version, sha: release.sha ?? undefined, interruptedTurns }
       const deployed = await deps.releaseBridge.submit({ userId: actor.userId, projectId: actor.projectId }, 'deploy', release.branch, release.agentId ?? undefined)
         .catch(() => ({ error: 'release_result_unknown' }))
       await guard.after('release_deploy', target, redact(reply(deployed, 'error' in deployed)))
@@ -871,7 +874,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     }
   }
   const shipView = (state: ShipState) => ({
-    docker: state.docker, dockerStarted: state.dockerStarted, reused: state.reused,
+    docker: state.docker, dockerStarted: state.dockerStarted, reused: state.reused, cli: state.cli,
     shipId: state.shipId, stage: state.stage, applications: state.applications, coreUi: state.coreUi,
     ...(state.releaseId ? { releaseId: state.releaseId } : {}),
     ...(state.stage === 'waiting-turns' ? { activeTurns: state.activeTurns } : {}),
@@ -991,7 +994,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     const health = await deps.health().catch(() => null) as { version?: string | null } | null
     const live = releases.find(item => item.version === health?.version)
     if (live) return reply({ stage: 'done', version: live.version,
-      docker: step?.args.docker, dockerStarted: step?.args.dockerStarted, reused: step?.args.reused,
+      docker: step?.args.docker, dockerStarted: step?.args.dockerStarted, reused: step?.args.reused, cli: step?.args.cli,
       ...(step?.args.interruptedTurns ? { interruptedTurns: step.args.interruptedTurns } : {}), startedAt: last.createdAt, next: 'Выпуск на проде. Проверь prod_smoke и сообщи версию.' })
     const ready = releases.find(item => item.status === 'ready')
     return reply(ready

@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import Fastify from 'fastify'
@@ -12,7 +12,8 @@ registerCliInstallRoutes(app, origin + '/')
 afterAll(() => app.close())
 
 const archive = '/cli/sislexa-cli.tgz'
-const build = { version: '0.1.0', gitHead: '261f529878b071a11d5ed4f6987d8c9c0f28dff4' }
+const build = JSON.parse(readFileSync(new URL('../../cli-download/manifest.json', import.meta.url), 'utf8'))
+const displayVersion = `${build.version} (${build.gitHead.slice(0, 7)})`
 const platforms = [
   ['Windows', 'windows.ps1', 'npm.cmd'],
   ['macOS', 'macos.sh', 'npm'],
@@ -21,6 +22,7 @@ const platforms = [
 
 async function installPage() {
   const page = await app.inject({ url: '/cli', headers: { host: 'wrong.example' } })
+  expect(page.body).toContain(displayVersion)
   expect(page.statusCode).toBe(200)
   expect(page.body).toContain('id="manual"')
   expect(page.body).toContain('href="' + archive + '"')
@@ -81,7 +83,9 @@ it('ships a portable npm executable from the pinned build without agent files or
     execFileSync('tar', [flags, '-', ...paths], { input: response.rawPayload, encoding: 'utf8' })
   expect(tar('-tzf').trim().split(/\r?\n/)).toEqual(['package/package.json', 'package/dist/main.js'])
   const manifest = JSON.parse(tar('-xOzf', 'package/package.json'))
-  expect(manifest).toMatchObject(build)
+  expect(manifest).toEqual(build)
+  expect(manifest.gitHead).toMatch(/^[a-f0-9]{40}$/)
+  expect(manifest.version).toBe('0.1.0')
   expect(manifest.name).toBe('@sislexa/cli')
   expect(manifest.bin).toEqual({ sislexa: 'dist/main.js' })
   expect(manifest.scripts).toBeUndefined()
@@ -128,7 +132,7 @@ it.runIf(process.env.CLI_INSTALL_SMOKE === '1')('installs the real npm archive a
     const options = { env, cwd: dir, encoding: 'utf8' as const, shell: win }
     execFileSync(win ? 'npm.cmd' : 'npm', ['install', '--global', '--ignore-scripts', '--prefer-offline', '--no-audit', './cli.tgz'], options)
     const bin = win ? '.\\sislexa.cmd' : './bin/sislexa'
-    expect(execFileSync(bin, ['--version'], options).trim()).toBe(build.version)
+    expect(execFileSync(bin, ['--version'], options).trim()).toBe(displayVersion)
     expect(execFileSync(bin, ['--help'], options)).toContain('login')
     expect(existsSync(join(dir, '.sislexa'))).toBe(false)
     expect(existsSync(join(dir, '.voicechat-agent'))).toBe(false)

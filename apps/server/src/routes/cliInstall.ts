@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify'
+import { readFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { buffer } from 'node:stream/consumers'
@@ -12,9 +13,11 @@ const tar: { pack(): NodeJS.ReadableStream & {
 
 const archivePath = '/cli/sislexa-cli.tgz'
 
+const manifest = readFileSync(new URL('../../cli-download/manifest.json', import.meta.url))
+const { version, gitHead } = JSON.parse(manifest.toString())
+
 async function buildArchive() {
-  const [manifest, main] = await Promise.all(['manifest.json', 'main.js'].map(name =>
-    readFile(new URL('../../cli-download/' + name, import.meta.url))))
+  const main = await readFile(new URL('../../cli-download/main.js', import.meta.url))
   const pack = tar.pack()
   const mtime = new Date(0)
   pack.entry({ name: 'package/package.json', mode: 0o644, mtime }, manifest)
@@ -81,6 +84,7 @@ function instructions(origin: string) {
 <title>Установка Sislexa CLI</title>
 <style>body{font:17px/1.5 system-ui;max-width:52rem;margin:auto;padding:2rem;color:#17233c}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#eef3fa;padding:1rem;border-radius:.6rem;user-select:all}a{color:#1555b0}</style>
 <h1>Установка Sislexa CLI</h1>
+<p>Версия ${version} (${gitHead.slice(0, 7)})</p>
 <p>Нужны <a href="https://nodejs.org/">Node.js 22 или новее и npm</a>, доступ на запись в глобальный каталог npm и его команды в PATH. На macOS и Linux нужен curl.</p>
 <p>Скопируйте одну команду для своей системы. Она установит только CLI.
 Установка агента требует отдельного подтверждения разрешений после входа или при первом запуске в папке.</p>

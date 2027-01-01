@@ -271,7 +271,7 @@ if len(ids) == 1: print(ids.pop())
       fi
       json id "$ID" kind resume running "$RUNNING" exit "$EXIT" reason "$REASON"
     else
-      EVENTS=$(grep -E '^RELEASE (docker (starting|started|failed|retained|stopped)|reuse [a-z0-9,-]+ [0-9]+\.[0-9]+\.[0-9]+)$' "$LOGS/$ID.log" | cut -c1-256 | tail -32)
+      EVENTS=$(grep -E '^RELEASE (docker (starting|started|failed|retained|stopped)|cli (updated|unchanged|ci-pending|ci-failed|ci-unavailable) [a-f0-9]{40}|reuse [a-z0-9,-]+ [0-9]+\.[0-9]+\.[0-9]+)$' "$LOGS/$ID.log" | cut -c1-256 | tail -32)
       json id "$ID" running "$RUNNING" exit "$EXIT" events "$EVENTS" tail "$(status_tail | redact)"
     fi ;;
   *) json error usage; exit 2 ;;
