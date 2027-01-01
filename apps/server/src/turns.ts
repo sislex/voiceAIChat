@@ -1254,7 +1254,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const dispatch: TurnDispatch | undefined = choice ? { path: directAnswer ? 'answer' : choice.path === 'plan' ? 'plan' : 'worker', ...(turnSharedMode ? { modeName: turnSharedMode.name } : {}),
       skills: (picked && !allowed ? [] : choice.skills).map(id => dispatchCapabilitiesOf?.skills.find(item => item.id === id)?.title ?? id), history: choice.history, messages: chosen?.length ?? 0,
       data: choice.data, reason: choice.reason, durationMs: liveStage?.row.durationMs ?? 0, costUsd: liveStage?.row.costUsd ?? null } : undefined
-    if (choice) capabilitySelection = { skillIds: picked && !allowed ? [] : choice.skills, instructionsOff: [], reason: choice.reason }
+    if (choice) capabilitySelection = { ...(choice.scenario && !(picked && !allowed) ? { scenarioId: choice.scenario } : {}), skillIds: picked && !allowed ? [] : choice.skills, instructionsOff: [], reason: choice.reason }
     const useRoles = !deps.siteTariffs && (!!saved || choice?.path === 'plan' && !!deps.rolesExecute || deps.rolesMode && conv?.processing === 'roles' && !req.answerWithModel &&
       !req.delegation && (!isolation || (req.labRun && deps.rolesExecute)) && !replay && !resume && !answeredQuestion && !req.answerQuestionId)
     // A roles request that goes past the role dispatcher still gets only the skills and instructions it needs.
@@ -1605,7 +1605,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
             usage?.empty(auto.emptyReason ?? 'no-match', auto.bundle.confidence)
           }
         } catch (err) {
-          // KB не должна блокировать основной ход: exact/BM25/reranker могут быть временно недоступны.
+          // KB не должна блокировать основной ход: поиск может быть временно недоступны.
           usage?.fail(err instanceof Error ? err.message : String(err))
           if (err instanceof TurnStartTimeout) throw err
         }
@@ -1938,7 +1938,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     if (historyEnabled || chatFilesEnabled) {
       historyToolGrantId = randomUUID()
       historyMcpUrl = `${deps.historyMcpBaseUrl}&turn=${encodeURIComponent(historyToolGrantId)}`
-      deps.historyTool!.register(historyToolGrantId, { userId, conversationId, ...(chatFilesEnabled ? { filesOnly: true, output: chatOutput } : {}) })
+      deps.historyTool!.register(historyToolGrantId, { userId, conversationId, ...(chatFilesEnabled ? { filesOnly: true, output: chatOutput }
+        : conv?.assistantMode === 'operator' ? { look: true, output: chatOutput } : {}) })
     }
     // Инструменты веб-превью (mcp__browser__*) — вне ветки `remote`: действия
     // выполняет браузер пользователя, машина-агент для них не нужна. Токен подписан
@@ -3044,7 +3045,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         turn.closeStageTools = () => { pageTool?.close(); research?.close() }
         // One question with one kind of source needs no tool loop: a cheap model looks, the chosen one answers in one call.
         const only = (...sources: string[]) => choice!.data.length > 0 && choice!.data.every(item => sources.includes(item))
-        if (dispatched && !directChange && choice!.format !== 'code_change' && !attachments.length && process.env.VC_CODE_ANSWER !== '0') {
+        if (dispatched && !directChange && !choice!.scenario && choice!.format !== 'code_change' && !attachments.length && process.env.VC_CODE_ANSWER !== '0') {
           const said = [...(limits.length ? ['Ограничения и разрешения пользователя, более поздние отменяют ранние:\n' + limits.map(item => '- ' + item).join('\n')] : []),
             ...(chosen?.length ? [(choice!.history === 'search' ? 'Отрывки переписки, найденные поиском (это не вся переписка: если решения, причины или правила из просьбы в них нет, не утверждай, что его не было, — нужны данные), и последние сообщения:' : 'Из переписки:') + '\n' + chosen.map(item => (item.role === 'ai' ? 'Ассистент: ' : 'Пользователь: ') + item.text).join('\n\n')] : [])].join('\n\n')
           const shared = { ...common, history: variables.mask(said), style: variables.mask(ownWishes), stands: outbound.makeMcpUrl ? await (editable || editableStands(outbound.makeMcpUrl)).catch(() => []) : [], editor: planner,

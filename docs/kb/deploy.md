@@ -606,7 +606,7 @@ to start without its Billing dependency instead of silently using legacy
 unaccounted turns. Once configured, Billing failures already deny admission.
 
 The same trusted text-only policy also disables auxiliary model work that has
-no Billing admission: semantic KB reranking, automatic/manual conversation
+no Billing admission: automatic/manual conversation
 summaries, project research, image retouch/Image Studio generation, and the
 Anthropic-compatible gateway. KB lexical search and stored summary reads remain
 available. Explicit runner/backend settings cannot re-enable these features in
@@ -5458,3 +5458,14 @@ of other sites at `/api/admin/users/site-usage`. It is on when `VC_SITE_USAGE_UR
 
 <!-- release-train:e367578e-b5f6-41bf-a749-f05feaa4072d -->
 - sislex/make: 1.8.81
+
+<!-- release-train:ea2ffa22-4d13-4667-b6a8-c0d6fdcd05b2 -->
+- sislex/sislexa-kanban: 0.2.125
+
+<!-- release-train:c0b95668-497c-4d79-aa8b-7512de58b304 -->
+- sislex/sislexa-kanban: 0.2.126
+
+<!-- release-train:4bf21c16-948a-44ff-a465-bc16944886a2 -->
+
+<!-- release-train:9d511bb4-d209-46a1-be89-81ab13239dba -->
+- sislex/sislexa-kanban: 0.2.127

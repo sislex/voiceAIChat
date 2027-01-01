@@ -17,7 +17,6 @@ symbols:
   - prepareKbQuery
   - areaTouchesPath
   - KbResearchManager
-  - LlmKbReranker
   - KnowledgeBase
 protocols:
   - GET /api/kb/status
@@ -258,11 +257,8 @@ from `/etc/voicechat/production.env`; `docker-compose.yml` passes it to the `voi
 
 ## Implementation ownership and freshness
 
-`buildKbAutoContext` forces `KbView.lexicalOnly=true` before retrieval so automatic
-injection does not wait for an LLM reranker. `ScopedKnowledgeBase` propagates this
-view to the base service and skips its fusion reranker; the file service also
-omits its reranker. Explicit search keeps reranking unless lexical-only was
-requested. This changes latency and ranking for automatic context, not visibility.
+Search never calls a model. Until 0.1.918 an LLM reranker ordered explicit searches with project articles: it added
+2–3 s, and since 2026-09-03 no stored result carried its `semantic` mark, so callers waited for an unchanged order.
 
 The effective conversation configuration can disable search, document and
 topics individually. `KbToolEntry.disabledTools` is enforced by
@@ -336,8 +332,7 @@ its configured index. See [KB workflow](../kb-workflow.md#как-обновля�
 Статьи из БД разбираются тем же кодом, что и файлы (`packages/knowledge/src/engine.ts`),
 а кэш пересобирается по версии набора (`db.kbDocumentsVersion()` — количество + максимум
 `updated_at`). BM25 внутри файлового и хранимого корпусов считается отдельно; итоговую
-выдачу `ScopedKnowledgeBase` объединяет Reciprocal Rank Fusion по позициям, сохраняя
-порядок reranker каждого источника, и при наличии reranker делает общий финальный проход.
+выдачу `ScopedKnowledgeBase` объединяет Reciprocal Rank Fusion по позициям.
 Численные BM25 score разных корпусов напрямую не сравниваются.
 
 Точное совпадение пути, символа, протокола или alias назначается одному наиболее
@@ -369,7 +364,7 @@ UI опрашивает `GET` того же маршрута раз в три с
 
 Бусты считает `exactBoost` (`kb/engine.ts`) на двух уровнях. Совпадение всей строки запроса — сильнейший сигнал (12/10/9/9). Фразовый запрос целиком не равен ни одному symbol/alias, поэтому отдельно учитываются токены запроса (тот же `tokenize`, что и у текста): точное равенство токена элементу `symbols`/`aliases`/`protocols` и «обратное вложение» пути — токен-путь из запроса, начинающийся с `area` (в запросе `packages/ui/src/components/kanban/TaskModal.tsx`, в `areas` — `…/kanban`). Токенные веса ниже (6/5/6/4), их сумма ограничена потолком 12, чтобы набор совпавших токенов не перебивал осмысленный BM25-текст. `matchTypes`/`explanation` результата отражают вид совпадения (`symbol`/`path`/… вместо `lexical`) — панель «Использование БЗ» показывает их как факт.
 
-Если точного сильного результата нет и включён `VC_KB_RERANK_PROVIDER`, до 15 lexical-кандидатов получает `LlmKbReranker`. Он запускает отдельную сессию Claude/Codex без инструментов и возвращает только разрешённые chunk ID. Ошибка CLI оставляет исходную BM25-выдачу.
+`searchTerms` (`packages/knowledge/src/engine.ts`) indexes a word by its stem (Russian endings; `ing`, `ed`, `es`, `s`) and adds the parts of identifiers, paths and domains, so «лимитов» finds «лимиты» and `site tariff` finds `siteTariffs`. Exact boosts still compare raw tokens. Counts are prepared with the index; the excerpt is built only for returned sections. A repository registered from several branches answers a general request from one of them (`dev`, then `main`, then the first); a request with `module` and opening by ID still reach every branch.
 
 ## Контекст агента
 
@@ -402,8 +397,8 @@ UI опрашивает `GET` того же маршрута раз в три с
 
 Новая пользовательская фича получает карточку `docs/kb/features/<id>.md` с `areas`, `symbols`, `protocols`, aliases и связанными статьями. Большие фрагменты кода в KB не копируются: документ объясняет поток данных и указывает источник.
 
-Настоящий vector search можно позднее добавить за интерфейсом semantic search, не меняя Markdown, REST-ответы или UI. В MVP используется BM25 с выборочным LLM-reranking, потому что Claude/Codex CLI не предоставляют embeddings.
+Настоящий vector search можно позднее добавить за интерфейсом semantic search, не меняя Markdown, REST-ответы или UI. В MVP используется BM25 со словоформами, потому что Claude/Codex CLI не предоставляют embeddings.
 
 ## Тесты
 
-`apps/server/src/kb/service.test.ts` проверяет точный символ, русский lexical-поиск, budget и reranking. `packages/knowledge/src/taskQuery.test.ts` — разбор описания на прозу и код (шум вроде `read`, `cat -n`, `${режим}` в символы не попадает). `packages/knowledge/src/autoContext.test.ts` — бюджет, обрезка первого блока, кодовая дорожка и причина пустой выдачи. `kb/taskInjection.test.ts` — регрессия на дословных описаниях CHAT-54/68/70 по настоящей `docs/kb`: на кодовых описаниях инъекция обязана быть непустой. `kb/access.test.ts` — контроль доступа: не-участник не достаёт знания чужого проекта ни фильтром, ни по id, ни широким поиском; персональные видит только владелец; скелет появляется у нового проекта. `kb/research.test.ts` — разбор ответа модели и запись статей (CLI мокается). `KnowledgeBase.dom.test.tsx` проверяет три раздела, выбор проекта, запуск исследования и запись своей статьи.
+`apps/server/src/kb/service.test.ts` проверяет точный символ, русский lexical-поиск, и budget. `packages/knowledge/src/taskQuery.test.ts` — разбор описания на прозу и код (шум вроде `read`, `cat -n`, `${режим}` в символы не попадает). `packages/knowledge/src/autoContext.test.ts` — бюджет, обрезка первого блока, кодовая дорожка и причина пустой выдачи. `kb/taskInjection.test.ts` — регрессия на дословных описаниях CHAT-54/68/70 по настоящей `docs/kb`: на кодовых описаниях инъекция обязана быть непустой. `kb/access.test.ts` — контроль доступа: не-участник не достаёт знания чужого проекта ни фильтром, ни по id, ни широким поиском; персональные видит только владелец; скелет появляется у нового проекта. `kb/research.test.ts` — разбор ответа модели и запись статей (CLI мокается). `KnowledgeBase.dom.test.tsx` проверяет три раздела, выбор проекта, запуск исследования и запись своей статьи.

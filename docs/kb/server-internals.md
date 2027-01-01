@@ -902,7 +902,6 @@ The explicit host ports are:
 | `KbFiles` | `kb/files.ts`: `kbFiles` | Markdown listing, configuration/document reads and existence checks |
 | `KbGit` | `kb/sources.ts`: `createKbGit` | Credential lookup, sparse checkout, bounded fetch and docs-path validation |
 | `KbScopedStore` | `kb/scoped.ts`: `createKbScopedStore` | Stored document generation/rows and authorized project repository lookup |
-| `KbSemanticReranker` | `kb/reranker.ts`: `LlmKbReranker` | Model execution; package search retains its lexical fallback |
 | `KbView` / `KbAccess<Viewer>` | `kb/access.ts`, `kb/rpc.ts` | Host identity, current membership and write permissions; request filters only narrow visibility |
 | `KbDocumentStore` | `kb/rpc.ts` | Persistent document lookup, save and delete through `db.kb` |
 | `KbRpcPorts.usage` | `kb/rpc.ts` | Authorized conversation/project/run/task usage reports |
@@ -948,9 +947,7 @@ small text files inline, the rest named with the reason. `RemoteLlmClient` refus
 `maxBodyBytes` before dispatch (30 MiB for a runner, just under 1 MiB for a model API stand) and words an
 executor 413 the same way («Вложения слишком велики для этого режима: X МБ при лимите Y МБ»).
 
-Automatic context injection (`buildKbAutoContext`, chat turns and CI runs) sets `KbView.lexicalOnly`
-and never calls the reranker: it is a separate model run of 3.5–5 s in front of every Workspace and
-Make turn, and on production it lowered the share of injected turns. Explicit `kb:search` calls keep it.
+Knowledge base search is lexical everywhere: automatic context and explicit `kb:search` never wait for a model.
 
 `createInProcessKbRpc` implements every method in Shared's B01
 `KB_SERVICE_RPC` registry. `createLocalKbRpc` binds concrete database/access
@@ -1540,7 +1537,7 @@ on first use, keeping SQLite sidecars and session secrets together. An existing
 destination takes precedence without merging. An explicit `VC_DATA_DIR` skips
 migration.
 
-Приоритет путей: env → найденный артефакт монорепо (кроме Vitest) → каталог данных/default executable. Основные переменные: `PORT`, `HOST`, `VC_DATA_DIR`, `VC_MODELS_DIR`, `VC_WHISPER_CLI`, `VC_PIPER_BIN`, `VC_PIPER_ARGS`, `VC_PIPER_VOICES_DIR`, `VC_WEB_DIR`, `VC_AGENT_APP`, `VC_DESKTOP_APP`, `VC_KB_ROOT`, `VC_KB_RERANK_PROVIDER`, `VC_MCP_PUBLIC_BASE`, `VC_ADMIN_PASSWORD`, `VC_MIN_MEM_STT`, `VC_MIN_MEM_TTS`, `VC_CLAUDE_GATEWAY_BACKEND`, `VC_CLAUDE_UPSTREAM_URL`, `VC_CLAUDE_UPSTREAM_API_KEY`, `VC_CLAUDE_UPSTREAM_AUTH`, `VC_CLAUDE_MODEL_MAP`, `VC_LLM_RUNNER_URL`, `VC_LLM_RUNNER_CLAUDE_URL`, `VC_LLM_RUNNER_CODEX_URL`, `VC_LLM_RUNNER_TOKEN`, `VC_LLM_RUNNER_TIMEOUT_MS`.
+Приоритет путей: env → найденный артефакт монорепо (кроме Vitest) → каталог данных/default executable. Основные переменные: `PORT`, `HOST`, `VC_DATA_DIR`, `VC_MODELS_DIR`, `VC_WHISPER_CLI`, `VC_PIPER_BIN`, `VC_PIPER_ARGS`, `VC_PIPER_VOICES_DIR`, `VC_WEB_DIR`, `VC_AGENT_APP`, `VC_DESKTOP_APP`, `VC_KB_ROOT`, `VC_MCP_PUBLIC_BASE`, `VC_ADMIN_PASSWORD`, `VC_MIN_MEM_STT`, `VC_MIN_MEM_TTS`, `VC_CLAUDE_GATEWAY_BACKEND`, `VC_CLAUDE_UPSTREAM_URL`, `VC_CLAUDE_UPSTREAM_API_KEY`, `VC_CLAUDE_UPSTREAM_AUTH`, `VC_CLAUDE_MODEL_MAP`, `VC_LLM_RUNNER_URL`, `VC_LLM_RUNNER_CLAUDE_URL`, `VC_LLM_RUNNER_CODEX_URL`, `VC_LLM_RUNNER_TOKEN`, `VC_LLM_RUNNER_TIMEOUT_MS`.
 
 Под Vitest autodiscovery отключён, чтобы тест удаления модели/голоса не затронул реальные repo assets.
 
@@ -4183,7 +4180,7 @@ What each stage of this mode takes and returns. A stage gets nothing else; the s
 
 | Stage | Input | Answer | When the answer is refused |
 |---|---|---|---|
-| Choice (`shadowDispatch`) | request, last 4 messages, names of modes and skills, limits | JSON `ShadowChoice`; unknown ids dropped | asked once more, then the ordinary route |
+| Choice (`shadowDispatch`) | request, last 4 messages, names of modes and skills, scenarios with their conditions, limits | JSON `ShadowChoice`; unknown ids dropped; a chosen scenario always goes to one worker with its full text | asked once more, then the ordinary route |
 | Page check (`pageCheckStage`) | request, page or stand, login, limits, up to 2 skills | `result` with a verdict in the first line, or `needs_input` | the report goes to the ordinary route |
 | Search in code (`answerFromCode`, `changeCode`) | question, map of files, found lines | JSON with paths and line ranges; the server reads the source itself | the ordinary route |
 | Change (`changeCode`) | request, context, source of the places | edit blocks, `НУЖНО:` or `ИТОГ:`; types and tests run by the server | one repair, then the ordinary route with a note |

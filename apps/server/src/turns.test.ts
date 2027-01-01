@@ -4942,6 +4942,19 @@ describe('Studio routing on saved requests', () => {
       } finally { await db.close() }
     })
 
+    it('gives the worker the whole text of the chosen scenario', async () => {
+      const { db, id, sent, ask } = await talk('{"path":"plan","scenario":"report","parts":["a","b"],"history":"none","data":["board"],"reason":"отчёт"}')
+      setCapabilityDraft(id, { dispatcher: { enabled: true, model: 'claude:haiku' }, instructions: [], skills: [], scenarios: [{ id: 'report', title: 'Report', when: 'prepare report',
+        inputs: [], steps: ['Collect totals'], done: 'Ready', tools: [], skills: [], models: [] }] })
+      try {
+        const answer = await ask('Подготовь отчёт по карточкам')
+        expect(sent[0]!.prompt).toContain('- report: Report — prepare report')
+        expect(sent).toHaveLength(2)
+        expect(sent[1]!.prompt + sent[1]!.systemPrompt).toContain('Collect totals')
+        expect(answer.meta?.dispatch?.path).toBe('worker')
+      } finally { setCapabilityDraft(id, null); await db.close() }
+    })
+
     it('goes the ordinary way when the dispatcher fails or is not sure', async () => {
       const failed = await talk(null)
       try {

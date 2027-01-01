@@ -110,7 +110,7 @@ export function createKbUsageTracker(deps: KbUsageTrackerDeps): KbUsageTracker {
     }
 
     // Кадр «запрашивает…» уходит сразу: панель должна показать обращение до того,
-    // как БЗ ответит (поиск с reranker — это секунды).
+    // как БЗ ответит (поиск по большой базе может занять время).
     try {
       frame({ seq: await nextSeq(conversationId) })
     } catch {
