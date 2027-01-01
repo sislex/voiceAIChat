@@ -5,7 +5,7 @@ import { stageSnapshotLimits } from '../../config.js'
 import { boundedResult, readyResults, type PlanStageResult } from '../planStageResults.js'
 import { redact } from '../../operator/operatorMcp.js'
 import { requestPieces, digest, packAttempt, unpackAttempt, attemptStage, type AttemptInput } from '../../turnSnapshots.js'
-import { errorReason } from '../../turnRecovery.js'
+import { errorReason, publicPreparationError } from '../../turnRecovery.js'
 import type { TurnLimits } from '@voicechat/shared'
 import { assignStats, turnStats } from '../../studioUsageMetrics.js'
 import { labSavings } from '../../studioUsageSavings.js'
@@ -1057,7 +1057,7 @@ export class ChatRepo extends BaseRepo {
       provider,
       model,
       status,
-      ${includeDiagnosticErrors ? 'error_message AS "errorMessage",' : ''}
+      ${includeDiagnosticErrors ? 'error_message' : "CASE WHEN kind = 'assembly' THEN error_message END"} AS "errorMessage",
       error_reason AS "errorReason", recovery, limits_json AS "limitsJson", decision_json AS "decisionJson",
       input_tokens AS "inputTokens",
       cache_read_tokens AS "cacheReadTokens",
@@ -1080,6 +1080,9 @@ export class ChatRepo extends BaseRepo {
       }
       if (stage.status === 'cancelled') stage.errorReason = 'cancelled'
       else if (stage.errorReason || stage.status === 'error') stage.errorReason = errorReason(stage.errorReason ?? 'unknown')
+      if (!includeDiagnosticErrors && (stage.kind !== 'assembly' || !publicPreparationError(stage.errorMessage))) {
+        delete stage.errorMessage
+      }
       if (stage.costUsd == null) delete stage.costUsd
       for (const key of ['parentStageId', 'depth', 'title', 'modeName', 'outcome'] as const) {
         if (stage[key] == null) delete stage[key]

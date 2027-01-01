@@ -13,7 +13,7 @@ import { changeCode, missedMessages, worthOneCall, writesWholeEdits, type StandC
 import { BUSY_PAUSE_MS, addSpend, repeatRequest, roleRunLimit, roleMeta, withRoleSpend, roleDispatcher, plannerContext, readTarget, stageTrials, routeRoles, cleanCandidate, goesPastDispatcher, skipDispatcher, type RoleRoute } from './roles/route.js'
 import { TOOL_TRANSIT_UNAVAILABLE_MESSAGE } from './llm/remoteClient.js'
 import { ModelAvailability, type ModelAttempt } from './llm/modelAvailability.js'
-import { TurnBudget, claudeTurnCost, errorReason, modelUnavailableMessage, recoveryDecision, type ResumeTurn } from './turnRecovery.js'
+import { TurnBudget, claudeTurnCost, errorReason, modelUnavailableMessage, preparationErrors, recoveryDecision, type ResumeTurn } from './turnRecovery.js'
 import { redact } from './operator/operatorMcp.js'
 import { labEffects } from './lab/effects.js'
 import { afterTurn } from './lab/attemptFiles.js'
@@ -22,6 +22,7 @@ import { digest, registerSnapshotCatalog, sandboxInventory, AttemptEvents, fileI
 import { stageSnapshotLimits } from './config.js'
 import { buildStageSnapshot, requestBlocks } from './turnStageSnapshots.js'
 import { ContextCalls } from './contextCalls.js'
+import { dirtyProjectPattern, projectSyncMessage } from './projectSync.js'
 import { TurnStages, bytes } from './turnStages.js'
 import { ensureUserInputForm, formatQuestionsBlock, parseQuestions } from '@voicechat/shared/questions'
 import { activeSharedMode, conversationOperatorAllowed, sharedModeViewer } from './sharedModes/access.js'
@@ -1325,10 +1326,11 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
     const permittedModel = deploymentModel(access, provider, requestedModel, deps.chatModels)
     if (!permittedModel) {
       starting.delete(conversationId)
-      if (modelChosen(requestedModel)) startError('WARNING: Для выбранного движка нет доступных моделей.', 'model_unavailable')
-      else startError('WARNING: Выберите модель: запрос не отправлен.', 'model_required')
+      const chosen = modelChosen(requestedModel)
+      const message = chosen ? preparationErrors.noModels : preparationErrors.selectModel
+      startError(message, chosen ? 'model_unavailable' : 'model_required')
       stages.ensureCurrent()
-      stages.close('error', undefined, undefined, 'unknown')
+      stages.close('error', undefined, undefined, 'model_unavailable', undefined, 'switch_model', message)
       return
     }
     // A replay can carry a concrete runner ID from the source stage.
@@ -1906,18 +1908,20 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
           const base = projectContext.ciBaseBranch || 'main'
           // К отказу сразу прикладываем готовое исправление: пользователю
           // остаётся нажать кнопку, а разбираться будет модель в этом же чате.
-          const dirty = /локальные изменения/.test(detail)
+          const dirty = dirtyProjectPattern.test(detail)
+          const message = projectSyncMessage(detail)
+          stages.close('error', undefined, undefined, 'tool_failed', undefined, 'stop', message)
           broadcast({
             t: 'claude.error',
             conversationId,
-            message: `Не удалось синхронизировать проект с origin: ${detail}`,
+            message,
             fix: dirty
               ? {
                   label: 'Исправить копию',
                   skipProjectSync: true,
                   prompt: [
                     `Синхронизация общей копии проекта с origin/${base} остановлена: в рабочей копии ${projectPath} есть локальные изменения.`,
-                    `Отчёт preflight: ${detail}`,
+                    message,
                     'Разберись с копией на этой машине по шагам:',
                     `1) покажи \`git -C ${projectPath} status --porcelain --untracked-files=all\` и \`git -C ${projectPath} stash list\`;`,
                     '2) нужное сохрани — отдельной ветке или коммитом, ничего не выбрасывая молча;',
@@ -1931,13 +1935,12 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
                   label: 'Разобраться в чате',
                   skipProjectSync: true,
                   prompt: [
-                    `Системный preflight общей копии проекта не прошёл: ${detail}`,
+                    message,
                     `Копия: ${projectPath}, базовая ветка: ${base}.`,
                     'Выясни причину на машине, покажи диагностику и предложи, что делать. Ничего необратимого без моего подтверждения.'
                   ].join('\n')
                 }
           }, userId)
-          stages.close('error', undefined, undefined, 'unknown')
           return
         }
       }
@@ -2340,7 +2343,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
       catch (error) {
         if (turn.done) return
         if (error instanceof TurnStartTimeout) throw error
-        stages.close('error', undefined, undefined, 'unknown')
+        stages.close('error', undefined, undefined, 'tool_failed', undefined, 'stop', preparationErrors.delegationDenied)
         finish()
         await deps.db.chat.setTurnQueuePaused(userId, conversationId, true)
         broadcast({ t: 'claude.error', conversationId, message: 'delegation_denied' }, userId)
@@ -3367,7 +3370,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
       const limit = budget.limit()
       if (cancelled || limit || req.reservedTurnId) stages.ensureCurrent()
       stages.close(cancelled ? 'cancelled' : 'error', activeTurn?.partial, activeTurn?.usage,
-        cancelled ? 'cancelled' : limit ?? (error instanceof TurnStartTimeout ? 'timeout' : 'unknown'))
+        cancelled ? 'cancelled' : limit ?? (error instanceof TurnStartTimeout ? 'timeout' : 'unknown'),
+        undefined, undefined, !cancelled && !limit && error instanceof TurnStartTimeout && error.message === 'синхронизация проекта'
+          ? projectSyncMessage('timeout') : undefined)
       if (activeTurn) {
         activeTurn.done = true
         releaseTurnTools(activeTurn)

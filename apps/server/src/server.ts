@@ -360,7 +360,7 @@ url=${url}
 if [ ! -d "$repo" ] || [ -z "$(ls -A "$repo" 2>/dev/null)" ]; then
   test -n "$url" || { echo "Рабочая директория проекта не является Git-репозиторием: $repo" >&2; exit 65; }
   mkdir -p "$repo"
-  git clone --no-tags --origin origin --branch "$base" -- "$url" "$repo" || { echo "Не удалось клонировать $url (ветка $base) в $repo" >&2; exit 69; }
+  git clone --no-tags --origin origin --branch "$base" -- "$url" "$repo" || { echo "Не удалось клонировать проект (ветка $base) в $repo" >&2; exit 69; }
 fi
 toplevel="$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null || true)"
 test -n "$toplevel" && test "$toplevel" -ef "$repo" || { echo "Рабочая директория проекта не является Git-репозиторием: $repo" >&2; exit 65; }
@@ -395,7 +395,7 @@ fetch_stamp="$(git -C "$repo" rev-parse --absolute-git-dir)/vc-autosync-fetch-$(
 if [ -n "$(find "$fetch_stamp" -mmin -2 2>/dev/null)" ] && git -C "$repo" rev-parse -q --verify "refs/remotes/origin/$base" >/dev/null 2>&1; then
   :
 else
-  git -C "$repo" fetch --quiet --no-tags origin "refs/heads/\${base}:refs/remotes/origin/\${base}"
+  git -C "$repo" fetch --quiet --no-tags origin "+refs/heads/\${base}:refs/remotes/origin/\${base}"
   : > "$fetch_stamp"
 fi
 current="$(git -C "$repo" branch --show-current)"
@@ -405,8 +405,36 @@ if [ "$current" != "$base" ]; then
   # отказ (exit 67) требовал ручного checkout перед каждой следующей подготовкой.
   head_label="$current"
   test -n "$head_label" || head_label='detached HEAD'
-  git -C "$repo" checkout "$base" >/dev/null 2>&1 || git -C "$repo" checkout -B "$base" "refs/remotes/origin/$base" >/dev/null 2>&1 || { echo "Копия проекта $repo стоит на «\${head_label}», переключить её на $base не удалось" >&2; exit 67; }
+  git -C "$repo" checkout "$base" >/dev/null 2>&1 || git -C "$repo" checkout -b "$base" "refs/remotes/origin/$base" >/dev/null 2>&1 || { echo "Копия проекта $repo стоит на «\${head_label}», переключить её на $base не удалось" >&2; exit 67; }
   if [ -z "$notice" ]; then notice="копия возвращена на $base с ветки «\${head_label}»"; else notice="$notice; копия возвращена на $base с ветки «\${head_label}»"; fi
+fi
+remote="refs/remotes/origin/$base"
+# A shallow boundary can hide a fast-forward or a common ancestor.
+if ! git -C "$repo" merge-base --is-ancestor HEAD "$remote"; then
+  shallow="$(git -C "$repo" rev-parse --is-shallow-repository)"
+  if [ "$shallow" = true ]; then
+    git -C "$repo" fetch --quiet --no-tags --unshallow origin "+refs/heads/\${base}:refs/remotes/origin/\${base}"
+  fi
+  if git -C "$repo" merge-base HEAD "$remote" >/dev/null; then
+    : # Keep the normal ff-only policy for related branches.
+  else
+    # Only exit 1 means unrelated histories. Never reset after a failed probe or stash.
+    test "$?" = 1 || exit 68
+    remaining="$(git -C "$repo" status --porcelain --untracked-files=all)"
+    if [ -n "$worktree_status$remaining" ]; then
+      echo "В копии были локальные изменения, истории веток не связаны. $notice" >&2
+      exit 66
+    fi
+    if [ -n "$url" ] && [ "$(git -C "$repo" config --get remote.origin.url)" != "$url" ]; then
+      echo "Адрес origin не совпадает с репозиторием проекта" >&2
+      exit 68
+    fi
+    test "$(git -C "$repo" symbolic-ref HEAD)" = "refs/heads/$base" || exit 68
+    backup="backup/\${base}-$(date -u +%Y%m%d-%H%M%S)"
+    git -C "$repo" branch "$backup" HEAD
+    git -C "$repo" reset --keep "$remote"
+    notice="\${notice:+$notice; }локальные коммиты сохранены в ветке $backup, копия обновлена до origin/$base"
+  fi
 fi
 git -C "$repo" merge --ff-only --no-stat "refs/remotes/origin/$base"
 local_sha="$(git -C "$repo" rev-parse HEAD)"
@@ -900,7 +928,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   }
   /**
    * Системная граница актуальности общей копии проекта. Модель не участвует:
-   * чистая базовая ветка обновляется только fast-forward, а посторонние
+   * несвязанная история сохраняется в backup, а посторонние
    * незакоммиченные правки и оставленная чужая ветка лечатся автоматически
    * (stash + возврат на базовую ветку) — `autoHealed` описывает, что сделано,
    * чтобы это попало в лог подготовки и в промпт хода.

@@ -15,7 +15,7 @@ describe('синхронизация общей базовой ветки пер
 
     expect(script).toContain('worktree_status="$(git -C "$repo" status --porcelain --untracked-files=all)"')
     expect(script).not.toMatch(/(?:^|\n)status=/)
-    expect(script).toContain('origin "refs/heads/${base}:refs/remotes/origin/${base}"')
+    expect(script).toContain('origin "+refs/heads/${base}:refs/remotes/origin/${base}"')
     expect(script).not.toContain('$base:refs')
     const fetch = script.indexOf(' fetch --quiet --no-tags origin ')
     expect(fetch).toBeGreaterThan(-1)
@@ -77,6 +77,68 @@ describe('синхронизация общей базовой ветки пер
       expect(result.status).not.toBe(0)
       expect(result.stderr).toContain('missing.git')
       expect(result.stdout).not.toContain('BASE_SHA=')
+    } finally { rmSync(root, { recursive: true, force: true }) }
+  })
+
+  it('finds a fast-forward hidden by a shallow boundary without creating a backup', () => {
+    const { root, seed, checkout, git } = seedSharedCheckout('vc-shallow-ff-')
+    try {
+      git('-C', seed, 'commit', '--allow-empty', '-m', 'remote')
+      git('-C', seed, 'push', 'origin', 'main')
+      git('-C', checkout, 'fetch', '--depth=1', 'origin', 'main')
+      expect(spawnSync('git', ['-C', checkout, 'merge-base', 'HEAD', 'origin/main']).status).toBe(1)
+      const output = execSync(projectMainRefreshScript(checkout, 'main'), { shell: '/bin/sh', encoding: 'utf8' })
+      expect(output).toContain('BASE_SHA=' + git('-C', seed, 'rev-parse', 'HEAD'))
+      expect(git('-C', checkout, 'branch', '--list', 'backup/*')).toBe('')
+    } finally { rmSync(root, { recursive: true, force: true }) }
+  })
+
+  it.each(['clean', 'dirty', 'foreign'])('deepens a shallow copy before recovering unrelated history (%s)', async mode => {
+    const dirty = mode === 'dirty'
+    const { root, seed, checkout, git, origin } = seedSharedCheckout('vc-shallow-')
+    try {
+      git('-C', seed, 'commit', '--allow-empty', '-m', 'old tip')
+      git('-C', seed, 'push', 'origin', 'main')
+      git('-C', checkout, 'fetch', '--depth=1', 'origin', 'main')
+      git('-C', checkout, 'reset', '--keep', 'origin/main')
+      expect(git('-C', checkout, 'rev-parse', '--is-shallow-repository')).toBe('true')
+      writeFileSync(join(checkout, 'value.txt'), 'local commit')
+      git('-C', checkout, '-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-am', 'local')
+      const local = git('-C', checkout, 'rev-parse', 'HEAD')
+      if (dirty) {
+        writeFileSync(join(checkout, 'value.txt'), 'unfinished')
+        writeFileSync(join(checkout, 'scratch.txt'), 'untracked')
+      }
+
+      // Replace the upstream root so even the full history has no merge base.
+      git('-C', seed, 'checkout', '--orphan', 'replacement')
+      git('-C', seed, 'commit', '-m', 'new root')
+      git('-C', seed, 'commit', '--allow-empty', '-m', 'next')
+      git('-C', seed, 'push', 'origin', '+HEAD:main')
+      const target = git('-C', seed, 'rev-parse', 'HEAD')
+      const script = projectMainRefreshScript(checkout, 'main', mode === 'foreign' ? 'different.git' : origin)
+      const result = spawnSync('/bin/sh', ['-c', script], { encoding: 'utf8' })
+      const backup = git('-C', checkout, 'branch', '--list', 'backup/*')
+      if (mode === 'foreign') {
+        expect(result.status).toBe(68)
+        expect(backup).toBe('')
+        expect(git('-C', checkout, 'rev-parse', 'HEAD')).toBe(local)
+      } else if (dirty) {
+        expect(result.status).toBe(66)
+        expect(backup).toBe('')
+        expect(git('-C', checkout, 'rev-parse', 'HEAD')).toBe(local)
+        git('-C', checkout, 'stash', 'apply')
+        expect(readFileSync(join(checkout, 'value.txt'), 'utf8')).toBe('unfinished')
+        expect(readFileSync(join(checkout, 'scratch.txt'), 'utf8')).toBe('untracked')
+      } else {
+        expect(result.status, result.stderr).toBe(0)
+        expect(git('-C', checkout, 'rev-parse', '--is-shallow-repository')).toBe('false')
+        expect(backup).toMatch(/^backup\/main-\d{8}-\d{6}$/)
+        expect(git('-C', checkout, 'rev-parse', backup)).toBe(local)
+        expect(git('-C', checkout, 'rev-parse', 'HEAD')).toBe(target)
+        const synced = await syncProjectWithRetry(async () => ({ exitCode: result.status, timedOut: false, output: result.stdout }))
+        expect(synced).toMatchObject({ baseSha: target, autoHealed: expect.stringContaining(backup) })
+      }
     } finally { rmSync(root, { recursive: true, force: true }) }
   })
 

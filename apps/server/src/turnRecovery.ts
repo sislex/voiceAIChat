@@ -2,6 +2,17 @@ import { TURN_ERROR_REASONS, estimateCostUsd, type RecoveryDecision, type TurnEr
   type TurnLimits, type CapabilitySelection, type TurnMeta } from '@voicechat/shared'
 import { roleRunLimit } from './roles/limit.js'
 import { turnLimits } from './config.js'
+import { isProjectSyncMessage } from './projectSync.js'
+
+export const preparationErrors = {
+  noModels: 'WARNING: Для выбранного движка нет доступных моделей.',
+  selectModel: 'WARNING: Выберите модель: запрос не отправлен.',
+  delegationDenied: 'Нет разрешения на выполнение делегированного запроса.'
+}
+
+export function publicPreparationError(message?: string | null): boolean {
+  return !!message && (Object.values(preparationErrors).includes(message) || isProjectSyncMessage(message))
+}
 
 export function errorReason(message: string): TurnErrorReason {
   const value = message.trim().toLowerCase()

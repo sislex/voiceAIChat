@@ -996,7 +996,7 @@ describe('turns: актуальная main проекта', () => {
     expect(fix?.label).toBe('Исправить копию')
     expect(fix?.skipProjectSync).toBe(true)
     expect(fix?.prompt).toContain('/srv/project')
-    expect(fix?.prompt).toContain('M value.txt')
+    expect(fix?.prompt).toContain('локальные изменения')
     expect(fix?.prompt).toContain('status --porcelain')
     expect(rec.last()).toBeNull()
     await turns.idle()
@@ -1031,18 +1031,25 @@ describe('turns: актуальная main проекта', () => {
     const turns = createTurnManager({
       db: await db, claude: rec.client, agents: onlineAgents,
       mcpBaseUrl: 'http://127.0.0.1:8787/mcp/remote-bash?k=secret',
-      ensureProjectMainCurrent: async () => { throw new Error('dirty workspace') }
+      ensureProjectMainCurrent: async () => {
+        throw new Error('fatal: refusing to merge unrelated histories\nhttps://user:private@example.org/repo?token=hidden Authorization: Bearer sensitive')
+      }
     })
     const errors: string[] = []
     await new Promise<void>((resolve) => {
       const off = turns.subscribe((message) => {
-        if (message.t === 'claude.error') { errors.push(message.message); off(); resolve() }
+        if (message.t === 'claude.error') { errors.push(message.message, message.fix?.prompt ?? ''); off(); resolve() }
       })
       void turns.start({ userId: U, conversationId: conv.id, segments: [{ speakerId: 1, text: 'проверь код' }] })
     })
     expect(rec.last()).toBeNull()
-    expect(errors[0]).toContain('dirty workspace')
+    expect(errors[0]).toContain('нет общей истории')
     await turns.idle()
+    const stages = (await db.chat.turnStages(U, conv.id))!.stages
+    expect(stages.find(stage => stage.kind === 'assembly')).toMatchObject({
+      status: 'error', errorReason: 'tool_failed', recovery: 'stop', errorMessage: errors[0]
+    })
+    expect(JSON.stringify([errors, stages])).not.toMatch(/private|example\.org|hidden|sensitive/)
     db.close()
   })
 })
