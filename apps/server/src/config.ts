@@ -92,8 +92,6 @@ export interface ServerConfig {
   rolesReadModel?: string
   rolesRequireApproval?: boolean
   kbRoot: string
-  /** CLI для выборочного semantic reranking; disabled оставляет чистый BM25. */
-  kbRerankProvider: 'disabled' | 'claude' | 'codex'
   /** Age after which the stored file of an unsent draft attachment is removed; 0 turns the sweep off. */
   draftUploadMaxAgeMs?: number
   /** Студия картинок: встроенный модуль для dev/desktop или отдельный процесс. */
@@ -380,7 +378,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     rolesMode: env.VC_ROLES_MODE === '1' || env.VC_ROLES_MODE === 'true',
     kbOwnerModules: env.VC_KB_OWNER_MODULES === '1',
     kbRoot: env.VC_KB_ROOT ?? join(REPO_ROOT, 'docs/kb'),
-    kbRerankProvider: env.VC_KB_RERANK_PROVIDER === 'disabled' || env.VC_KB_RERANK_PROVIDER === 'claude' ? env.VC_KB_RERANK_PROVIDER : 'codex',
     draftUploadMaxAgeMs: env.VC_DRAFT_UPLOAD_MAX_AGE_HOURS !== undefined && Number.isFinite(Number(env.VC_DRAFT_UPLOAD_MAX_AGE_HOURS)) && Number(env.VC_DRAFT_UPLOAD_MAX_AGE_HOURS) >= 0
       ? Math.round(Number(env.VC_DRAFT_UPLOAD_MAX_AGE_HOURS) * 60 * 60_000)
       : undefined,

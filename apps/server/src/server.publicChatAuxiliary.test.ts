@@ -42,8 +42,8 @@ async function fixture(textOnly: boolean | undefined, env: Record<string, string
   return { app, db, requests, retouch, headers, manager: manager! }
 }
 
-it.each([undefined, 'codex', 'claude'])('keeps ambiguous public KB queries lexical with reranker override %s', async provider => {
-  const f = await fixture(true, provider ? { VC_KB_RERANK_PROVIDER: provider } : {})
+it('answers ambiguous public KB queries without a model', async () => {
+  const f = await fixture(true)
   for (const name of ['visitor', 'admin']) {
     const response = await f.app.inject({ url: '/api/kb/search?q=garden', headers: f.headers(name) })
     expect(response.statusCode).toBe(200)
@@ -156,7 +156,7 @@ it('does not spend on ambiguous auto-KB before a real daily-budget admission den
     return Response.json({ error: 'daily_user_budget_exhausted' }, { status: 403 })
   })
   vi.spyOn(BillingSessions.prototype, 'authorization').mockReturnValue('Bearer synthetic-session')
-  const f = await fixture(true, { VC_KB_RERANK_PROVIDER: 'codex' }, {
+  const f = await fixture(true, {}, {
     codex: new RemoteLlmClient({ kind: 'codex', baseUrl: 'https://runner.invalid', fetchImpl: runnerFetch }),
     billingTransport: { url: 'https://billing.invalid', environmentId: 'synthetic', fetchImpl: billingFetch }
   })
