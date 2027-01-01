@@ -1,3 +1,4 @@
+import { senseReasons } from './machineLook.js'
 import { descriptionFor } from '../prompt/builtinItems.js'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { DEFAULT_SETTINGS } from '@voicechat/shared'
@@ -17,7 +18,10 @@ export async function registerMediaTools(server: McpServer, registry: MachinesSe
   }, async args => {
     const result = await executeMedia(db, registry, actor, id, 'media.snapshot', args)
     if (!('width' in result)) throw new Error('media_failed')
-    return { content: [{ type: 'image', data: result.data, mimeType: result.mimeType }] }
+    return { content: [
+      { type: 'image' as const, data: result.data, mimeType: result.mimeType },
+      ...(result.warning ? [{ type: 'text' as const, text: senseReasons[result.warning] }] : [])
+    ] }
   })
   if (policy?.microphone) server.registerTool('machine_microphone_record', {
     description: descriptionFor(server, 'builtin.tool.remote.machine_microphone_record', 'Record 1 to 30 seconds from the selected machine microphone.'),

@@ -1,4 +1,5 @@
 import Fastify from 'fastify'
+import sharp from 'sharp'
 import type { MachinesService } from '../machines/service.js'
 import { registerHistoryMcp, historyTurnBroker } from './historyMcp.js'
 import type { FileStorageService } from '../../../../packages/file-storage/src/service.js'
@@ -42,6 +43,34 @@ describe('history MCP data adapter', () => {
       const revoked = await call('tools/call', { name: 'chat_files_list', arguments: {} })
       expect(revoked.result?.isError).toBe(true)
     } finally { historyTurnBroker.unregister('files-test'); await app.close() }
+  })
+
+  it('returns the camera warning alongside the machine_look image only when present', async () => {
+    const db = await database()
+    const conv = await db.chat.createConversation('alice', 'camera')
+    const { id } = await db.machines.createAgent('alice', 'Laptop')
+    await db.machines.setAgentPolicy('alice', id, { remoteMedia: { camera: true, microphone: false, speaker: false } })
+    const data = (await sharp({ create: { width: 2, height: 2, channels: 3, background: 'white' } }).jpeg().toBuffer()).toString('base64')
+    let warning: string | undefined
+    const machines = {
+      isOnline: () => true,
+      remoteMedia: async () => ({ mimeType: 'image/jpeg', data, width: 2, height: 2, warning })
+    } as unknown as MachinesService
+    const app = Fastify()
+    registerHistoryMcp(app, { db, secret: 'secret', storage: {} as FileStorageService, machines })
+    historyTurnBroker.register('camera-test', { userId: 'alice', conversationId: conv.id, filesOnly: true })
+    try {
+      for (warning of [undefined, 'camera_unchanged_frames']) {
+        const response = await app.inject({
+          method: 'POST', url: '/mcp/history?k=secret&turn=camera-test',
+          headers: { accept: 'application/json, text/event-stream' },
+          payload: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'machine_look', arguments: { source: 'camera' } } }
+        })
+        const { content } = response.json().result
+        expect(content[1]).toMatchObject({ type: 'image', mimeType: 'image/jpeg' })
+        expect(/один и тот же кадр.*шторка.*клавишей/.test(content[0].text)).toBe(Boolean(warning))
+      }
+    } finally { historyTurnBroker.unregister('camera-test'); await app.close() }
   })
 
   it('offers machine_look only with a machines service and reports a missing computer', async () => {

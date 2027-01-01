@@ -95,7 +95,7 @@ async function screenFailure({ db, registry }: Ports, actor: { userId: string; c
 }
 
 export async function machineLook(ports: Ports, scope: LookScope,
-  input: MachineLook): Promise<{ machine: string; image: Buffer }> {
+  input: MachineLook): Promise<{ machine: string; image: Buffer; warning?: string }> {
   const { db, registry } = ports
   if ((scope.looks ?? 0) >= LOOKS_PER_TURN) throw new Error(`Лимит хода — ${LOOKS_PER_TURN} снимков.`)
   const agent = await machineWith(ports, scope.userId, input.source, input.machine)
@@ -106,7 +106,10 @@ export async function machineLook(ports: Ports, scope: LookScope,
     if (input.source === 'screen') return { machine: agent.name, image: await shootScreen(ports, scope, agent.id) }
     const result = await executeMedia(db, registry, actor, agent.id, 'media.snapshot', { format: 'jpeg', maxWidth: 1280 })
     if (!('width' in result)) throw new Error('media_failed')
-    return { machine: agent.name, image: (await reduce(result.data, 'camera')).bytes }
+    return {
+      machine: agent.name, image: (await reduce(result.data, 'camera')).bytes,
+      ...(result.warning && { warning: senseReasons[result.warning] })
+    }
   } catch (error) {
     const code = error instanceof Error ? error.message : ''
     if (code === 'screen_failed') throw new Error(await screenFailure(ports, actor, agent.id))

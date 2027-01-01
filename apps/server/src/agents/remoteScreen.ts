@@ -83,11 +83,11 @@ export async function screenMode(db: VoiceChatDb, actor: ScreenActor, id: string
 }
 
 export async function auditMachineAction(db: VoiceChatDb, actor: ScreenActor, machineId: string, command: string,
-  startedAt: number, error: string | null) {
+  startedAt: number, error: string | null, outputExcerpt = '') {
   await db.machines.addMachineCommand({
     machineId, userId: actor.userId, command, source: actor.conversationId ? 'chat' : 'console',
     conversationId: actor.conversationId ?? null, startedAt, durationMs: Date.now() - startedAt,
-    exitCode: error ? 1 : 0, error, timedOut: error === 'screen_timeout' || error === 'media_timeout', outputExcerpt: ''
+    exitCode: error ? 1 : 0, error, timedOut: error === 'screen_timeout' || error === 'media_timeout', outputExcerpt
   })
 }
 

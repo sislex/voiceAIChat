@@ -61,7 +61,26 @@ it('requires explicit per-device grants and limits policy edits to owner and adm
   const response = await action('snapshot', { cameraId: 'one' })
   expect(response.headers['content-type']).toBe('image/jpeg')
   expect(response.rawPayload).toEqual(Buffer.from('sample'))
+  expect(response.headers['x-media-warning']).toBeUndefined()
   expect(frames.at(-1)).toMatchObject({ t: 'media.snapshot', cameraId: 'one', format: 'jpeg' })
+})
+
+it.each([
+  ['camera_unchanged_frames', 'camera_unchanged_frames'],
+  ['private\r\nunknown', undefined],
+  [undefined, undefined]
+])('keeps the JPEG and journals only known snapshot warnings (%s)', async (warning, expected) => {
+  await policy(all)
+  override = { ok: true, result: warning ? { ...image, warning } : image }
+  const response = await action('snapshot')
+  expect(response.statusCode).toBe(200)
+  expect(response.headers['x-media-warning']).toBe(expected)
+  const blob = await new Response(response.rawPayload, { headers: { 'Content-Type': String(response.headers['content-type']) } }).blob()
+  expect(blob.type).toBe('image/jpeg')
+  expect(Buffer.from(await blob.arrayBuffer())).toEqual(Buffer.from('sample'))
+  expect(await h.db.machines.listMachineCommands(id)).toContainEqual(expect.objectContaining({
+    command: 'media.snapshot', exitCode: 0, error: null, outputExcerpt: expected ?? ''
+  }))
 })
 
 it('validates media requests and returns binary recordings and JSON acknowledgements', async () => {
@@ -194,6 +213,12 @@ it('binds MCP tools to the selected machine and live turn, returning image conte
     expect(await names('&ro=1')).not.toContain('machine_speaker_say')
     const call = (name: string, args = {}) => rpc('tools/call', { name, arguments: args })
     expect((await call('machine_camera_snapshot')).content).toEqual([{ type: 'image', data: image.data, mimeType: image.mimeType }])
+    override = { ok: true, result: { ...image, warning: 'camera_unchanged_frames' } }
+    expect((await call('machine_camera_snapshot')).content).toEqual([
+      { type: 'image', data: image.data, mimeType: image.mimeType },
+      { type: 'text', text: expect.stringMatching(/один и тот же кадр.*шторка.*клавишей/) }
+    ])
+    override = undefined
     expect((await call('machine_microphone_record', { seconds: 1 })).content).toEqual([{ type: 'audio', ...audio }])
     await call('machine_speaker_say', audio)
     expect(frames.at(-1)).toMatchObject({ t: 'media.play', ...audio })

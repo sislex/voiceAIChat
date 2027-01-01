@@ -32,7 +32,10 @@ const outputs = {
     permissions: z.object({ camera: permission, microphone: permission }),
     hints: z.array(z.object({ permission: z.string(), text: z.string(), code: z.enum(MEDIA_ERROR_CODES).optional(), settingsUrl: z.string().optional() }))
   }),
-  'media.snapshot': z.object({ mimeType: z.literal('image/jpeg'), data, width: positive, height: positive }),
+  'media.snapshot': z.object({
+    mimeType: z.literal('image/jpeg'), data, width: positive, height: positive,
+    warning: z.literal('camera_unchanged_frames').optional().catch(undefined)
+  }),
   'media.record': z.object({ mimeType: z.enum(['audio/webm', 'audio/ogg', 'audio/wav']), data, durationMs: z.number().nonnegative() }),
   'media.play': ack, 'media.stop': ack
 } satisfies { [K in RemoteMediaMethod]: z.ZodType<RemoteMediaRpc[K][1]> }
@@ -46,6 +49,7 @@ export async function executeMedia(db: VoiceChatDb, registry: MachinesService, a
   id: string, method: RemoteMediaMethod, body: unknown): Promise<RemoteMediaResult> {
   const started = Date.now()
   let error: string | null = null
+  let warning: string | undefined
   try {
     if (!allowsRemoteMedia(await mediaPolicy(db, actor, id), method)) throw new Error('media_forbidden')
     const parsed = z.object(mediaInputs[method]).strict().safeParse(typeof body === 'function' ? await body() : body)
@@ -53,6 +57,7 @@ export async function executeMedia(db: VoiceChatDb, registry: MachinesService, a
     const command = { ...parsed.data, t: method } as RemoteMediaCommand
     const result = outputs[method].safeParse(await registry.remoteMedia(id, command))
     if (!result.success) throw new Error('media_failed')
+    if ('warning' in result.data) warning = result.data.warning
     return result.data
   } catch (e) {
     error = e instanceof Error && (isMediaErrorCode(e.message) || ['invalid_command', 'media_timeout', 'media_forbidden', 'agent_offline'].includes(e.message))
@@ -63,6 +68,6 @@ export async function executeMedia(db: VoiceChatDb, registry: MachinesService, a
     }
     throw new Error(error)
   } finally {
-    await auditMachineAction(db, actor, id, method, started, error)
+    await auditMachineAction(db, actor, id, method, started, error, warning)
   }
 }

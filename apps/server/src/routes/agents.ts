@@ -774,6 +774,7 @@ export async function registerAgentRoutes(
         try {
           const result = await executeMedia(db, registry, { userId: uid(req), admin: req.user?.role === 'admin' },
             req.params.id, action as RemoteMediaMethod, req.body === undefined ? {} : req.body)
+          if ('warning' in result && result.warning) reply.header('X-Media-Warning', result.warning)
           if ('mimeType' in result) return reply.type(result.mimeType).send(Buffer.from(result.data, 'base64'))
           return result
         } catch (e) {
