@@ -1,7 +1,7 @@
 import { ScopedKnowledgeBase as Engine } from '../../../../packages/knowledge/src/scoped.js'
 import type { KbScopedStore } from '../../../../packages/knowledge/src/ports.js'
 import type { VoiceChatDb } from '../db/database.js'
-import type { KnowledgeBaseService, KbSemanticReranker } from './types.js'
+import type { KnowledgeBaseService } from './types.js'
 export { canSee, indexStored } from '../../../../packages/knowledge/src/scoped.js'
 export function createKbScopedStore(db: VoiceChatDb): KbScopedStore {
   return {
@@ -11,7 +11,7 @@ export function createKbScopedStore(db: VoiceChatDb): KbScopedStore {
   }
 }
 export class ScopedKnowledgeBase extends Engine {
-  constructor(base: KnowledgeBaseService, db: VoiceChatDb, reranker?: KbSemanticReranker) {
-    super(base, createKbScopedStore(db), reranker)
+  constructor(base: KnowledgeBaseService, db: VoiceChatDb) {
+    super(base, createKbScopedStore(db))
   }
 }

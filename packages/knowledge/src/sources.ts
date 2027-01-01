@@ -3,7 +3,6 @@ import { isAbsolute, join } from 'node:path'
 import { isKbModuleId, type KbModule } from '@voicechat/shared'
 import { FileKnowledgeBaseService, loadFileDocuments } from './service.js'
 import type { IndexedDocument } from './engine.js'
-import type { KbSemanticReranker } from './types.js'
 
 export type KbSource = Pick<KbModule, 'id' | 'title' | 'repository' | 'ref' | 'path'>
 export type ModuleState = KbModule & { error?: string }
@@ -55,8 +54,8 @@ export class ModuleKnowledgeBaseService extends FileKnowledgeBaseService {
     writeSources?: (sources: KbSource[]) => void
     /** Sources come from VC_KB_MODULES: runtime registration is refused instead of being silently lost. */
     managedByEnv?: boolean
-  }, reranker?: KbSemanticReranker) {
-    super(options.root, reranker, options.files)
+  }) {
+    super(options.root, options.files)
     this.snapshots.set('core', this.documents)
     this.states.set('core', { id: 'core', title: 'Core', repository: null, ref: 'HEAD', path: 'docs/kb',
       status: 'ready', indexedSha: null, indexedAt: Date.now() })
@@ -116,6 +115,7 @@ export class ModuleKnowledgeBaseService extends FileKnowledgeBaseService {
     return [...this.states.values()].filter(state => state.id !== 'core')
       .map(({ id, title, repository, ref, path }) => ({ id, title, repository: repository!, ref, path }))
   }
+  protected visible(module?: string): IndexedDocument[] { return visibleDocuments(this.states, this.snapshots, module) }
   private async refreshAll(): Promise<void> {
     await Promise.all([...this.states.keys()].filter(id => id !== 'core').map(id => this.refreshModule(id)))
   }
@@ -163,6 +163,17 @@ export class ModuleKnowledgeBaseService extends FileKnowledgeBaseService {
   }
 }
 
+/** A repository indexed from several branches answers a general request from one of them: dev, then main, then the first. */
+export function visibleDocuments(states: Map<string, ModuleState>, snapshots: Map<string, IndexedDocument[]>, module?: string): IndexedDocument[] {
+  if (module) return snapshots.get(module) ?? []
+  const chosen = new Map<string, ModuleState>(), order = (state: ModuleState) => ['dev', 'main'].indexOf(state.ref) + 1 || 3
+  for (const state of states.values()) {
+    if (!snapshots.has(state.id)) continue
+    const key = state.repository ? repositoryKey(state.repository) + '\0' + state.path : state.id, known = chosen.get(key)
+    if (!known || order(state) < order(known)) chosen.set(key, state)
+  }
+  return [...chosen.values()].flatMap(state => snapshots.get(state.id)!)
+}
 export function repositoryKey(value: string): string {
   return value.replace(/^git@([^:]+):/, 'https://$1/').replace(/^https?:\/\//, '').replace(/\.git\/?$/, '').replace(/\/$/, '')
 }
