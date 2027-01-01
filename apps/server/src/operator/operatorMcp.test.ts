@@ -716,6 +716,20 @@ describe('operator mode tools', () => {
     return { send, status, exec }
   }
 
+  it('keeps daemon and reuse events across the Core UI and train jobs', async () => {
+    const { exec, status } = await shipFixture()
+    const result = (data: object) => ({ exitCode: 0, timedOut: false, output: JSON.stringify({ id: '20261215-221500-42', ...data }) })
+    exec.mockResolvedValueOnce(result({ kind: 'core-ui' }))
+      .mockResolvedValueOnce(result({ exit: '0', events: 'RELEASE docker started\nRELEASE reuse core-ui 1.5.213' }))
+      .mockResolvedValueOnce(result({}))
+      .mockResolvedValueOnce(result({ exit: '0', events: 'RELEASE reuse kanban 2.0.1\nRELEASE docker retained' }))
+    await call('release_ship', { agentId: 'm2', deploy: false, coreUi: true, applications: ['kanban'], summary: 'UI fixes' })
+    await vi.waitFor(async () => expect(await status()).toMatchObject({
+      stage: 'ready', dockerStarted: true, docker: 'retained', reused: { 'core-ui': '1.5.213', kanban: '2.0.1' }
+    }))
+    expect(exec).toHaveBeenCalledWith('m2', expect.stringContaining(' ship-ui VUkgZml4ZXM= kanban'), expect.anything(), expect.anything())
+  })
+
   it('stops at ready without waiting or deploying, including after restart', async () => {
     const countUserTurns = vi.fn(() => 1)
     const { send, status } = await shipFixture({ countUserTurns })

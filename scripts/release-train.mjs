@@ -166,7 +166,22 @@ export async function planReleaseTrain({ repository = root, worktreeRoot, env = 
       if (item.changes.ahead && embeddedOwners.has(owner))
         throw Error('Owner is embedded in deploy/s3-provider-artifacts.json; release train cannot pin it until the embedded archives, package lock and required sources are updated')
       if (item.changes.ahead || item.changes.dev !== pin.commit) {
-        if (!reusable.has(owner)) reusable.set(owner, await reusableRelease(owner, item.proposedVersion, item.changes.dev, get))
+        if (!reusable.has(owner)) {
+          let candidate = item.proposedVersion
+          if (fromDev) {
+            // More than one publication can separate the Core pin and the current dev head.
+            const pkg = await get(`/repos/${owner}/contents/package.json?ref=${item.changes.dev}`, true)
+            if (pkg?.content) {
+              const { version } = JSON.parse(Buffer.from(pkg.content, 'base64').toString())
+              if (typeof version === 'string' && /^\d+\.\d+\.\d+$/.test(version)
+                && version.localeCompare(candidate, 'en', { numeric: true }) > 0) candidate = version
+            }
+          }
+          let release = await reusableRelease(owner, candidate, item.changes.dev, get)
+          if (!release && candidate !== item.proposedVersion)
+            release = await reusableRelease(owner, item.proposedVersion, item.changes.dev, get)
+          reusable.set(owner, release)
+        }
         item.reuseRelease = reusable.get(owner)
       }
       if (item.reuseRelease && !scheduled.has(owner)) {

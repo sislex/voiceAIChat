@@ -26,7 +26,7 @@ status_tail() {
   print -r -- "$lines"
   [[ $RUNNING == false && $EXIT == 1 ]] || return 0
   local header
-  IFS= read -r header < "$LOGS/$ID.log"
+  header=$(grep -m1 '^Core UI .* -> ' "$LOGS/$ID.log")
   [[ $header == "Core UI "*" -> "* ]] || return 0
   local retry='(^|[^[:alnum:]_./-])((/[^[:space:]"]*/)?publish-v[0-9]+\.[0-9]+\.[0-9]+-try2\.log)($|[^[:alnum:]_.-])'
   [[ $lines =~ $retry ]] || return 0
@@ -160,6 +160,7 @@ run_core_ui_publisher() {
 core_ui() {
   local summary=$1 old new
   old=$(gh api 'repos/sislex/sislexa-core-ui/contents/package.json?ref=main' --jq .content | base64 -d | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])') || return 7
+  [[ -z ${2:-} || $2 == "$old" ]] || { echo "Core UI main moved"; return 7; }
   new=$(python3 -c 'import sys; a=sys.argv[1].split("."); a[-1]=str(int(a[-1])+1); print(".".join(a))' "$old")
   echo "Core UI $old -> $new"
   run_core_ui_publisher "$old" "$new" "$summary" || return 8
@@ -169,6 +170,27 @@ core_ui() {
   CORE_UI_REAL_GIT="${commands[git]}" publisher_git fetch -q origin \
     && git checkout -q --detach --no-overwrite-ignore origin/dev \
     && npm run -s vendor:fetch && GITHUB_TOKEN=${GH_TOKEN:-$GITHUB_TOKEN} npm run -s vendor:publish
+}
+
+# A separate verb fails closed on machines with an old launcher. Keep the
+# publisher in its own shell so the Git retry wrapper stays local to that job.
+ship_ui() {
+  set -a; . "$CONFIG" || return 5; set +a
+  export RELEASE_CENTER_TOKEN="$(<"$HOME/.sislexa/config/core/api.token")"
+  export CORE_CHECKOUT=${CORE_CHECKOUT:-$HOME/.sislexa/worktrees/core-pub}
+  cd "$CORE_CHECKOUT" || return 5
+  local changes
+  changes=$(git status --porcelain) && [[ -z $changes ]] || { echo "Core checkout dirty or unavailable"; return 8; }
+  CORE_UI_REAL_GIT="${commands[git]}" publisher_git fetch -q origin \
+    && git checkout -q --detach --no-overwrite-ignore origin/dev || return 6
+  node --input-type=module -e '
+    import { execFileSync } from "node:child_process"
+    import { runOperatorUi } from "./scripts/release-train-run.mjs"
+    const [, apps, summary, functions] = process.argv
+    await runOperatorUi(apps, version => {
+      execFileSync("zsh", ["-fc", functions + "\ncore_ui \"$1\" \"$2\"", "publisher", summary, version], { stdio: "inherit" })
+    })
+  ' -- "$1" "$2" "$(functions publisher_git run_core_ui_publisher core_ui)"
 }
 
 # Images of owner repositories that production runs outside the release train.
@@ -212,11 +234,18 @@ if len(ids) == 1: print(ids.pop())
     [ -f "$CONFIG" ] || { json error config_missing; exit 4; }
     [ -s "$HOME/.sislexa/config/core/api.token" ] || { json error release_center_token_missing; exit 4; }
     launch resume resume_train "$JOURNAL" "$3" ;;
-  core-ui)
+  core-ui|ship-ui)
     [[ ${#2} -ge 4 && ${#2} -le 2000 && ${2:-} =~ '^[A-Za-z0-9+/=]+$' ]] || { json error invalid_summary; exit 2; }
     SUMMARY=$(printf %s "$2" | base64 -d 2>/dev/null) && [ -n "$SUMMARY" ] || { json error invalid_summary; exit 2; }
     [ -x "$HOME/.local/bin/sislexa-core-ui-release-dev" ] || { json error core_ui_release_script_missing; exit 4; }
-    launch core-ui core_ui "$SUMMARY" ;;
+    if [[ $1 == ship-ui ]]; then
+      [[ ${3:-} =~ '^[a-z][a-z0-9-]{1,30}(,[a-z][a-z0-9-]{1,30}){0,11}$' ]] || { json error invalid_apps; exit 2; }
+      [ -f "$CONFIG" ] || { json error config_missing; exit 4; }
+      [ -s "$HOME/.sislexa/config/core/api.token" ] || { json error release_center_token_missing; exit 4; }
+      launch core-ui ship_ui "$3" "$SUMMARY"
+    else
+      launch core-ui core_ui "$SUMMARY"
+    fi ;;
   image)
     [[ ${2:-} == storage && ${3:-} =~ '^[0-9a-f]{40}$' ]] || { json error invalid_image; exit 2; }
     launch image image "$2" "$3" ;;
@@ -237,7 +266,8 @@ if len(ids) == 1: print(ids.pop())
       fi
       json id "$ID" kind resume running "$RUNNING" exit "$EXIT" reason "$REASON"
     else
-      json id "$ID" running "$RUNNING" exit "$EXIT" tail "$(status_tail | redact)"
+      EVENTS=$(grep -E '^RELEASE (docker (starting|started|retained|stopped)|reuse [a-z0-9,-]+ [0-9]+\.[0-9]+\.[0-9]+)$' "$LOGS/$ID.log" | cut -c1-256 | tail -32)
+      json id "$ID" running "$RUNNING" exit "$EXIT" events "$EVENTS" tail "$(status_tail | redact)"
     fi ;;
   *) json error usage; exit 2 ;;
 esac

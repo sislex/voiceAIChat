@@ -1,12 +1,12 @@
 // @ts-check
 import { execFile, spawnSync } from 'node:child_process'
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync, renameSync, rmSync, openSync, closeSync, statSync, symlinkSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync, renameSync, rmSync, openSync, closeSync, statSync, statfsSync, symlinkSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
 import { withReleaseDocker } from './release-train-docker.mjs'
-import { planReleaseTrain, nextPatch, pinnedRelease, sislexaPaths } from './release-train.mjs'
+import { githubClient, planReleaseTrain, nextPatch, pinnedRelease, reusableRelease, sislexaPaths } from './release-train.mjs'
 import { vendorArchives, removeUnusedVendorArchives } from './vendor-archives.mjs'
 
 const json = path => JSON.parse(readFileSync(path, 'utf8'))
@@ -489,6 +489,12 @@ export function concreteAdapter({ repository, directory, pushLog = undefined, en
     const cwd = join(workspace, owner ? `owner-${index}` : 'core')
     const result = name => journal.results[`owner-${index}-${name}`]
     const lock = json(join(repository, 'deploy/tools.lock.json'))
+    if (action === 'readiness') {
+      await checkPreflight()
+      await preflightRead('/branches')
+      await withDocker(async () => {})
+      return
+    }
     if (action === 'prepare') {
       await clone(`https://github.com/${owner.repository}.git`, owner.source, cwd)
       if (journal.fromDev && retry && !Object.hasOwn(journal.results, `owner-${index}-publish`)) {
@@ -629,8 +635,9 @@ export function concreteAdapter({ repository, directory, pushLog = undefined, en
         await withDocker(async options => { for (const image of expected) await run('docker', ['manifest', 'inspect', `${image.name}:${commit}`], repository, { ...options, timeout: remaining() }) })
         const verified = { commit, version: owner.version, images: expected.map(image => image.name) }
         const app = pairFor(owner)
-        if (app) {
-          verified.archives = packageNames(app).map(name => {
+        const packages = owner.repository === coreUiRepository ? ['@sislexa/core-ui'] : app ? packageNames(app) : []
+        if (packages.length) {
+          verified.archives = packages.map(name => {
             const pkg = manifest.packages?.find(row => row.name === name)
             const archive = release.assets.find(row => row.name === pkg?.asset)
             const prefix = name.slice(1).replace('/', '-') + '-' + owner.version + '-'
@@ -660,13 +667,13 @@ export function concreteAdapter({ repository, directory, pushLog = undefined, en
         }
       }
       const dir = join(workspace, 'composition')
-      const paired = journal.owners.filter(pairFor)
+      const paired = journal.owners.filter(owner => pairFor(owner) || owner.repository === coreUiRepository)
       if (paired.length) {
         for (const owner of paired) {
           const index = journal.owners.indexOf(owner)
           const { commit, version, archives } = journal.results[`owner-${index}-verify`]
           if (!archives) throw Error(`Missing verified package pair for ${owner.repository}. Start a new train.`)
-          const release = join(dir, pairFor(owner))
+          const release = join(dir, pairFor(owner) ?? 'core-ui')
           mkdirSync(release, { recursive: true })
           for (const archive of archives) {
             const response = await downloadAsset(archive)
@@ -896,23 +903,75 @@ export async function runOperatorResume(args, project) {
   }
 }
 
-export async function runCli(args, env = process.env, operatorProject = undefined) {
+const coreUiRepository = 'sislex/sislexa-core-ui'
+
+export async function releaseCoreUi(pin, journal, adapter, get, publish) {
+  const prefix = '/repos/' + coreUiRepository
+  const { sha: dev } = await get(prefix + '/commits/dev')
+  const { sha: main } = await get(prefix + '/commits/main')
+  const pkg = await get(prefix + '/contents/package.json?ref=' + main)
+  const { version } = JSON.parse(Buffer.from(pkg.content, 'base64').toString())
+  nextPatch(version)
+  if (!pin || pin.repository !== 'https://github.com/' + coreUiRepository || !/^[a-f0-9]{40}$/.test(dev))
+    throw Error('Invalid Core UI release inputs')
+  if (version.localeCompare(pin.version, 'en', { numeric: true }) > 0) {
+    const release = await reusableRelease(coreUiRepository, version, dev, get)
+    if (!release || release.commit !== main) throw Error('Unverified Core UI publication')
+    // Use the train's normal tag, manifest, archive, composition and non-force push checks.
+    const owner = { repository: coreUiRepository, version, source: release.commit, applications: [] }
+    const ui = { ...journal, owners: [owner], results: { 'owner-0-publish': owner.source } }
+    ui.results['owner-0-verify'] = await adapter('verify', owner, ui)
+    console.log(`RELEASE reuse core-ui ${version}`)
+    for (const action of ['pin', 'coreGate', 'corePush']) ui.results[action] = await adapter(action, null, ui)
+    return
+  }
+  if (version !== pin.version || pin.commit !== main) throw Error('Core UI main and pin disagree')
+  if (dev === main) {
+    if (!(await pinnedRelease(coreUiRepository, version, main, get)).matchesPinnedCommit) throw Error('Core UI tag mismatch')
+    console.log(`RELEASE reuse core-ui ${version}`)
+    return
+  }
+  await publish(version)
+}
+
+// A named entry point prevents older train checkouts from ignoring the UI phase.
+export function runOperatorUi(apps, publishUi) {
+  return runCli(['--apps', apps, '--from-dev', '--no-tests'], process.env, undefined, publishUi)
+}
+
+export async function runCli(args, env = process.env, operatorProject = undefined, publishUi = undefined) {
   const options = parseRunArgs(args), repository = resolve(import.meta.dirname, '..')
   if (operatorProject !== undefined && !options.resume) throw Error('not_resumable')
   requireDependencies(repository)
   const { journalDirectory: directory, worktreeRoot } = sislexaPaths({ env, resume: options.resume })
   for (const name of ['RELEASE_CENTER_URL', 'RELEASE_CENTER_PROJECT_ID', 'RELEASE_CENTER_TOKEN']) if (!env[name]) throw Error(`${name} required`)
   if (!(env.GH_TOKEN || env.GITHUB_TOKEN)) throw Error('GitHub token required')
-  let journal
-  if (options.resume) journal = json(join(directory, `${options.resume}.json`))
-  else journal = createJournal(await planReleaseTrain({ repository, env, worktreeRoot, fromDev: options.fromDev }), options, repository)
-  if (journal.schemaVersion !== 1 || journal.repository !== repository || (options.resume && journal.id !== options.resume)) throw Error('Journal does not belong to this checkout')
-  const target = { url: env.RELEASE_CENTER_URL, project: env.RELEASE_CENTER_PROJECT_ID,
-    agent: env.RELEASE_CENTER_AGENT_ID ?? null, health: env.RELEASE_HEALTH_URL ?? null }
-  if (options.resume && JSON.stringify(journal.target) !== JSON.stringify(target)) throw Error('Release Center target changed; restore the original environment before resuming')
-  journal.target = target
-  if (journal.deploy && !env.RELEASE_HEALTH_URL) throw Error('RELEASE_HEALTH_URL required for deployment')
-  await withReleaseDocker(pushLog =>
-    executeJournal(journal, directory, concreteAdapter({ repository, directory, env, pushLog }), operatorProject))
-  console.log(`Release train ${journal.id}: completed`)
+  mkdirSync(directory, { recursive: true, mode: 0o700 })
+  for (const path of [repository, directory]) {
+    const { bavail, bsize } = statfsSync(path)
+    if (bavail * bsize < 5 * 1024 ** 3) throw Error('Release requires at least 5 GiB free disk space')
+  }
+  await withReleaseDocker(async pushLog => {
+    let journal
+    if (options.resume) journal = json(join(directory, `${options.resume}.json`))
+    else journal = createJournal(await planReleaseTrain({ repository, env, worktreeRoot, fromDev: options.fromDev }), options, repository)
+    if (journal.schemaVersion !== 1 || journal.repository !== repository || (options.resume && journal.id !== options.resume)) throw Error('Journal does not belong to this checkout')
+    const target = { url: env.RELEASE_CENTER_URL, project: env.RELEASE_CENTER_PROJECT_ID,
+      agent: env.RELEASE_CENTER_AGENT_ID ?? null, health: env.RELEASE_HEALTH_URL ?? null }
+    if (options.resume && JSON.stringify(journal.target) !== JSON.stringify(target)) throw Error('Release Center target changed; restore the original environment before resuming')
+    journal.target = target
+    if (journal.deploy && !env.RELEASE_HEALTH_URL) throw Error('RELEASE_HEALTH_URL required for deployment')
+    const adapter = concreteAdapter({ repository, directory, env, pushLog })
+    if (!options.resume || (operatorProject === undefined && !journal.results.pin)) await adapter('readiness', null, journal)
+    if (publishUi) {
+      const pin = json(join(repository, 'vendor/owner-artifacts.json')).packages.find(row => row.name === '@sislexa/core-ui')
+      try { await releaseCoreUi(pin, journal, adapter, githubClient(env.GH_TOKEN || env.GITHUB_TOKEN), publishUi) }
+      finally { rmSync(join(directory, journal.id), { recursive: true, force: true }) }
+      return
+    }
+    for (const owner of journal.owners) if (owner.reuseRelease)
+      console.log(`RELEASE reuse ${owner.applications.join(',')} ${owner.version}`)
+    await executeJournal(journal, directory, adapter, operatorProject)
+    console.log(`Release train ${journal.id}: completed`)
+  }, homedir(), publishUi ? () => {} : undefined, true)
 }

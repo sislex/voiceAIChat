@@ -56,18 +56,60 @@ export function recordPush(file, repository) {
   try { appendFileSync(file, repository + '\n') } catch (error) { warn(error) }
 }
 
+// Run under the machine-wide lock. A failed status probe alone is not proof of ownership.
+export async function withTrainDaemon(build, run = command, report = console.log, host = process.env.DOCKER_HOST) {
+  const docker = (...args) => run('docker', args)
+  const info = () => docker('info', '--format', '{{.ID}}')
+  try { info() } catch {
+    const profiles = lines(run('colima', ['list', '--json'])).flatMap(line => JSON.parse(line))
+    const profile = profiles.find(row => row.name === 'default')
+    if (profile && profile.status?.toLowerCase() !== 'stopped') throw Error('Docker unreachable with active Colima profile')
+    report('RELEASE docker starting')
+    run('colima', ['start'])
+    report('RELEASE docker started')
+    let id
+    try {
+      id = info()
+      if (!id) throw Error('Docker unavailable after Colima start')
+      return await build()
+    } finally {
+      try {
+        // Never stop a different daemon or assume an unavailable activity probe means idle.
+        const endpoint = docker('context', 'inspect', '--format', '{{.Endpoints.docker.Host}}')
+        if (!/^unix:\/\/.*\/\.colima\/default\/docker\.sock$/.test(endpoint)
+          || (host && host !== endpoint)
+          || (id && info() !== id) || docker('ps', '-q')
+          || /\b(?:docker(?:-buildx)?\s+(?:(?:buildx|compose)\s+)?(?:build|bake)|buildctl\s+build)\b/.test(run('ps', ['-axo', 'command=']))
+          || /running|pending/i.test(docker('buildx', 'history', 'ls', '--format', '{{.Status}}'))) {
+          report('RELEASE docker retained')
+        } else {
+          run('colima', ['stop'])
+          report('RELEASE docker stopped')
+        }
+      } catch (error) { warn(error); report('RELEASE docker retained') }
+    }
+  }
+  return build()
+}
+
 // Journal locks are per ID. Share this lock across checkouts, legacy resumes and storage builds.
-export async function withReleaseDocker(build, home = homedir(), cleanup = cleanupDocker) {
+export async function withReleaseDocker(build, home = homedir(), cleanup = cleanupDocker, manageDaemon = false) {
   const parent = join(home, '.sislexa', 'state')
   mkdirSync(parent, { recursive: true, mode: 0o700 })
   const lock = join(parent, 'release-docker.lock')
   mkdirSync(lock, { mode: 0o700 })
   const pushes = join(lock, 'pushes')
+  const execute = async () => {
+    try { await build(pushes) }
+    finally {
+      try { cleanup(existsSync(pushes) ? lines(readFileSync(pushes, 'utf8')) : []) }
+      catch (error) { warn(error) }
+    }
+  }
   try {
-    await build(pushes)
+    if (manageDaemon) await withTrainDaemon(execute)
+    else await execute()
   } finally {
-    try { cleanup(existsSync(pushes) ? lines(readFileSync(pushes, 'utf8')) : []) }
-    catch (error) { warn(error) }
     try { rmSync(lock, { recursive: true, force: true }) } catch (error) { warn(error) }
   }
 }

@@ -3,7 +3,41 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { cleanupDocker, oldImageTags, recordPush, withReleaseDocker } from './release-train-docker.mjs'
+import { cleanupDocker, oldImageTags, recordPush, withReleaseDocker, withTrainDaemon } from './release-train-docker.mjs'
+
+for (const scenario of ['off', 'already running', 'start fails', 'build fails', 'container', 'build', 'buildx']) {
+  test('release daemon: ' + scenario, async () => {
+    const calls = []
+    let running = scenario === 'already running'
+    const run = (bin, args) => {
+      const key = bin + ' ' + args[0]
+      calls.push(key)
+      if (key === 'docker info') {
+        if (!running) throw Error('offline')
+        return 'daemon'
+      }
+      if (key === 'colima list') return '{"name":"default","status":"Stopped"}'
+      if (key === 'colima start') {
+        if (scenario === 'start fails') throw Error('failed to start')
+        running = true
+      }
+      if (key === 'docker context') return 'unix:///Users/test/.colima/default/docker.sock'
+      if (key === 'docker ps' && scenario === 'container') return 'abc'
+      if (bin === 'ps' && scenario === 'build') return 'docker buildx build .'
+      if (key === 'docker buildx' && scenario === 'buildx') return 'Running'
+      return ''
+    }
+    const job = withTrainDaemon(async () => {
+      calls.push('publish')
+      if (scenario === 'build fails') throw Error('build failed')
+    }, run, () => {}, '')
+    if (scenario.endsWith('fails')) await assert.rejects(job, /failed/)
+    else await job
+    assert.equal(calls.includes('publish'), scenario !== 'start fails')
+    assert.equal(calls.includes('colima start'), scenario !== 'already running')
+    assert.equal(calls.includes('colima stop'), ['off', 'build fails'].includes(scenario))
+  })
+}
 
 const api = 'ghcr.io/sislex/api', worker = 'ghcr.io/sislex/worker'
 const image = (Repository, ID, Tag = ID) => ({ Repository, ID, Tag })

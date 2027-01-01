@@ -463,6 +463,7 @@ interface ShipState {
   shipId: string; projectId: string; startedAt: number; applications: string[]; coreUi: boolean
   stage: 'core-ui' | 'building' | 'waiting-turns' | 'deploying' | 'done' | 'failed' | 'ready' | 'cancelled'
   deploy: boolean; activeTurns?: number; interruptedTurns?: number; cancelledBy?: string
+  docker?: string; dockerStarted?: boolean; reused?: Record<string, string>
   trainId?: string; agentId?: string; version?: string; releaseId?: string; error?: string; detail?: string; updatedAt: number
 }
 const ships = new Map<string, ShipState>()
@@ -671,7 +672,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
       { source: 'system', userId: actor.userId, conversationId: actor.conversationId }).catch(() => null)
     if (!result) return reply({ agentId, error: 'launcher_unavailable' }, true)
     if (result.timedOut) return reply({ agentId, error: 'launcher_timeout' }, true)
-    const packageRelease = args[0] === 'core-ui'
+    const packageRelease = args[0] === 'core-ui' || args[0] === 'ship-ui'
     if (packageRelease && (result.exitCode === 126 || result.exitCode === 127))
       return packageFailure(agentId, result.exitCode)
     const invalid = () => reply({ agentId, error: 'launcher_invalid_response' }, true)
@@ -680,7 +681,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     catch { return invalid() }
     if (!body || typeof body !== 'object' || Array.isArray(body)) return invalid()
     if (packageRelease) {
-      const allowed = ['launcher_busy', 'job_running', 'github_token_missing', 'invalid_summary', 'core_ui_release_script_missing', 'usage']
+      const allowed = ['launcher_busy', 'job_running', 'github_token_missing', 'invalid_summary', 'core_ui_release_script_missing', 'config_missing', 'release_center_token_missing', 'invalid_apps', 'usage']
       const id = typeof body.id === 'string' && TRAIN_ID.test(body.id) ? body.id : undefined
       if (typeof body.error === 'string' && allowed.includes(body.error))
         return reply({ agentId, error: body.error, ...(body.error === 'job_running' && id ? { id } : {}) }, true)
@@ -813,6 +814,15 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
       if (state.cancelledBy) return false
       const job = jobOf(await launcher(state.agentId!, ['status', state.trainId!]).catch(() => reply({})))
       state.updatedAt = Date.now()
+      if (typeof job.events === 'string') for (const event of job.events.split('\n')) {
+        const docker = /^RELEASE docker (starting|started|retained|stopped)$/.exec(event)
+        if (docker) {
+          state.docker = docker[1]
+          if (state.docker === 'started') state.dockerStarted = true
+        }
+        const reuse = /^RELEASE reuse ([a-z0-9,-]+) (\d+\.\d+\.\d+)$/.exec(event)
+        if (reuse) for (const app of reuse[1]!.split(',')) (state.reused ??= {})[app] = reuse[2]!
+      }
       if (job.exit === '0') return true
       if (job.exit === '1' || (job.running === 'false' && job.exit !== '')) { shipFail(state, 'build_failed', job.tail ?? job.reason); return false }
     }
@@ -845,7 +855,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
       if (state.cancelledBy) return
       // Commit to deployment before handing off to Release Center, without yielding to cancellation.
       Object.assign(state, { stage: 'deploying', interruptedTurns, updatedAt: Date.now() })
-      const target = { shipId: state.shipId, releaseId: release.id, version: release.version, sha: release.sha ?? undefined, interruptedTurns }
+      const target = { shipId: state.shipId, docker: state.docker, dockerStarted: state.dockerStarted, reused: state.reused, releaseId: release.id, version: release.version, sha: release.sha ?? undefined, interruptedTurns }
       const deployed = await deps.releaseBridge.submit({ userId: actor.userId, projectId: actor.projectId }, 'deploy', release.branch, release.agentId ?? undefined)
         .catch(() => ({ error: 'release_result_unknown' }))
       await guard.after('release_deploy', target, redact(reply(deployed, 'error' in deployed)))
@@ -861,6 +871,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     }
   }
   const shipView = (state: ShipState) => ({
+    docker: state.docker, dockerStarted: state.dockerStarted, reused: state.reused,
     shipId: state.shipId, stage: state.stage, applications: state.applications, coreUi: state.coreUi,
     ...(state.releaseId ? { releaseId: state.releaseId } : {}),
     ...(state.stage === 'waiting-turns' ? { activeTurns: state.activeTurns } : {}),
@@ -893,7 +904,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     args.shipId = state.shipId
     const summary = typeof args.summary === 'string' ? args.summary : ''
     const started = state.coreUi
-      ? await shipJob(state, 'package_release', { package: 'core-ui', summary }, ['core-ui', Buffer.from(summary).toString('base64')])
+      ? await shipJob(state, 'package_release', { package: 'core-ui', summary }, ['ship-ui', Buffer.from(summary).toString('base64'), applications.join(',')])
       : await shipJob(state, 'release_train_start', { applications }, ['start', applications.join(',')])
     if (state.cancelledBy) return reply(shipView(state))
     if (!started) return reply(shipView(state), true)
@@ -980,6 +991,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     const health = await deps.health().catch(() => null) as { version?: string | null } | null
     const live = releases.find(item => item.version === health?.version)
     if (live) return reply({ stage: 'done', version: live.version,
+      docker: step?.args.docker, dockerStarted: step?.args.dockerStarted, reused: step?.args.reused,
       ...(step?.args.interruptedTurns ? { interruptedTurns: step.args.interruptedTurns } : {}), startedAt: last.createdAt, next: 'Выпуск на проде. Проверь prod_smoke и сообщи версию.' })
     const ready = releases.find(item => item.status === 'ready')
     return reply(ready

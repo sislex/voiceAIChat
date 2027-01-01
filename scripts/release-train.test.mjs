@@ -122,6 +122,7 @@ function fixture(t, realGit = true) {
     else if (url.includes('/compare/')) data = { status: 'ahead', ahead_by: 1, commits: [{ sha: 'd'.repeat(40), commit: { message: 'Owner change\nbody' } }] }
     else if (url.endsWith('/releases/tags/v1.2.9')) data = { draft: false, published_at: '2026-01-01', target_commitish: 'main' }
     else if (url.endsWith('/commits/v1.2.9')) data = { sha: base }
+    else if (url.includes('/contents/package.json?')) return new Response('', { status: 404 })
     else if (url.endsWith('/releases/tags/v1.2.10')) return new Response('', { status: 404 })
     else throw Error('Unexpected request')
     return new Response(JSON.stringify(data))
@@ -134,6 +135,18 @@ function fixture(t, realGit = true) {
   }
   return { repository, worktreeRoot, env: { GH_TOKEN: fixtureToken }, fetcher, run, calls, git, base }
 }
+
+test('from-dev recovers the published dev version even when Core missed multiple patches', async t => {
+  const f = fixture(t, false)
+  const plan = await planReleaseTrain({ ...f, fromDev: true, fetcher: async (url, options) => {
+    if (url.includes('/contents/package.json?')) return Response.json({ content: Buffer.from('{"version":"1.2.12"}').toString('base64') })
+    if (url.endsWith('/releases/tags/v1.2.12')) return Response.json({ published_at: 'today' })
+    if (url.endsWith('/commits/v1.2.12')) return Response.json({ sha: 'd'.repeat(40) })
+    return f.fetcher(url, options)
+  } })
+  assert.equal(plan.ready, true)
+  assert.equal(plan.applications[0].reuseRelease.version, '1.2.12')
+})
 
 test('fixture Core and fake GitHub produce a read-only, ordered plan for every owner', async t => {
   const f = fixture(t)

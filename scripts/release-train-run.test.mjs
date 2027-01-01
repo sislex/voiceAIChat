@@ -6,10 +6,31 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync, existsSync, utimesSync, readlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { executeAsync, execute, parseRunArgs, createJournal, executeJournal, concreteAdapter, topicsCoveringFiles, requireDependencies, ownerVersionCommand, recordFullKnowledgeCommit, GIT_NETWORK_FAILURE } from './release-train-run.mjs'
+import { releaseCoreUi, executeAsync, execute, parseRunArgs, createJournal, executeJournal, concreteAdapter, topicsCoveringFiles, requireDependencies, ownerVersionCommand, recordFullKnowledgeCommit, GIT_NETWORK_FAILURE } from './release-train-run.mjs'
 
 const read = path => JSON.parse(readFileSync(path, 'utf8'))
 const put = (path, value) => writeFileSync(path, JSON.stringify(value))
+test('Core UI retry after publication and before pin verifies and pins without a second publish', async () => {
+  const sha = 'a'.repeat(40)
+  const pin = { repository: 'https://github.com/sislex/sislexa-core-ui', version: '1.5.212', commit: 'b'.repeat(40) }
+  const get = async path => {
+    if (path.includes('/contents/')) return { content: Buffer.from('{"version":"1.5.213"}').toString('base64') }
+    if (path.includes('/releases/')) return { published_at: 'today' }
+    return { sha }
+  }
+  const calls = []
+  const retry = () => releaseCoreUi(pin, {}, async (action, owner, journal) => {
+    assert.equal(journal.results['owner-0-publish'], sha)
+    calls.push(action)
+    if (action === 'pin' && calls.length === 2) throw Error('interrupted')
+  }, get, assert.fail)
+  await assert.rejects(retry(), /interrupted/)
+  await retry()
+  assert.deepEqual(calls, ['verify', 'pin', 'verify', 'pin', 'coreGate', 'corePush'])
+  await assert.rejects(releaseCoreUi(pin, {}, assert.fail, path =>
+    path.endsWith('/dev') ? { sha: pin.commit } : get(path), assert.fail), /unverified/)
+})
+
 function apiFixture(t) {
   const f = fixture(t, false)
   mkdirSync(join(f.repository, 'deploy'))
