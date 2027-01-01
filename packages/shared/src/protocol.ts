@@ -302,6 +302,7 @@ export const REST = {
   adminSessionUntrust: (sid: string) => `/api/admin/sessions/${encodeURIComponent(sid)}/trust`,
   sessionPreview: '/api/session/preview',
   conversations: '/api/conversations',
+  conversationTurns: (id: string) => `/api/conversations/${encodeURIComponent(id)}/turns`,
   conversationGroups: '/api/conversation-groups',
   conversationGroup: (id: string) => `/api/conversation-groups/${encodeURIComponent(id)}`,
   conversationMembership: (id: string) => `/api/conversations/${encodeURIComponent(id)}/membership`,
@@ -857,7 +858,23 @@ export interface QueueControlState {
   approvalId?: string
 }
 
+export interface HttpTurnRequest {
+  text: string
+  attachments?: string[]
+  execTarget?: string | null
+  answerQuestionId?: string
+  queueOnly?: boolean
+}
+
+export interface HttpTurnReceipt {
+  conversationId: string
+  messageId: string
+  turnId: string
+}
+
 export interface QueueTurnPayload {
+  /** Reserved by Core at HTTP admission, never supplied by a client. */
+  reservedTurnId?: string
   dispatch?: import('./dispatchDecision').DispatchRecheckRequest
   thin?: true
   delegation?: import('./chatContract').ChatDelegationReference

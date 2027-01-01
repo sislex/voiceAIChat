@@ -416,6 +416,8 @@ async function loadAttachment(
 }
 
 export interface StartTurnRequest {
+  reservedTurnId?: string
+  onStartRejected?: (code: string, message: string) => void
   answerWithModel?: { messageId: string }
   runPlan?: { messageId: string; retry?: string[]; skip?: string[] }
   dispatch?: import('@voicechat/shared').DispatchRecheckRequest
@@ -699,6 +701,10 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     }, error => console.error('[site-tariffs] settlement failed', turnId, error)))
   }
   const checkingLimits = new Map<string,StartTurnRequest>()
+  function queueIdentity({ reservedTurnId, dispatch }: StartTurnRequest) {
+    return { ...(reservedTurnId ? { reservedTurnId } : {}), ...(dispatch ? { dispatch } : {}) }
+  }
+
   async function start(req: StartTurnRequest): Promise<void> {
     const { userId, conversationId, messageId } = req
     const delivery = messageId && !req.fromQueue && !req.labRun && !req.answerWithModel && !req.runPlan
@@ -722,7 +728,11 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     let originalRequest = req
     const conversationId = req.conversationId
     const userId = req.userId
-    async function rejectStart(message: string, persist = false): Promise<void> {
+    function startError(message: string, code = 'turn_rejected') {
+      lockOwner.onStartRejected?.(code, message)
+      broadcast({ t: 'claude.error', conversationId, message }, userId)
+    }
+    async function rejectStart(message: string, persist = false, code?: string): Promise<void> {
       if (originalRequest.fromQueue) await retainFailedQueuedTurn(originalRequest, message)
       else if (persist && !req.labRun && !req.delegation && !req.runPlan && !req.answerWithModel) {
         const id = req.messageId ?? await deps.db.chat.lastUserMessageId(userId, conversationId)
@@ -731,7 +741,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           if (notice) broadcast({ t: 'chat.message', conversationId, message: notice }, userId)
         }
       }
-      broadcast({ t: 'claude.error', conversationId, message }, userId)
+      startError(message, code)
     }
     if (req.delegation) {
       try {
@@ -747,7 +757,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         // for explicit recovery, without replacing its original grant reference.
         if (req.messageId) {
           await deps.db.chat.enqueueTurn(userId, conversationId, req.messageId, {
-            ...(req.dispatch ? { dispatch: req.dispatch } : {}), segments: req.segments, attachments: req.attachments, verbose: req.verbose, thin: req.thin,
+            ...queueIdentity(req), segments: req.segments, attachments: req.attachments, verbose: req.verbose, thin: req.thin,
             execTarget: req.execTarget, assistantContext: req.assistantContext,
             delegation: req.delegation, billingSession: req.billingSession
           }, false)
@@ -812,7 +822,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // Delegated requests may trigger a summary before ordinary turn preparation.
     const resume = req.fromQueue ? req.resumeTurn : undefined
     const budget = new TurnBudget(resume)
-    const turnId = resume?.turnId ?? randomUUID()
+    const turnId = resume?.turnId ?? req.reservedTurnId ?? randomUUID()
     const attemptEvents = new AttemptEvents()
     const contextCalls = new ContextCalls()
     let historyCapture: ReturnType<typeof deps.db.chat.snapshotHistory> | undefined
@@ -918,7 +928,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     if (req.queueOnly && req.messageId && !req.fromQueue && !turns.has(conversationId)
         && !starting.has(conversationId) && !saving.has(conversationId) && !queueStarting.has(conversationId)) {
       await deps.db.chat.enqueueTurn(userId, conversationId, req.messageId, {
-        ...(req.dispatch ? { dispatch: req.dispatch } : {}), segments: req.segments, attachments: req.attachments, verbose: req.verbose, thin: req.thin,
+        ...queueIdentity(req), segments: req.segments, attachments: req.attachments, verbose: req.verbose, thin: req.thin,
         execTarget: req.execTarget, assistantContext: req.assistantContext,
         delegation: req.delegation, billingSession: req.billingSession
       }, true, true)
@@ -943,7 +953,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       if (isolation) throw Error(ACCOUNTING_PENDING_MESSAGE)
       if (req.messageId && entitlements.userId) {
         await deps.db.chat.enqueueTurn(userId, conversationId, req.messageId, {
-          ...(req.dispatch ? { dispatch: req.dispatch } : {}), segments: req.segments,
+          ...queueIdentity(req), segments: req.segments,
           attachments: req.attachments,
           verbose: req.verbose, thin: req.thin,
           execTarget: req.execTarget,
@@ -974,7 +984,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         return
       }
       await deps.db.chat.enqueueTurn(userId, conversationId, messageId, {
-        ...(req.dispatch ? { dispatch: req.dispatch } : {}), segments: req.segments,
+        ...queueIdentity(req), segments: req.segments,
         attachments: req.attachments,
         verbose: req.verbose, thin: req.thin,
         execTarget: req.execTarget,
@@ -1019,7 +1029,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           !await deps.db.chat.answerPendingUserInput(userId, conversationId, question.id, req.messageId))) {
         if (req.fromQueue && req.messageId) await restoreQueuedTurn(req)
         await emitQueue(userId, conversationId)
-        broadcast({ t: 'claude.error', conversationId, message: 'Выберите сообщение в очереди и нажмите «Отправить сейчас».' }, userId)
+        startError('Выберите сообщение в очереди и нажмите «Отправить сейчас».')
         starting.delete(conversationId)
         return
       }
@@ -1088,7 +1098,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         else {
           await deps.db.chat.setTurnQueuePaused(userId, conversationId, true)
           await emitQueue(userId, conversationId)
-          broadcast({ t: 'claude.error', conversationId, message }, userId)
+          startError(message)
         }
       } finally { starting.delete(conversationId) }
       return
@@ -1302,7 +1312,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const fallbackProvider = firstAllowedProvider(access)
     if (!fallbackProvider) {
       starting.delete(conversationId)
-      broadcast({ t: 'claude.error', conversationId, message: 'WARNING: Доступных движков и моделей для этого пользователя нет.' }, userId)
+      startError('WARNING: Доступных движков и моделей для этого пользователя нет.', 'model_unavailable')
       stages.close('error', undefined, undefined, 'runner_unavailable')
       return
     }
@@ -1331,8 +1341,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const permittedModel = deploymentModel(access, provider, requestedModel, deps.chatModels)
     if (!permittedModel) {
       starting.delete(conversationId)
-      broadcast({ t: 'claude.error', conversationId, message: modelChosen(requestedModel)
-        ? 'WARNING: Для выбранного движка нет доступных моделей.' : 'WARNING: Выберите модель: запрос не отправлен.' }, userId)
+      if (modelChosen(requestedModel)) startError('WARNING: Для выбранного движка нет доступных моделей.', 'model_unavailable')
+      else startError('WARNING: Выберите модель: запрос не отправлен.', 'model_required')
       stages.close('error', undefined, undefined, 'unknown')
       return
     }
@@ -1388,7 +1398,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     if (isolation?.demo && !replay && !modelApiTransit) {
       starting.delete(conversationId)
       stages.close('error', undefined, undefined, 'runner_unavailable')
-      broadcast({ t: 'claude.error', conversationId, message: 'Инструмент read недоступен через API моделей' }, userId)
+      startError('Инструмент read недоступен через API моделей')
       return
     }
     const modelApiNoTools = !!deps.chatModelApi && (!modelApiTransit || !!deps.chatTextOnly)
@@ -1761,13 +1771,13 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     const executionDisabled = !workspaceMode || deps.chatTextOnly === true || machine?.source === 'disabled' || !!(stand && machine?.error)
     if (!stand && machine?.error === 'unavailable') {
       starting.delete(conversationId)
-      await rejectStart('Выбранная машина больше недоступна для этого чата')
+      await rejectStart('Выбранная машина больше недоступна для этого чата', false, 'machine_unavailable')
       stages.close('error', undefined, undefined, 'runner_unavailable')
       return
     }
     if (!stand && machine?.error === 'offline' && machine.agentId) {
       starting.delete(conversationId)
-      await rejectStart(`Выбранная машина «${deps.agents?.nameOf(machine.agentId) ?? machine.agentId}» offline`)
+      await rejectStart(`Выбранная машина «${deps.agents?.nameOf(machine.agentId) ?? machine.agentId}» offline`, false, 'machine_offline')
       stages.close('error', undefined, undefined, 'runner_unavailable')
       return
     }
@@ -1777,7 +1787,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     // Make сюда не попадает: ему машина не нужна, и её отсутствие не блокировка.
     if (!makeChat && !executionDisabled && !target && conv?.projectId && (await prepare('список машин', deps.db.machines.listUsableAgents(userId, conv.projectId))).length > 0) {
       starting.delete(conversationId)
-      await rejectStart('Нет доступной online-машины: запуск чата заблокирован')
+      await rejectStart('Нет доступной online-машины: запуск чата заблокирован', false, 'machine_unavailable')
       stages.close('error', undefined, undefined, 'runner_unavailable')
       return
     }
@@ -2031,7 +2041,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         starting.delete(conversationId)
         const message = saved?.plan.stages.some(stage => stage.access === 'write')
           ? writeDenials.offline : `Выбранная машина «${deps.agents.nameOf(target) ?? target}» offline`
-        broadcast({ t: 'claude.error', conversationId, message }, userId)
+        startError(message, 'machine_offline')
         stages.close('error', undefined, undefined, 'runner_unavailable')
         return
       }
@@ -2843,7 +2853,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
             if (pendingAdmission && req.fromQueue) await restoreQueuedTurn(originalRequest)
             else {
               await deps.db.chat.enqueueTurn(userId, conversationId, req.messageId, {
-                ...(req.dispatch ? { dispatch: req.dispatch } : {}), segments: originalRequest.segments,
+                ...queueIdentity(req), segments: originalRequest.segments,
                 attachments: req.attachments,
                 verbose: req.verbose, thin: req.thin,
                 execTarget: req.execTarget,
@@ -3293,7 +3303,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       const message = timeout
         ? `Подготовка хода превысила ${TURN_START_TIMEOUT_MS / 1000} с (этап: ${error.message}). Повторите запрос.`
         : 'Не удалось подготовить ход. Повторите запрос.'
-      broadcast({ t: 'claude.error', conversationId, message }, userId)
+      startError(message)
       await retainFailedQueuedTurn(originalRequest, message)
     }
   }
@@ -3334,7 +3344,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
   async function restoreQueuedTurn(req: StartTurnRequest): Promise<void> {
     if (req.labRun || !req.messageId) return
     const queue = await deps.db.chat.enqueueTurn(req.userId, req.conversationId, req.messageId, {
-      ...(req.dispatch ? { dispatch: req.dispatch } : {}), segments: req.segments, attachments: req.attachments, verbose: req.verbose, thin: req.thin,
+      ...queueIdentity(req), segments: req.segments, attachments: req.attachments, verbose: req.verbose, thin: req.thin,
       execTarget: req.execTarget, assistantContext: req.assistantContext,
       ...(req.resumeTurn ? { resumeTurn: req.resumeTurn } : {}),
       delegation: req.delegation, billingSession: req.billingSession
@@ -3348,7 +3358,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     if (!req.fromQueue || !req.messageId ||
         !await deps.db.chat.hasMessage(req.userId, req.conversationId, req.messageId)) return
     const queue = await deps.db.chat.enqueueTurn(req.userId, req.conversationId, req.messageId, {
-      ...(req.dispatch ? { dispatch: req.dispatch } : {}), segments: req.segments, attachments: req.attachments, verbose: req.verbose, thin: req.thin,
+      ...queueIdentity(req), segments: req.segments, attachments: req.attachments, verbose: req.verbose, thin: req.thin,
       execTarget: req.execTarget, assistantContext: req.assistantContext,
       delegation: req.delegation, billingSession: req.billingSession
     }, false)

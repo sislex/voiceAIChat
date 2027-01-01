@@ -464,6 +464,17 @@ CREATE TABLE IF NOT EXISTS studio_series_budget (
 
 -- Персистентная FIFO-очередь ходов. message_id одновременно является ключом
 -- идемпотентности: повторная доставка claude.send не создаёт второй элемент.
+CREATE TABLE IF NOT EXISTS conversation_turn_requests (
+  conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL,
+  key_hash TEXT NOT NULL,
+  body_hash TEXT NOT NULL,
+  message_id TEXT NOT NULL,
+  turn_id TEXT NOT NULL,
+  rejection TEXT,
+  PRIMARY KEY (conversation_id, user_id, key_hash)
+);
+
 CREATE TABLE IF NOT EXISTS conversation_turn_queue (
   id              TEXT PRIMARY KEY,
   conversation_id TEXT NOT NULL,

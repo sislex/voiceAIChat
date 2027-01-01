@@ -2,6 +2,7 @@ agents
 conversation_queue_preferences
 conversation_turn_control
 conversation_turn_queue
+conversation_turn_requests
 email_verifications
 environment_settings
 github_make_projects

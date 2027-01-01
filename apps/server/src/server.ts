@@ -63,6 +63,7 @@ import { attachWs, type WsHandlers } from './ws.js'
 import { VoiceChatDb } from './db/database.js'
 import { readFile as readSnapshotFile } from 'node:fs/promises'
 import { fileInfo } from './turnSnapshots.js'
+import { registerHttpTurns } from './routes/httpTurns.js'
 import { registerRest } from './routes/rest.js'
 import { registerStudioGraph } from './routes/studioGraph.js'
 import { createConversationSummaryService, type ConversationSummaryService } from './conversationSummary.js'
@@ -2468,9 +2469,17 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     ...(process.env.VC_OPERATOR_PROD_AGENT_ID?.trim() ? { prodAgentId: process.env.VC_OPERATOR_PROD_AGENT_ID.trim() } : {}) })
   labTurnFailed = (conversationId, message) => lab.turnFailed(conversationId, message)
   labStart = (userId, spec) => lab.start(userId, spec)
-  registerLabRoutes(app, db, lab, req => {
+  const chatBillingSession = (req: import('fastify').FastifyRequest) => {
     const token = req.headers.authorization?.replace(/^Bearer /, '') ?? cookieToken(req.headers.cookie)
     return token && req.user ? billingSessions.register(req.user, verifyToken(token, sessionSecret)?.sid ?? null, token) : undefined
+  }
+  registerLabRoutes(app, db, lab, chatBillingSession)
+  registerHttpTurns(app, {
+    db, uploads, turns: turnManager, session: chatBillingSession, httpsProxy: opts.config.chatHttpsProxy,
+    publish: async (userId, conversationId, message) => {
+      frames.publish(await clientEvent(db, userId, { t: 'chat.message', conversationId, message }), userId)
+      conversationSummary?.consider(userId, conversationId)
+    }
   })
   // The judge reads two whole answers: the cheap reading model is enough for it.
   const judgePair = opts.config.rolesReadModel, judgeProvider = judgePair?.startsWith('codex:') ? 'codex' as const : 'claude' as const

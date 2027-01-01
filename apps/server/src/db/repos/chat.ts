@@ -1864,6 +1864,31 @@ export class ChatRepo extends BaseRepo {
     }]))
   }
 
+  async httpTurn(userId: string, conversationId: string, keyHash: string) {
+    return await this.sql.get(
+      `SELECT body_hash, message_id, turn_id, rejection FROM conversation_turn_requests
+       WHERE user_id = ? AND conversation_id = ? AND key_hash = ?`, [userId, conversationId, keyHash]
+    ) as { body_hash: string; message_id: string; turn_id: string; rejection: string | null } | undefined
+  }
+
+  async reserveHttpTurn(userId: string, receipt: import('@voicechat/shared').HttpTurnReceipt,
+    keyHash: string, bodyHash: string, text: string, time: string, target?: string | null, attachments?: MessageAttachment[]) {
+    const { conversationId, messageId, turnId } = receipt
+    return this.sql.transaction(async () => {
+      const claimed = await this.sql.run(
+        `INSERT INTO conversation_turn_requests (conversation_id, user_id, key_hash, body_hash, message_id, turn_id)
+         VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (conversation_id, user_id, key_hash) DO NOTHING`,
+        [conversationId, userId, keyHash, bodyHash, messageId, turnId])
+      if (!claimed.changes) return null
+      return this.addMessage(userId, conversationId, 'u1', text, time, undefined, undefined, target, attachments, messageId)
+    })
+  }
+
+  async rejectHttpTurn(userId: string, conversationId: string, keyHash: string, rejection: string) {
+    await this.sql.run(`UPDATE conversation_turn_requests SET rejection = ?
+      WHERE user_id = ? AND conversation_id = ? AND key_hash = ?`, [rejection, userId, conversationId, keyHash])
+  }
+
   async hasQueuedTurnOrAnswer(userId: string, conversationId: string, messageId: string): Promise<boolean> {
     if (!(await this.ownsConversation(userId, conversationId))) return false
     // Older answers only have the branch parent. Retry deselects all answer siblings.

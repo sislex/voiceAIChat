@@ -31,7 +31,7 @@ export interface InjOpts {
   headers?: Record<string, string>
 }
 
-export function setupRestHarness(options: { newId?: () => string; now?: () => number; env?: NodeJS.ProcessEnv; claude?: import('../claude/types.js').LlmClient } = {}) {
+export function setupRestHarness(options: { newId?: () => string; now?: () => number; env?: NodeJS.ProcessEnv; claude?: import('../claude/types.js').LlmClient; codex?: import('../claude/types.js').LlmClient } = {}) {
   const sentMails: Array<{ to: string; subject: string; text: string; html?: string }> = []
   const triggerDeploy = vi.fn<() => Promise<{ status: 'accepted' | 'running'; message: string }>>()
 
@@ -83,6 +83,7 @@ export function setupRestHarness(options: { newId?: () => string; now?: () => nu
       }),
       db: harness.db,
       ...(options.claude && { claude: options.claude }),
+      ...(options.codex && { codex: options.codex }),
       agentRegistry: harness.agentRegistry,
       sessionSecret: REST_SECRET,
       deployTrigger: { trigger: triggerDeploy }
