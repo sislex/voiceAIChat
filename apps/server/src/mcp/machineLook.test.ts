@@ -72,4 +72,14 @@ describe('machineLook', () => {
     p.remoteMedia.mockRejectedValueOnce(new Error('camera_no_frames'))
     await expect(machineLook(p.ports, scope(), { source: 'camera' })).rejects.toThrow('Камера не даёт изображения')
   })
+
+  it('names the reason of a failed screenshot for the right system', async () => {
+    const p = ports([{ id: 'w', name: 'w1', policy: { remoteScreen: 'view' } }])
+    p.remoteScreen.mockRejectedValueOnce(new Error('screen_failed')).mockResolvedValueOnce({ os: 'win32', capture: 'missing', input: 'missing',
+      hints: [{ permission: 'desktop', text: 'Windows said: The handle is invalid' }] } as never)
+    const message = await machineLook(p.ports, scope(), { source: 'screen' }).catch((error: Error) => error.message)
+    expect(message).toContain('должен быть разблокирован')
+    expect(message).toContain('The handle is invalid')
+    expect(message).not.toContain('Mac')
+  })
 })

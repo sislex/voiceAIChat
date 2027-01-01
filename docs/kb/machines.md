@@ -126,6 +126,11 @@ the administrator's right to other machines. The agent policy (each `remoteMedia
 Sound also needs the account's `voice.stt` or `voice.tts` capability. Listening asks the agent for WAV
 (`media.record` with `format: 'wav'`, agent 0.34 or newer), feeds the STT runner and keeps no recording.
 Without a computer, connection or permission a tool returns a reason the model repeats to the user.
+A failed screenshot asks the agent for `screen.capabilities` and returns its hint, with advice for that system only.
+
+An operator turn (`assistantMode: operator`) also gets `machine_look`, next to the history tools: the turn grant
+carries `look: true`, set in `turns.ts`. Other workspace turns see the screen only through the remote server of the
+selected machine (`machine_screen_capture`).
 
 `machine_act` (`machineAct.ts`) adds mouse and keyboard under `remoteScreen: control`: 1-10 steps, then a new
 screenshot, at most 60 series per turn. Points are pixels of the last picture the model saw; Core converts them to the
