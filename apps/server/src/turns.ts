@@ -417,6 +417,7 @@ async function loadAttachment(
 
 export interface StartTurnRequest {
   reservedTurnId?: string
+  onStartAccepted?: () => void
   onStartRejected?: (code: string, message: string) => void
   answerWithModel?: { messageId: string }
   runPlan?: { messageId: string; retry?: string[]; skip?: string[] }
@@ -972,6 +973,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
         execTarget: req.execTarget, assistantContext: req.assistantContext,
         delegation: req.delegation, billingSession: req.billingSession
       }, true, true)
+      lockOwner.onStartAccepted?.()
       await emitQueue(userId, conversationId)
       return
     }
@@ -1001,6 +1003,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
           delegation: req.delegation,
           billingSession: req.billingSession
         })
+        lockOwner.onStartAccepted?.()
         await deps.db.chat.setTurnQueuePaused(userId, conversationId, true)
         accountingPaused.set(conversationId, { userId, subject: entitlements.userId })
         await emitQueue(userId, conversationId)
@@ -1032,6 +1035,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
         delegation: req.delegation,
         billingSession: req.billingSession
       })
+      lockOwner.onStartAccepted?.()
       await emitQueue(userId, conversationId)
       // The previous save or summary may have drained an empty queue during the insert.
       if (!turns.has(conversationId) && !starting.has(conversationId) && !saving.has(conversationId)) {
@@ -2250,6 +2254,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
     starting.delete(conversationId)
     activeTurn = turn
     turns.set(conversationId, turn)
+    lockOwner.onStartAccepted?.()
     progress.changed(userId, conversationId, turnId)
     const finish = (): void => {
       if (deps.siteTariffs && !req.servicePaid) settleSiteTurn(userId, turnId, budget.siteCost())

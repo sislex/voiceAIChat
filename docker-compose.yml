@@ -61,6 +61,7 @@ services:
     environment:
       HOST: 0.0.0.0
       PORT: "8787"
+      VC_CHAT_HTTPS_PROXY: ${VC_CHAT_HTTPS_PROXY-caddy}
       # Statistics shared with the public sites (deploy/identity-public); empty — not shared.
       VC_SITE_USAGE_URL: ${VC_SITE_USAGE_URL:-}
       VC_SITE_USAGE_TOKEN: ${VC_SITE_USAGE_TOKEN:-}

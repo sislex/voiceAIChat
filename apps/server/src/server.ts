@@ -1878,7 +1878,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
       // Reuse the guard's cached Identity verdict. Ordinary sessions also use Bearer.
       const auth = await modelTokens.authenticate(req)
       const personal = auth.ok && auth.access !== undefined
-      if (personal && !isChatHttps(req, opts.config.chatHttpsProxy))
+      if (personal && !await isChatHttps(req, opts.config.chatHttpsProxy))
         return reply.code(403).send({ error: 'https_required' }) as never
       let upload: Awaited<ReturnType<typeof readUpload>>
       try { upload = await readUpload(req) } catch (error) { return storageError(reply, error) as never }

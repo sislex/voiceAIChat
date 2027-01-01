@@ -1870,8 +1870,8 @@ export class ChatRepo extends BaseRepo {
     const answer = await this.sql.get<{ id: string; text: string; meta: string; created_at: number }>(
       `SELECT id, text, meta, created_at FROM messages WHERE conversation_id = ? AND role = 'ai'
        AND state IN ('published','branched') AND ${key} = ? ORDER BY created_at DESC LIMIT 1`, [conversationId, turnId])
-    const receipt = !answer && await this.sql.get<{ rejection: string | null; status: string | null }>(
-      `SELECT r.rejection, q.status FROM conversation_turn_requests r LEFT JOIN conversation_turn_queue q
+    const receipt = !answer && await this.sql.get<{ rejection: string | null; confirmed: number; status: string | null }>(
+      `SELECT r.rejection, r.confirmed, q.status FROM conversation_turn_requests r LEFT JOIN conversation_turn_queue q
        ON q.conversation_id = r.conversation_id AND q.message_id = r.message_id
        WHERE r.user_id = ? AND r.conversation_id = ? AND r.turn_id = ?`, [userId, conversationId, turnId])
     const stages = await this.sql.all<Pick<TurnStage, 'kind' | 'status' | 'toolName' | 'startedAt' | 'durationMs' | 'costUsd'> & { start: number }>(
@@ -1884,9 +1884,9 @@ export class ChatRepo extends BaseRepo {
 
   async httpTurn(userId: string, conversationId: string, keyHash: string) {
     return await this.sql.get(
-      `SELECT body_hash, message_id, turn_id, rejection FROM conversation_turn_requests
+      `SELECT body_hash, message_id, turn_id, rejection, confirmed FROM conversation_turn_requests
        WHERE user_id = ? AND conversation_id = ? AND key_hash = ?`, [userId, conversationId, keyHash]
-    ) as { body_hash: string; message_id: string; turn_id: string; rejection: string | null } | undefined
+    ) as { body_hash: string; message_id: string; turn_id: string; rejection: string | null; confirmed: number } | undefined
   }
 
   async reserveHttpTurn(userId: string, receipt: import('@voicechat/shared').HttpTurnReceipt,
@@ -1902,8 +1902,8 @@ export class ChatRepo extends BaseRepo {
     })
   }
 
-  async rejectHttpTurn(userId: string, conversationId: string, keyHash: string, rejection: string) {
-    await this.sql.run(`UPDATE conversation_turn_requests SET rejection = ?
+  async finishHttpAdmission(userId: string, conversationId: string, keyHash: string, rejection: string | null) {
+    await this.sql.run(`UPDATE conversation_turn_requests SET confirmed = 1, rejection = ?
       WHERE user_id = ? AND conversation_id = ? AND key_hash = ?`, [rejection, userId, conversationId, keyHash])
   }
 
