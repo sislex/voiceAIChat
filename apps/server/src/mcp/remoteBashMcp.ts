@@ -12,6 +12,7 @@ import { labEffects } from '../lab/effects.js'
 import { z } from 'zod'
 import { registerScreenTools, type ScreenTurn } from './remoteScreenMcp.js'
 import type { VoiceChatDb } from '../db/database.js'
+import { cliFilePath, isCliWorkdir } from './cliFolder.js'
 import { checkedBytes, confinedPath, makeFilePath, type MakeFileTransfer } from './makeFiles.js'
 import { inProjectCheckout } from './projectCheckout.js'
 import type { HistoricalEvidence } from './historicalEvidence.js'
@@ -303,9 +304,18 @@ export function registerRemoteBashMcp(
           return reply.code(400).send({ error: 'Plan copy requires one root matching cwd and an agent' })
         const makeScoped = req.query.make === '1'
         const machineTools = !makeScoped || Boolean(agentId && req.query.cwd)
-        const safePath = async (target: { agentId: string; cwd?: string }, path: string) => makeScoped || planCopy
-          ? confinedPath(registry, target.agentId, target.cwd, remotePath(target.cwd, path))
-          : projectPath(target, path)
+        const cli = context && req.query.conv ? await context.db.chat.cliFolderForConversation(req.query.conv) : null
+        const safePath = async (target: { agentId: string; cwd?: string }, path: string) => {
+          if (cli) {
+            if (!cli.workdir || !isCliWorkdir(cli.workdir) || !cli.exec_target || cli.exec_target !== target.agentId)
+              throw Error('CLI folder machine unavailable')
+            const absolute = remotePath(cli.workdir, path) || cli.workdir
+            return cliFilePath(registry, target.agentId, cli.workdir, absolute)
+          }
+          return makeScoped || planCopy
+            ? confinedPath(registry, target.agentId, target.cwd, remotePath(target.cwd, path))
+            : projectPath(target, path)
+        }
         // `repos` is set by the server for operator turns: checkouts of the project's repositories may lie outside cwd.
         const projectPath = async (target: { agentId: string; cwd?: string }, path: string): Promise<string> => {
           try {
@@ -320,7 +330,7 @@ export function registerRemoteBashMcp(
          * already reads any file of the same machine, and refusing here left plan stages with no way to read.
          */
         const readPath = async (target: { agentId: string; cwd?: string }, path: string): Promise<string> =>
-          !makeScoped && !target.cwd && /^(?:[A-Za-z]:[\\/]|\/)/.test(path) && !path.includes('\0') &&
+          !cli && !makeScoped && !target.cwd && /^(?:[A-Za-z]:[\\/]|\/)/.test(path) && !path.includes('\0') &&
           !path.split(/[\\/]+/).includes('..')
             ? path
             : safePath(target, path)
@@ -664,17 +674,18 @@ export function registerRemoteBashMcp(
                 const target = resolveMachine(machine)
                 const absolute = /^(?:[A-Za-z]:[\\/]|[\\/])/.test(requested)
                 const candidates: string[] = []
-                if (!absolute && target.cwd) candidates.push(remotePath(target.cwd, requested))
-                if (!absolute) {
+                if (cli) candidates.push(requested)
+                else if (!absolute && target.cwd) candidates.push(remotePath(target.cwd, requested))
+                if (!cli && !absolute) {
                   const projectDir = machines.find((item) => item.agentId === target.agentId)?.path
                   if (projectDir && projectDir !== target.cwd) candidates.push(`${projectDir.replace(/[\\/]+$/, '')}/${requested}`)
                 }
-                if (absolute) candidates.push(requested)
+                if (!cli && absolute) candidates.push(requested)
                 let found: Awaited<ReturnType<MachinesService['fsRead']>> | undefined
                 let lastError: unknown
                 for (const candidate of candidates) {
                   try {
-                    found = await registry.fsRead(target.agentId, makeScoped ? await safePath(target, candidate) : candidate)
+                    found = await registry.fsRead(target.agentId, makeScoped || cli ? await safePath(target, candidate) : candidate)
                     resolvedPath = candidate
                     break
                   } catch (err) {
@@ -736,8 +747,11 @@ export function registerRemoteBashMcp(
                 return { content: [{ type: 'text' as const, text: trimToolOutput(matches.slice(0, maxMatches ?? toolLimits.grepMatches).join('\n'), toolLimits.grepChars).text }] }
               }
               const include = glob ? ` --include=${quoteShell(glob)}` : ''
+              // Recursive grep follows directory links on some platforms. Only pass regular files to grep.
               const search = (mode: 'E' | 'F', text: string) => registry.exec(machineTarget.agentId,
-                `grep -rn${mode} --binary-files=without-match${include} -- ${quoteShell(text)} ${quoteShell(target)}`,
+                cli
+                  ? `find -P ${quoteShell(target)} -type f${glob ? ' -name ' + quoteShell(glob) : ''} -exec grep -Hn${mode} --binary-files=without-match -- ${quoteShell(text)} {} +`
+                  : `grep -rn${mode} --binary-files=without-match${include} -- ${quoteShell(text)} ${quoteShell(target)}`,
                 DEFAULT_TIMEOUT_MS, abort.signal, { source: 'chat', conversationId: req.query.conv ?? null, ...(variables.sensitive ? { sensitive: true } : {}) })
               let res = await search('E', extendedPattern(pattern))
               // Code is often searched as it is written: `useState(null)` is a valid expression that matches nothing.

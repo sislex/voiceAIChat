@@ -41,6 +41,7 @@ interface ConversationRow {
   claude_session_id: string | null
   exec_target: string | null
   workdir: string | null
+  cli_folder: number
   skill_names: string | null
   llm_engine_id: string | null
   llm_provider: string | null
@@ -1413,6 +1414,12 @@ export class ChatRepo extends BaseRepo {
     return row?.user_id ?? null
   }
 
+  /** Read the saved file boundary independently of runner-supplied cwd and project roots. */
+  async cliFolderForConversation(id: string) {
+    return await this.sql.get<{ exec_target: string | null; workdir: string | null }>(
+      'SELECT exec_target, workdir FROM conversations WHERE id = ? AND cli_folder = 1', [id])
+  }
+
   private defaultProcessing: ProcessingMode = 'normal'
 
   /** Processing of new chat and Make conversations; the administrator sets it with the mode trials. */
@@ -2006,7 +2013,8 @@ export class ChatRepo extends BaseRepo {
     permissionMode?: PermissionMode | null,
     llmEngineId?: string | null,
     reasoningEffort?: ReasoningEffort,
-    deepThinking?: boolean
+    deepThinking?: boolean,
+    cliFolder?: boolean
   ): Promise<Conversation | null> {
     const target = execTarget
     const fields: string[] = []
@@ -2014,6 +2022,10 @@ export class ChatRepo extends BaseRepo {
     if (execTarget !== undefined) {
       fields.push('exec_target = ?')
       values.push(target)
+    }
+    if (cliFolder !== undefined) {
+      fields.push('cli_folder = ?')
+      values.push(cliFolder ? 1 : 0)
     }
     if (workdir !== undefined) {
       fields.push('workdir = ?')
@@ -4129,6 +4141,7 @@ export class ChatRepo extends BaseRepo {
       claudeSessionId: row.claude_session_id,
       execTarget: row.exec_target,
       workdir: row.workdir,
+      cliFolder: row.cli_folder === 1,
       workspace: await this.getConversationWorkspace(row.id),
       skillNames: (() => {
         try {

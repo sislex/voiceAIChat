@@ -619,6 +619,9 @@ export class VoiceChatDb {
     if (!convCols.some((c) => c.name === 'deep_thinking')) {
       await this.sql.exec(`ALTER TABLE conversations ADD COLUMN deep_thinking INTEGER NOT NULL DEFAULT 0`)
     }
+    if (!convCols.some((c) => c.name === 'cli_folder')) {
+      await this.sql.exec('ALTER TABLE conversations ADD COLUMN cli_folder INTEGER NOT NULL DEFAULT 0')
+    }
     if (!convCols.some((c) => c.name === 'kb_context_mode')) {
       await this.sql.exec(`ALTER TABLE conversations ADD COLUMN kb_context_mode TEXT NOT NULL DEFAULT 'auto'`)
     }

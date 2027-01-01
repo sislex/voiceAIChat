@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS conversations (
   user_id           TEXT,
   exec_target       TEXT,
   workdir           TEXT,
+  cli_folder        INTEGER NOT NULL DEFAULT 0,
   skill_names       TEXT NOT NULL DEFAULT '[]',
   llm_engine_id     TEXT,
   llm_provider      TEXT,

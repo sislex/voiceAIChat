@@ -34,6 +34,7 @@ import { clientMessages, loadsServiceData } from '../serviceData.js'
 // REST-роуты поверх VoiceChatDb (Ф3): разговоры, сообщения, настройки.
 
 import { join } from 'node:path'
+import { isCliWorkdir } from '../mcp/cliFolder.js'
 import { answerPreferences, ageFromBirth, agentsChainDirs, approxTokens, compareContextBlocks, promptCostUsd, personalizationLabels, personalizationPromptBlock, projectContextBlock, promptBlock, taskContextBlock } from '../prompt/contextBlocks.js'
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import { WEB_INSTRUCTION_CONTEXT_ID, WEB_MODE_CONTEXT_ID, REST, CONVERSATION_STATUSES, type ConversationStatus, ccResumeMessages, ccResumeTitle, ccTimeLabel, cxResumeMessages, cxResumeTitle, cxTimeLabel, type AddMessageArgs, type DesktopMigrationBundle, type Settings, type UsageUnit, type UserProfileInfo, type SecurityEvent, effectiveChatInstructions, designPromptLines, taskMakeSources, makeDesignPreviewUrl, instructionContextId, instructionText, resumeSessionIdFor, resolveModeGraph, contextLockReason, isContextDisabled, isContextToggleable, effectiveDisabledContext, toolNameForContextId, REQUIRED_ONLY_CONTEXT_ID, sanitizeSettingsPatch, kbToolHint, MAKE_ASSISTANT_HINT, KANBAN_ASSISTANT_HINT, allowedModels, firstAllowedProvider, isProviderAllowed, CLAUDE_MODELS, CODEX_MODELS, filterSecurityGroup, isWorkspaceAssistantMode, sharedModeAvailable, type SharedMode } from '@voicechat/shared'
@@ -994,7 +995,7 @@ export async function registerRest(
      */
     kb?: () => KnowledgeBaseService | null
     /** Чтение файла на машине (реестр агентов живёт в server.ts). */
-    fsRead?: (agentId: string, path: string) => Promise<{ dataBase64?: string }>
+    fsRead?: (agentId: string, path: string, cliRoot?: string) => Promise<{ dataBase64?: string }>
     /** Живой статус машин (online, версия, телеметрия): реестр агентов живёт в server.ts. */
     liveAgents?: (agents: Awaited<ReturnType<VoiceChatDb['machines']['listAgents']>>) => AgentInfo[]
     /**
@@ -1859,10 +1860,13 @@ export async function registerRest(
       return { machineName, workdir, files: [], unavailable: 'Машина недоступна: прочитать файлы её директории нельзя.' } satisfies AgentsChainResult
     }
     const files: AgentsChainFile[] = []
-    for (const dir of agentsChainDirs(workdir)) {
+    if (conversation.cliFolder && (!conversation.workdir || conversation.execTarget !== resolution.agentId)) {
+      return { machineName, workdir, files, unavailable: 'CLI folder machine unavailable' }
+    }
+    for (const dir of conversation.cliFolder ? [workdir] : agentsChainDirs(workdir)) {
       const path = `${dir.replace(/\/+$/, '')}/AGENTS.md`
       try {
-        const result = await opts.fsRead(resolution.agentId, path)
+        const result = await opts.fsRead(resolution.agentId, path, conversation.cliFolder ? workdir : undefined)
         const dataBase64 = (result as { dataBase64?: string }).dataBase64
         if (!dataBase64) continue // файла нет — обычный случай, в цепочку не попадает
         const text = Buffer.from(dataBase64, 'base64').toString('utf8')
@@ -1886,6 +1890,7 @@ export async function registerRest(
       title?: string
       execTarget?: string | null
       workdir?: string | null
+      cliFolder?: boolean
       skillNames?: string[]
       llmEngineId?: string | null
       llmProvider?: string | null
@@ -1911,11 +1916,22 @@ export async function registerRest(
       if (processing !== undefined && processing !== 'normal' && !opts.rolesMode) {
         return reply.code(403).send({ error: 'roles_mode_disabled' })
       }
+      const { cliFolder } = req.body
+      if (cliFolder !== undefined && typeof cliFolder !== 'boolean') {
+        return reply.code(400).send({ error: 'invalid_cli_folder' })
+      }
+      const scoped = cliFolder ?? current.cliFolder
+      const target = req.body.execTarget === undefined ? current.execTarget : req.body.execTarget
+      const workdir = req.body.workdir === undefined ? current.workdir : req.body.workdir
+      if (scoped && (typeof target !== 'string' || !target || target === 'none' ||
+          typeof workdir !== 'string' || !isCliWorkdir(workdir))) {
+        return reply.code(400).send({ error: 'CLI folder requires a machine and an absolute workdir' })
+      }
       if (
-        req.body.execTarget !== undefined &&
-        req.body.execTarget !== null &&
-        req.body.execTarget !== 'none' &&
-        !await db.machines.canUseAgent(userId, req.body.execTarget, current.projectId)
+        (scoped || req.body.execTarget !== undefined) &&
+        target !== null &&
+        target !== 'none' &&
+        !await db.machines.canUseAgent(userId, target, current.projectId)
       ) {
         return reply.code(403).send({ error: 'machine is not available for this conversation' })
       }
@@ -1939,7 +1955,7 @@ export async function registerRest(
       if (req.body.assistantMode === 'chat' || req.body.assistantMode === 'workspace' || req.body.assistantMode === 'make' || req.body.assistantMode === 'console' || req.body.assistantMode === 'operator') {
         await db.chat.setConversationAssistantMode(uid(req), req.params.id, req.body.assistantMode, keepShared ? current.sharedModeId ?? null : null)
       }
-      if (req.body.execTarget !== undefined || req.body.llmEngineId !== undefined || req.body.llmProvider !== undefined || req.body.llmModel !== undefined || req.body.permissionMode !== undefined || req.body.reasoningEffort !== undefined || req.body.deepThinking !== undefined) {
+      if (cliFolder !== undefined || (scoped && req.body.workdir !== undefined) || req.body.execTarget !== undefined || req.body.llmEngineId !== undefined || req.body.llmProvider !== undefined || req.body.llmModel !== undefined || req.body.permissionMode !== undefined || req.body.reasoningEffort !== undefined || req.body.deepThinking !== undefined) {
         const role = (await db.identity.getUser(uid(req)))?.role ?? 'developer'
         if (req.body.llmEngineId && !(await db.llm.listLlmEnginesForRole(role)).some((engine) => engine.id === req.body.llmEngineId)) {
           return reply.code(403).send({ error: 'llm engine is not available for role' })
@@ -1972,7 +1988,8 @@ export async function registerRest(
           permissionMode,
           req.body.llmEngineId,
           reasoningEffort,
-          typeof req.body.deepThinking === 'boolean' ? req.body.deepThinking : undefined
+          typeof req.body.deepThinking === 'boolean' ? req.body.deepThinking : undefined,
+          cliFolder
         )
       }
       if (processing !== undefined) await db.chat.setConversationProcessing(userId, req.params.id, processing)

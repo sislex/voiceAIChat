@@ -64,6 +64,7 @@ import { VoiceChatDb } from './db/database.js'
 import { readFile } from 'node:fs/promises'
 import { fileInfo } from './turnSnapshots.js'
 import { isChatHttps, registerHttpTurns } from './routes/httpTurns.js'
+import { cliFilePath } from './mcp/cliFolder.js'
 import { registerRest } from './routes/rest.js'
 import { registerStudioGraph } from './routes/studioGraph.js'
 import { createConversationSummaryService, type ConversationSummaryService } from './conversationSummary.js'
@@ -1074,7 +1075,8 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     // Геттером, а не объектом: `kb` создаётся ниже, а нужен только в запросе
     // (предпросмотр автоконтекста БЗ для черновика сообщения).
     kb: () => kb,
-    fsRead: (agentId, path) => agentRegistry.fsRead(agentId, path),
+    fsRead: async (agentId, path, cliRoot) => agentRegistry.fsRead(agentId,
+      cliRoot ? await cliFilePath(agentRegistry, agentId, cliRoot, path) : path),
     // Свои машины на странице «Мой аккаунт» показываются с тем же живым статусом,
     // что и в разделе «Машины»: реестр знает версию и телеметрию только пока агент подключён.
     // Тот же контекст Make, что уходит в ход: инспектор обязан показывать его,

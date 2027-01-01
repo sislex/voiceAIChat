@@ -11,6 +11,22 @@ let app: FastifyInstance
 beforeEach(() => { ({ app } = harness) })
 
 describe('REST: conversation Agents', () => {
+  it('persists CLI folder mode only with an authorized machine and an absolute folder', async () => {
+    const agent = (await inj({ method: 'POST', url: '/api/agents', payload: { name: 'CLI' } })).json()
+    const chat = (await inj({ method: 'POST', url: '/api/conversations', payload: { title: 'CLI' } })).json()
+    const url = '/api/conversations/' + chat.id
+    const patch = (payload: object) => inj({ method: 'PATCH', url, payload })
+    const config = { execTarget: agent.id, workdir: '/work', cliFolder: true }
+    expect((await patch({ cliFolder: 'true' })).statusCode).toBe(400)
+    expect((await patch({ cliFolder: true })).statusCode).toBe(400)
+    expect((await patch({ ...config, execTarget: 'foreign' })).statusCode).toBe(403)
+    expect((await patch({ ...config, workdir: '../work' })).statusCode).toBe(400)
+    expect((await patch(config)).json()).toMatchObject(config)
+    expect((await patch({ workdir: null })).statusCode).toBe(400)
+    expect((await inj({ method: 'GET', url })).json().conversation).toMatchObject(config)
+    expect((await patch({ cliFolder: false })).json()).toMatchObject({ ...config, cliFolder: false })
+  })
+
   it('агенты: create → list (offline) → delete', async () => {
     const created = (
       await inj({ method: 'POST', url: '/api/agents', payload: { name: 'MacBook' } })

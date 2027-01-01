@@ -925,6 +925,8 @@ export interface Conversation {
   execTarget: string | null
   /** Корневая директория для команд на выбранной машине. */
   workdir: string | null
+  /** Restrict machine file tools to the saved CLI working directory. */
+  cliFolder?: boolean
   /** Фактический managed Git workspace; legacy workdir сам по себе его не определяет. */
   workspace?: import('./projects').WorkspaceView | null
   /** Имена навыков выбранной машины, включённых для этого разговора. */

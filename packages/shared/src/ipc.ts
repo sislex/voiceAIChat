@@ -310,6 +310,7 @@ export interface IpcInvokeMap {
       id: string
       execTarget: string | null
       workdir?: string | null
+      cliFolder?: boolean
       skillNames?: string[]
       /** Исполнитель разговора; null — из общих настроек. undefined — не менять. */
       llmEngineId?: string | null

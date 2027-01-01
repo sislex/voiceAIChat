@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { execSync } from 'node:child_process'
-import { mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createLab } from '../lab/runner.js'
@@ -11,6 +11,77 @@ import { registerRemoteBashMcp, quoteCwd, remotePath } from './remoteBashMcp'
 import type { AgentRegistry, ExecResult } from '../agents/registry'
 
 const SECRET = 'test-secret'
+
+describe('CLI folder files', () => {
+  it('checks the saved root on Core and the agent, without limiting bash or ordinary chats', async () => {
+    const db = new VoiceChatDb(':memory:')
+    const app = Fastify()
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'cli-folder-')))
+    const root = join(dir, 'work')
+    const registry = {
+      platformOf: () => 'linux',
+      exec: vi.fn(async (_id: string, command: string) => {
+        try { return { exitCode: 0, output: execSync(command, { stdio: 'pipe' }).toString() } }
+        catch { return { exitCode: 1, output: '' } }
+      }),
+      fsRead: vi.fn(async () => ({ dataBase64: 'YQ==' })),
+      fsWrite: vi.fn()
+    }
+    try {
+      mkdirSync(root)
+      writeFileSync(join(root, 'file'), 'needle')
+      writeFileSync(join(dir, 'secret'), 'needle outside')
+      symlinkSync('file', join(root, 'inside'))
+      symlinkSync(dir, join(root, 'escape'))
+      symlinkSync('../missing', join(root, 'dangling'))
+      await db.ready
+      await db.identity.createUser('alice', '', 'admin')
+      const chat = await db.chat.createConversation('alice')
+      const agent = await db.machines.createAgent('alice', 'CLI')
+      const setFolder = (enabled: boolean) => db.chat.setConversationExecTarget('alice', chat.id, agent.id, root,
+        undefined, undefined, undefined, undefined, undefined, undefined, undefined, enabled)
+      await setFolder(true)
+      registerRemoteBashMcp(app, registry as unknown as AgentRegistry, SECRET, undefined, undefined,
+        undefined, undefined, undefined, undefined, undefined, { db, scope: () => undefined })
+      await app.ready()
+      const call = async (name: string, args: object, machine = agent.id) => {
+        const response = await rpc(app, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } },
+          `?k=${SECRET}&agent=${machine}&conv=${chat.id}&cwd=${root}&root=${dir}`)
+        return (response.json() as { result: { isError?: boolean; content: Array<{ text: string }> } }).result
+      }
+      expect((await call('read', { path: '../secret' })).isError).toBe(true)
+      expect((await call('image', { path: join(dir, 'secret') })).isError).toBe(true)
+      expect((await call('read', { path: 'file' }, 'other')).isError).toBe(true)
+      expect(registry.exec).not.toHaveBeenCalled()
+      expect((await call('read', { path: 'escape/secret' })).isError).toBe(true)
+      expect((await call('grep', { path: 'escape', pattern: 'needle' })).isError).toBe(true)
+      for (const path of ['escape/new', 'dangling']) {
+        expect((await call('edit', { path, oldString: '', newString: 'b' })).isError).toBe(true)
+      }
+      registry.exec.mockResolvedValueOnce({ exitCode: 0, output: JSON.stringify({ base: root, target: root + '-other/file' }) })
+      expect((await call('read', { path: 'file' })).isError).toBe(true)
+      expect(registry.fsRead).not.toHaveBeenCalled()
+      expect(registry.fsWrite).not.toHaveBeenCalled()
+      expect((await call('read', { path: join(root, 'inside') })).isError).not.toBe(true)
+      expect(registry.fsRead).toHaveBeenCalledWith(agent.id, join(root, 'file'))
+      const matches = (await call('grep', { pattern: 'needle' })).content[0].text
+      expect(matches).toContain('file:1:needle')
+      expect(matches).not.toContain('outside')
+      registry.fsRead.mockRejectedValueOnce(Error('ENOENT'))
+      expect((await call('edit', { path: 'new', oldString: '', newString: 'b' })).isError).not.toBe(true)
+      expect(registry.fsWrite).toHaveBeenCalledWith(agent.id, join(root, 'new'), 'Yg==')
+      expect((await call('bash', { command: 'cd .. && pwd' })).content[0].text).toContain(dir)
+      await setFolder(false)
+      registry.exec.mockClear()
+      expect((await call('read', { path: 'escape/secret' })).isError).not.toBe(true)
+      expect(registry.exec).not.toHaveBeenCalled()
+    } finally {
+      await app.close()
+      await db.close()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
 
 describe('Make scoped files', () => {
   const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).toString('base64')
