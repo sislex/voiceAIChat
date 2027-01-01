@@ -2238,7 +2238,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
   let labTurnFailed: ((conversationId: string, message: string) => void) | undefined
   // The laboratory is created after the operator tools are wired; they reach it through this reference.
   let labStart: ((userId: string, spec: LabExperimentSpec) => Promise<{ id: string }>) | undefined
-  const turnManager: TurnManager = settledTurns = createTurnManager({
+  const turnManager = settledTurns = createTurnManager({
     availability,
     rolesExecute: opts.config.rolesExecute, rolesWrite: opts.config.rolesWrite, planRuntime: agentRegistry, rolesParallel: opts.config.rolesParallel, rolesReadModel: opts.config.rolesReadModel,
     standCode: {

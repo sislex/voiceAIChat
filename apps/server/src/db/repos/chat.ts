@@ -1864,6 +1864,24 @@ export class ChatRepo extends BaseRepo {
     }]))
   }
 
+  async storedTurn(userId: string, conversationId: string, turnId: string) {
+    if (!await this.ownsConversation(userId, conversationId)) return
+    const key = this.sql.engine === 'postgres' ? "meta::jsonb->>'turnId'" : "json_extract(meta, '$.turnId')"
+    const answer = await this.sql.get<{ id: string; text: string; meta: string; created_at: number }>(
+      `SELECT id, text, meta, created_at FROM messages WHERE conversation_id = ? AND role = 'ai'
+       AND state IN ('published','branched') AND ${key} = ? ORDER BY created_at DESC LIMIT 1`, [conversationId, turnId])
+    const receipt = !answer && await this.sql.get<{ rejection: string | null; status: string | null }>(
+      `SELECT r.rejection, q.status FROM conversation_turn_requests r LEFT JOIN conversation_turn_queue q
+       ON q.conversation_id = r.conversation_id AND q.message_id = r.message_id
+       WHERE r.user_id = ? AND r.conversation_id = ? AND r.turn_id = ?`, [userId, conversationId, turnId])
+    const stages = await this.sql.all<Pick<TurnStage, 'kind' | 'status' | 'toolName' | 'startedAt' | 'durationMs' | 'costUsd'> & { start: number }>(
+      `SELECT kind, status, tool_name AS "toolName", started_at AS "startedAt", duration_ms AS "durationMs",
+       turn_started_at AS "start", cost_usd AS "costUsd" FROM turn_stages
+       WHERE conversation_id = ? AND turn_id = ? ORDER BY attempt, ordinal`, [conversationId, turnId])
+    if (!answer && !receipt && !stages.length) return
+    return { answer: answer && { ...answer, meta: parseMeta(answer.meta) }, stages, receipt: receipt || undefined }
+  }
+
   async httpTurn(userId: string, conversationId: string, keyHash: string) {
     return await this.sql.get(
       `SELECT body_hash, message_id, turn_id, rejection FROM conversation_turn_requests

@@ -602,14 +602,47 @@ interface TurnState {
 /** Кэп на число записей активности, хранимых у одного хода. */
 const ACTIVITY_CAP = 500
 
-export function createTurnManager(deps: TurnManagerDeps): TurnManager {
+type LiveProgress = Pick<import('@voicechat/shared').HttpTurnState, 'stage' | 'tools' | 'text' | 'startedAt' | 'costUsd'>
+
+/** Scoped to one manager. No event history or completed answers are retained. */
+export class TurnProgress {
+  private readonly listeners = new Set<(userId: string, conversationId: string, turnId?: string) => void>()
+  constructor(private readonly lookup: (id: string) => TurnState | undefined) {}
+
+  subscribe(userId: string, conversationId: string, turnId: string, wake: () => void) {
+    const listener = (owner: string, id: string, changedTurn?: string) => {
+      if (owner === userId && id === conversationId && (!changedTurn || changedTurn === turnId)) wake()
+    }
+    this.listeners.add(listener)
+    return () => this.listeners.delete(listener)
+  }
+
+  changed(userId: string, conversationId: string, turnId?: string) {
+    for (const listener of this.listeners) listener(userId, conversationId, turnId)
+  }
+
+  live(userId: string, conversationId: string, turnId: string): LiveProgress | undefined {
+    const turn = this.lookup(conversationId)
+    if (turn?.userId !== userId || turn.turnId !== turnId) return
+    return {
+      ...turn.stages.progress(), text: turn.partial, startedAt: turn.stages.startedAt,
+      costUsd: withRoleSpend(turn.usage ?? {}, turn.roleUsage).costUsd ?? null
+    }
+  }
+}
+
+export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
+  progress: TurnProgress
+  cancelActive(userId: string, conversationId: string, turnId: string): Promise<void>
+} {
   const listeners = new Set<(m: ServerMessage, ownerUserId: string) => void>()
   const turns = new Map<string, TurnState>()
   // Закрывает async-окно подготовки prompt/вложений до появления TurnState.
   const starting = new Map<string, AbortController | null>()
   type TurnIdentity = Pick<StartTurnRequest, 'userId' | 'conversationId' | 'messageId'>
   const admitting = new Set<TurnIdentity>()
-  const saving = new Map<string, TurnIdentity>()
+  const saving = new Map<string, TurnIdentity & { turn?: TurnState }>()
+  const progress = new TurnProgress(id => turns.get(id) ?? saving.get(id)?.turn)
   /** Public chat queues held only until the previous turn is settled: conversation → Core user and billed subject. */
   const accountingPaused = new Map<string, { userId: string; subject: string }>()
   // Короткое окно атомарной замены хода через «Отправить сейчас»: повторная
@@ -635,6 +668,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     if (m.t === 'claude.error' && m.conversationId && labEffects(m.conversationId))
       deps.onTurnError?.(ownerUserId, m.conversationId, m.message)
     if ('conversationId' in m && m.conversationId && labEffects(m.conversationId)?.liveReads) return
+    if (m.t === 'claude.queue' || m.t === 'claude.usage' || m.t === 'claude.error')
+      if (m.conversationId) progress.changed(ownerUserId, m.conversationId, m.t === 'claude.usage' ? turns.get(m.conversationId)?.turnId : undefined)
     for (const l of listeners) l(m, ownerUserId)
   }
 
@@ -897,6 +932,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
         await deps.db.chat.finishTurnSnapshot(conversationId, turnId, budget.attempt, variables.mask(after))
         if (monitoredMode !== undefined && conv?.sharedModeId)
           await recordStudioFailure(deps.db, conv.sharedModeId, String(monitoredMode), studioInputHash, after)
+      }, () => {
+        // A completed model still has an asynchronous answer write ahead of it.
+        if (turns.get(conversationId)?.turnId === turnId) progress.changed(userId, conversationId, turnId)
       })
     // Delegated clients cannot use the ordinary REST message mutation. Persist
     // their admitted text here so each turn has its own durable queue identity.
@@ -912,9 +950,11 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       broadcast({ t: 'claude.error', conversationId, message: 'message_not_found' }, userId)
       return
     }
+    const httpAnswer = req.reservedTurnId && !req.fromQueue && req.answerQuestionId
     const action = req.segments.length === 1 ? req.segments[0]?.text.trim() : undefined
     if (!saved && !req.answerWithModel && conv.assistantKind === 'make' && !req.fromQueue && !req.queueOnly && !req.delegation && req.messageId &&
         action && (stripMakeContext(action) === '/dismiss' || (req.answerQuestionId && action === CLOSE_FORM))) {
+      if (httpAnswer) return rejectStart('Ожидается ответ на вопрос.', false, 'invalid_answer')
       const question = await deps.db.chat.pendingUserInput(userId, conversationId)
       if (question && (!req.answerQuestionId || req.answerQuestionId === question.id) &&
           await deps.db.chat.answerPendingUserInput(userId, conversationId, question.id, req.messageId, true)) {
@@ -936,7 +976,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       return
     }
     if (backgroundStop && !turns.has(conversationId) && (!entitlements.userId || deps.accounting!.hasPendingUser(entitlements.userId))) {
-      if (saved || req.answerWithModel) return rejectStart(ACCOUNTING_PENDING_MESSAGE)
+      if (httpAnswer || saved || req.answerWithModel) return rejectStart(ACCOUNTING_PENDING_MESSAGE)
       // Another conversation can reserve this user after dispatchNext's check and
       // before this admission. Restore the extracted work without marking it failed.
       if (req.fromQueue && req.messageId) {
@@ -977,7 +1017,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     if (turns.has(conversationId) || starting.has(conversationId) || saving.has(conversationId)
         || (!req.fromQueue && queueStarting.has(conversationId)) || hasWaitingQueue) {
       if (isolation) throw Error('Lab conversation busy')
-      if (saved || req.answerWithModel) return rejectStart('В беседе уже идёт ход или есть очередь.')
+      if (httpAnswer || saved || req.answerWithModel) return rejectStart('В беседе уже идёт ход или есть очередь.')
       const messageId = req.messageId ?? await deps.db.chat.lastUserMessageId(userId, conversationId)
       if (!messageId) {
         broadcast({ t: 'claude.error', conversationId, message: 'Не удалось поставить вопрос в очередь.' }, userId)
@@ -1025,6 +1065,10 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     let answeredQuestion: Message | undefined
     try {
       const question = await deps.db.chat.pendingUserInput(userId, conversationId)
+      if (httpAnswer && !question) {
+        starting.delete(conversationId)
+        return rejectStart('Вопрос уже закрыт.', false, 'question_not_pending')
+      }
       if (question && (req.answerQuestionId !== question.id || !req.messageId ||
           !await deps.db.chat.answerPendingUserInput(userId, conversationId, question.id, req.messageId))) {
         if (req.fromQueue && req.messageId) await restoreQueuedTurn(req)
@@ -2204,11 +2248,13 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
     starting.delete(conversationId)
     activeTurn = turn
     turns.set(conversationId, turn)
+    progress.changed(userId, conversationId, turnId)
     const finish = (): void => {
       if (deps.siteTariffs && !req.servicePaid) settleSiteTurn(userId, turnId, budget.siteCost())
       turn.done = true
       releaseTurnTools(turn)
       if (turns.get(conversationId) === turn) turns.delete(conversationId)
+      if (!saving.has(conversationId)) progress.changed(userId, conversationId, turnId)
     }
     // Нативный CLI-режим plan глушит MCP-инструменты. Если есть машина,
     // запускаем CLI в default, но remote-мост получает ro=1 и отклоняет любые
@@ -2512,6 +2558,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           if (titleStream) delta = titleStream.push(delta)
           if (!delta) return
           turn.partial += delta
+          progress.changed(userId, conversationId, turnId)
           const visible = makeText ? makeText.live(delta) : delta
           if (visible) broadcast({ t: 'claude.token', conversationId, delta: visible }, userId)
         },
@@ -2550,7 +2597,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
             text = redact(text)
             turn.partial = redact(turn.partial)
           }
-          saving.set(conversationId, turn.source)
+          saving.set(conversationId, { ...turn.source, turn })
           finish()
           const roleAnswer = routing?.answer
           const answerProvider = roleAnswer?.request.provider ?? provider
@@ -2795,6 +2842,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
             await emitDone(finalText, await persist(finalText))
           }).finally(async () => {
             saving.delete(conversationId)
+            progress.changed(userId, conversationId, turnId)
             await dispatchNext(userId, conversationId)
           }))
         },
@@ -3508,6 +3556,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       stoppedSiteTurns.delete(turn.userId)
     }
     if (message && deps.chatModelApi && turn.handle.outcome) followStoppedCost(turn.userId, conversationId, turn.turnId, message.id, turn.handle.outcome.bind(turn.handle), turn.stages.budget, turn.stages.checkpointSaved())
+    progress.changed(turn.userId, conversationId)
     if (notify) broadcast(await clientEvent(deps.db, turn.userId, { t: 'claude.done', conversationId, text: turn.partial, meta, engine: turn.provider, ...(message ? { message } : {}) }), turn.userId)
     await dispatchNext(turn.userId, conversationId)
     return turn
@@ -3795,10 +3844,16 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
   }
 
   return {
+    progress,
     labRolesEnabled: !!(deps.rolesMode && deps.rolesExecute),
     start,
     resetThread,
     cancel,
+    async cancelActive(userId, conversationId, turnId) {
+      const current = turns.get(conversationId)
+      // No await between checking the identity and capturing the turn in cancelTurn.
+      if (current?.userId === userId && current.turnId === turnId) await cancelTurn(conversationId, true)
+    },
     editQueued,
     deleteQueued,
     reorderQueued,

@@ -302,6 +302,9 @@ export const REST = {
   adminSessionUntrust: (sid: string) => `/api/admin/sessions/${encodeURIComponent(sid)}/trust`,
   sessionPreview: '/api/session/preview',
   conversations: '/api/conversations',
+  conversationTurn: (id: string, turnId: string) => `/api/conversations/${encodeURIComponent(id)}/turns/${encodeURIComponent(turnId)}`,
+  cancelConversationTurn: (id: string, turnId: string) => `/api/conversations/${encodeURIComponent(id)}/turns/${encodeURIComponent(turnId)}/cancel`,
+  answerConversationTurn: (id: string, turnId: string) => `/api/conversations/${encodeURIComponent(id)}/turns/${encodeURIComponent(turnId)}/answer`,
   conversationTurns: (id: string) => `/api/conversations/${encodeURIComponent(id)}/turns`,
   conversationGroups: '/api/conversation-groups',
   conversationGroup: (id: string) => `/api/conversation-groups/${encodeURIComponent(id)}`,
@@ -858,12 +861,39 @@ export interface QueueControlState {
   approvalId?: string
 }
 
+export interface HttpTurnState {
+  conversationId: string
+  turnId: string
+  revision: string
+  status: 'queued' | 'running' | 'completed' | 'cancelled' | 'error'
+  stage: import('./turnStages').TurnStageKind | null
+  tools: Array<{
+    name: string | null
+    status: 'running' | import('./turnStages').TurnStageStatus
+    startedAt: number
+    durationMs: number | null
+  }>
+  text: string
+  startedAt: number | null
+  durationMs: number | null
+  costUsd: number | null
+  question: { messageId: string | null; questions: import('./questions').QuestionSpec[] } | null
+}
+
+export const HTTP_TURN_MAX_WAIT_MS = 30_000
+
 export interface HttpTurnRequest {
   text: string
   attachments?: string[]
   execTarget?: string | null
   answerQuestionId?: string
   queueOnly?: boolean
+}
+
+export interface HttpTurnAnswerRequest extends HttpTurnRequest {
+  /** The saved question.messageId from the addressed turn. */
+  answerQuestionId: string
+  queueOnly?: false
 }
 
 export interface HttpTurnReceipt {
