@@ -81,6 +81,7 @@ const shapes: Record<string, z.ZodRawShape> = {
   operator_note_save: { text: z.string().min(3).max(1000), kind: z.enum(['decision', 'permission', 'fact']).optional(), id: z.string().max(64).optional() },
   operator_note_delete: { id: z.string().max(64) },
   operator_machines: {},
+  operator_machine_update: { agentId: z.string().min(1).max(128).regex(/^[\w-]+$/) },
   operator_machine_select: { agentId: z.string().min(1).max(128).regex(/^[\p{L}\p{N}_ .-]+$/u) },
   operator_machine_exec: { command: z.string().min(1).max(20_000), agentId: z.string().min(1).max(128).regex(/^[\p{L}\p{N}_ .-]+$/u).optional(), timeoutSeconds: z.number().int().min(1).max(600).optional() },
   runner_status: {},

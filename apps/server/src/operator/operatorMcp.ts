@@ -142,6 +142,7 @@ export interface OperatorDeps {
     exec(agentId: string, command: string, timeoutMs: number, meta: { source: 'system'; userId: string; conversationId: string | null }): Promise<{ exitCode: number | null; output: string; timedOut: boolean }>
     canUse(userId: string, agentId: string, projectId: string): Promise<boolean>
     isOnline?(agentId: string): boolean
+    update?(userId: string, agentId: string): ReturnType<typeof import('../routes/agents.js').updateOwnedAgent>
   }
   /** Stands of one Make conversation as Make answers them: `GET /api/make/:id/stands` and the bound stand state. */
   makeStands?: (userId: string, conversationId: string) => Promise<{ list: unknown; bound: unknown }>
@@ -1159,6 +1160,20 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
   }, guarded('operator_machines', () => 'machines', async () => {
     const { conversation, machines } = await machineView()
     return reply({ conversationMachine: conversation?.execTarget ?? null, machines })
+  }))
+
+  server.registerTool('operator_machine_update', {
+    description: descriptionFor(server, 'builtin.tool.kb.operator_machine_update', 'Оператор: запустить обновление агента своей свободной машины по id из operator_machines. previousVersion — версия до запуска, newVersion — целевая версия. Запуск не подтверждает завершение установки.'),
+    inputSchema: { agentId: z.string().min(1).max(128).regex(/^[\w-]+$/) }
+  }, guarded('operator_machine_update', args => `update agent on ${String(args.agentId)}`, async args => {
+    const agentId = String(args.agentId)
+    if (!deps.machines?.update) return reply({ error: 'machines_unavailable' }, true)
+    const result = await deps.machines.update(actor.userId, agentId)
+    if ('status' in result) {
+      if (result.status === 404) return reply({ error: 'machine_not_available', hint: 'Обновлять можно только свои машины.' }, true)
+      return reply({ agentId, error: result.code ?? 'machine_update_failed', hint: result.error }, true)
+    }
+    return reply({ agentId, result: result.alreadyCurrent ? 'already_current' : 'started', ...result })
   }))
 
   server.registerTool('operator_machine_select', {

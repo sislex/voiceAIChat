@@ -96,11 +96,12 @@ export const OPERATOR_CAPABILITY_SET: ModeCapabilities = {
       "id": "machines",
       "title": "Машины",
       "when": "нужно выбрать машину, переключить беседу на машину или выполнить на ней команду",
-      "text": "operator_machines — все машины проекта и доступные пользователю: кто в сети, production — машина прода, releaseMachine — машина сборки выпусков, taskDefault — машина, на которой по умолчанию идут задачи и воркеры. Команду на любой из них выполняй operator_machine_exec с agentId из списка, не переключая беседу; operator_machine_select переключает машину беседы для следующих ходов. mcp__remote__bash идёт на машину беседы, а с параметром machine — на другую машину проекта; машину пользователя вне проекта он не достаёт, для неё только operator_machine_exec. Машина не в сети — назови это и предложи другую.",
+      "text": "operator_machines — все машины проекта и доступные пользователю: кто в сети, production — машина прода, releaseMachine — машина сборки выпусков, taskDefault — машина, на которой по умолчанию идут задачи и воркеры. Команду на любой из них выполняй operator_machine_exec с agentId из списка, не переключая беседу; operator_machine_select переключает машину беседы для следующих ходов. Обновляй агент своей свободной машины через operator_machine_update по agentId. mcp__remote__bash идёт на машину беседы, а с параметром machine — на другую машину проекта; машину пользователя вне проекта он не достаёт, для неё только operator_machine_exec. Машина не в сети — назови это и предложи другую.",
       "tools": [
         "operator_machines",
         "operator_machine_exec",
-        "operator_machine_select"
+        "operator_machine_select",
+        "operator_machine_update"
       ]
     },
     {
