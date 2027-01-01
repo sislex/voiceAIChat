@@ -278,12 +278,45 @@ function upload(conversationId: string | undefined, bearer = token, proto = 'htt
       dataBase64: Buffer.from('HTTP attachment contents').toString('base64') } })
 }
 
-it('delivers an HTTPS upload to the model and records its metadata exactly once', async () => {
+async function projectWithSharedMachine() {
+  const owner = 'machine-owner'
+  const project = await h.db.projects.createProject(owner, { name: 'Shared project' })
+  await h.db.projects.addStudioDemoMember(owner, project.id, h.U)
+  const machine = await h.db.machines.createAgent(owner, 'Shared')
+  await h.db.machines.setMachineSharedWithProject(owner, project.id, machine.id, true, 'read')
+  id = (await h.db.chat.createConversation(h.U, 'Project chat', null, project.id)).id
+  await h.db.chat.setConversationExecTarget(h.U, id, null, undefined, undefined, 'claude', 'haiku')
+  vi.spyOn(h.agentRegistry, 'isOnline').mockImplementation(agentId => agentId === machine.id)
+  return machine
+}
+
+it('rejects an explicit non-owned upload target even in a shared project', async () => {
+  const machine = await projectWithSharedMachine()
+  const write = vi.spyOn(h.agentRegistry, 'fsWrite')
+  const response = await h.inj({ method: 'POST', url: REST.uploads,
+    payload: { conversationId: id, agentId: machine.id, name: 'note.txt', dataBase64: 'YWJj' } })
+  expect(response.statusCode).toBe(404)
+  expect(response.json()).toEqual({ error: 'machine not found' })
+  expect(write).not.toHaveBeenCalled()
+  expect(await h.db.machines.canUseAgent(h.U, machine.id)).toBe(false)
+})
+
+it.each(['personal', 'project'])('delivers a server upload in a %s chat and records its metadata exactly once', async kind => {
+  const machine = kind === 'project' ? await projectWithSharedMachine() : null
+  const write = vi.spyOn(h.agentRegistry, 'fsWrite')
+  if (machine) {
+    expect(await h.db.machines.listAgents(h.U)).toEqual([])
+    expect(await h.db.chat.resolveConversationMachine(h.U, id)).toMatchObject({ agentId: machine.id, source: 'fallback' })
+  }
   await h.db.chat.setConversationAssistantMode(h.U, id, 'chat')
   await h.db.chat.setConversationProcessing(h.U, id, 'normal')
   const response = await upload(id)
   expect(response.statusCode, response.body).toBe(200)
   const file = response.json()
+  expect(file.agentId).toBeUndefined()
+  expect(await readFile(file.path, 'utf8')).toBe('HTTP attachment contents')
+  expect(write).not.toHaveBeenCalled()
+  if (machine) expect(await h.db.machines.canUseAgent(h.U, machine.id)).toBe(false)
   const body = { text: 'Read this', attachments: [file.id] }
   const accepted = await post('file', body)
   expect(accepted.statusCode, accepted.body).toBe(202)

@@ -4,7 +4,7 @@ import { vpnMachineView, type MachineVpnView } from './vpn/telemetry.js'
 // (а через его порты — канбан и Make) — потребитель. Вызовы идут RPC и потоковым exec к процессу машин;
 // обратно к ядру — одна шина событий на постоянном WebSocket: снимки машин и PTY-сессий для синхронных
 // чтений из зеркала, события PTY, кадры владельцам (журнал команд, watchdog), запросы авторизации тоннелей.
-import type { ServerMessage } from '@voicechat/shared'
+import type { CameraDiagnostics, ServerMessage } from '@voicechat/shared'
 import type { AgentImageHost, AgentPolicy, AgentTelemetry, PtyContext } from '@sislexa/agent-contracts'
 import type { MachineCommandReport, MachinesService, PtyEvent } from './service.js'
 
@@ -55,7 +55,7 @@ export const MACHINES_RPC_METHODS = [
 export type MachinesRpcMethod = (typeof MACHINES_RPC_METHODS)[number]
 
 /** Ошибка RPC несёт код файловой операции, чтобы потребитель восстановил `AgentFsError` (`ENOENT` и т. п.). */
-export interface MachinesRpcErrorBody { error: string; code?: string }
+export interface MachinesRpcErrorBody extends CameraDiagnostics { error: string; code?: string }
 
 /** Снимок машин из порта (у процесса машин — из реестра). */
 export function machineStates(machines: Pick<MachinesService, 'onlineIds' | 'nameOf' | 'versionOf' | 'platformOf' | 'policyOf' | 'healthOf' | 'telemetryOf' | 'imageHostOf'>): MachineState[] {

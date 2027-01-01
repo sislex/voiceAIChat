@@ -17,8 +17,10 @@ const summary = z.object({
   ]), sha: z.string().regex(/^(?:[a-f0-9]{40})?$/)
 })
 
-async function allowed(db: VoiceChatDb, actor: Actor) {
-  const user = await db.identity.getUser(actor.userId)
+type CurrentUser = NonNullable<Awaited<ReturnType<VoiceChatDb['identity']['getUser']>>>
+
+async function allowed(db: VoiceChatDb, actor: Actor, currentUser?: CurrentUser) {
+  const user = currentUser ?? await db.identity.getUser(actor.userId)
   return user && !user.blocked && !user.mustChangePassword && user.role === 'admin'
     && await db.projects.isProjectOwner(actor.userId, actor.projectId)
 }
@@ -136,8 +138,12 @@ export function registerReleaseTools(server: McpServer, db: VoiceChatDb | undefi
     description: descriptionFor(server, 'builtin.tool.kb.release_status', 'Проверить состояние подготовки или деплоя по ID в текущем проекте.'),
     inputSchema: { releaseId: id }
   }, ({ releaseId }) => run('status', releaseId))
-  server.registerTool('release_deploy', {
+  const deploy = server.registerTool('release_deploy', {
     description: descriptionFor(server, 'builtin.tool.kb.release_deploy', 'После явного согласия на выбранный релиз передать ready-подготовку в Release Center. Вернёт ID деплоя.'),
     inputSchema: { releaseId: id, confirmationCode: confirmCode }
   }, ({ releaseId, confirmationCode }) => run('deploy', releaseId, { confirmationCode }))
+
+  // Availability depends on the turn and actor, never on a particular release's readiness.
+  return (user: CurrentUser) => !!(deploy?.enabled && bridge && db && entry?.projectId && !entry.coreReadOnly)
+    && allowed(db, { userId: entry.userId, projectId: entry.projectId }, user)
 }

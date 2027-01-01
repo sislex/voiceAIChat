@@ -237,6 +237,34 @@ describe('kbMcp — инструменты базы знаний', () => {
     expect(send).not.toHaveBeenCalled()
   })
 
+  it('redirects deploy_prod without looking up a release or triggering either deployment', async () => {
+    const { id: projectId } = await db.projects.createProject(U, { name: 'Release' })
+    kbToolBroker.register(TURN, { userId: U, conversationId: convId, projectId, turnId: 't1' })
+    const send = vi.fn()
+    await makeApp(stubKb(), undefined, new ReleaseBridge(db, 'http://kanban', send))
+    const result = await call('deploy_prod')
+    expect(result.isError).toBe(true)
+    expect(JSON.parse(result.text)).toMatchObject({
+      error: { code: 'release_deploy_required', message: expect.stringContaining('release_deploy') }
+    })
+    expect(triggerDeploy).not.toHaveBeenCalled()
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it.each(['no project', 'not owner', 'password change'])('keeps the admin fallback with a bridge but %s', async reason => {
+    const { id } = await db.projects.createProject(U, { name: 'Release' })
+    const projectId = reason === 'no project' ? null : reason === 'not owner' ? 'other' : id
+    kbToolBroker.register(TURN, { userId: U, conversationId: convId, projectId, turnId: 't1' })
+    if (reason === 'password change') {
+      const user = await db.identity.getUser(U)
+      vi.spyOn(db.identity, 'getUser').mockResolvedValue({ ...user!, mustChangePassword: true })
+    }
+    await makeApp(stubKb(), undefined, new ReleaseBridge(db, 'http://kanban', vi.fn()))
+    expect((await call('release_deploy', { releaseId: 'r1' })).isError).toBe(true)
+    expect(JSON.parse((await call('deploy_prod')).text)).toMatchObject({ status: 'accepted' })
+    expect(triggerDeploy).toHaveBeenCalledOnce()
+  })
+
   it('deploy_prod запускает host-side DeployTrigger для актуального admin и возвращает accepted', async () => {
     await makeApp()
     const result = await call('deploy_prod')

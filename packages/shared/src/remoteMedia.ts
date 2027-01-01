@@ -1,5 +1,5 @@
 export interface RemoteMediaPolicy { camera: boolean; microphone: boolean; speaker: boolean }
-export const MEDIA_ERROR_CODES = ['permission_pending', 'permission_denied', 'device_missing', 'browser_missing', 'camera_no_frames', 'media_failed'] as const
+export const MEDIA_ERROR_CODES = ['permission_pending', 'permission_denied', 'device_missing', 'browser_missing', 'camera_no_frames', 'camera_busy', 'media_failed'] as const
 export type RemoteMediaErrorCode = typeof MEDIA_ERROR_CODES[number]
 export function isMediaErrorCode(value: unknown): value is RemoteMediaErrorCode {
   return typeof value === 'string' && (MEDIA_ERROR_CODES as readonly string[]).includes(value)
@@ -48,9 +48,20 @@ export type RemoteMediaCommand = {
 }[RemoteMediaMethod]
 export type RemoteMediaRequest = RemoteMediaCommand & { requestId: string }
 export type RemoteMediaResult = RemoteMediaRpc[RemoteMediaMethod][1]
+export const CAMERA_STAGES = ['camera_open', 'frame_read'] as const
+export const CAMERA_BROWSER_ERRORS = [
+  'NotReadableError', 'AbortError', 'NotAllowedError', 'PermissionDeniedError',
+  'SecurityError', 'NotFoundError', 'DevicesNotFoundError', 'OverconstrainedError', 'TrackStartError',
+  'InvalidStateError', 'NotSupportedError', 'OperationError', 'UnknownError', 'TimeoutError',
+  'NotAvailableError', 'TypeError', 'RangeError', 'Error'
+] as const
+export interface CameraDiagnostics {
+  stage?: typeof CAMERA_STAGES[number]
+  browserError?: typeof CAMERA_BROWSER_ERRORS[number]
+}
 export type RemoteMediaResponse = { t: 'media.result'; requestId: string } & (
   | { ok: true; result: RemoteMediaResult }
-  | { ok: false; error: string; code?: RemoteMediaErrorCode }
+  | ({ ok: false; error: string; code?: RemoteMediaErrorCode } & CameraDiagnostics)
 )
 
 export function allowsRemoteMedia(policy: RemoteMediaPolicy | undefined, method: RemoteMediaMethod): boolean {

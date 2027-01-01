@@ -1925,11 +1925,13 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
       if (managed && requestedAgentId && requestedAgentId !== managed.binding.machineId) {
         return reply.code(409).send({ error: 'Разговор привязан к другой машине хранения' }) as never
       }
-      const writeAgentId = managed?.binding.machineId ?? agentId
+      let writeAgentId = managed?.binding.machineId ?? agentId
+      if (writeAgentId && !(await db.machines.listAgents(userId)).some((agent) => agent.id === writeAgentId)) {
+        if (managed || requestedAgentId) return reply.code(404).send({ error: 'machine not found' }) as never
+        // A project execution target does not grant upload access. Store the file on the server.
+        writeAgentId = undefined
+      }
       if (writeAgentId) {
-        if (!(await db.machines.listAgents(userId)).some((agent) => agent.id === writeAgentId)) {
-          return reply.code(404).send({ error: 'machine not found' }) as never
-        }
         try {
           const root = managed ? managed.storage.rootPath : (await agentRegistry.fsList(writeAgentId, '')).root
           const directory = managed?.attachments ?? machineUploadDir(root)
