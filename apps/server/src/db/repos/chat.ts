@@ -1864,6 +1864,18 @@ export class ChatRepo extends BaseRepo {
     }]))
   }
 
+  async hasQueuedTurnOrAnswer(userId: string, conversationId: string, messageId: string): Promise<boolean> {
+    if (!(await this.ownsConversation(userId, conversationId))) return false
+    // Older answers only have the branch parent. Retry deselects all answer siblings.
+    const source = this.sql.engine === 'postgres' ? "meta::jsonb->>'sourceMessageId'" : "json_extract(meta, '$.sourceMessageId')"
+    return !!await this.sql.get(`SELECT 1 FROM conversation_turn_queue
+      WHERE conversation_id = ? AND message_id = ?
+      UNION ALL SELECT 1 FROM messages
+      WHERE conversation_id = ? AND role = 'ai' AND state IN ('published','branched')
+        AND branch_selected = 1 AND COALESCE(${source}, parent_message_id) = ?
+      LIMIT 1`, [conversationId, messageId, conversationId, messageId])
+  }
+
   async hasMessage(userId: string, conversationId: string, messageId: string): Promise<boolean> {
     if (!(await this.ownsConversation(userId, conversationId))) return false
     return (await this.sql.get(`SELECT 1 FROM messages WHERE id = ? AND conversation_id = ?`, [messageId, conversationId])) !== undefined

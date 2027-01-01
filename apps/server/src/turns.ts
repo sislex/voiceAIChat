@@ -605,7 +605,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
   const turns = new Map<string, TurnState>()
   // Закрывает async-окно подготовки prompt/вложений до появления TurnState.
   const starting = new Map<string, AbortController | null>()
-  const saving = new Set<string>()
+  type TurnIdentity = Pick<StartTurnRequest, 'userId' | 'conversationId' | 'messageId'>
+  const admitting = new Set<TurnIdentity>()
+  const saving = new Map<string, TurnIdentity>()
   /** Public chat queues held only until the previous turn is settled: conversation → Core user and billed subject. */
   const accountingPaused = new Map<string, { userId: string; subject: string }>()
   // Короткое окно атомарной замены хода через «Отправить сейчас»: повторная
@@ -698,8 +700,22 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
   }
   const checkingLimits = new Map<string,StartTurnRequest>()
   async function start(req: StartTurnRequest): Promise<void> {
-    try { await startChecked(req) }
-    finally { if (checkingLimits.get(req.userId)===req) checkingLimits.delete(req.userId) }
+    const { userId, conversationId, messageId } = req
+    const delivery = messageId && !req.fromQueue && !req.labRun && !req.answerWithModel && !req.runPlan
+    const same = (other?: TurnIdentity) => other?.userId === userId &&
+      other.conversationId === conversationId && other.messageId === messageId
+    const inFlight = () => same(turns.get(conversationId)?.source) || same(saving.get(conversationId)) ||
+      same(queueStarting.get(conversationId))
+    // Reserve before the first await, including when two sockets deliver the same frame.
+    if (delivery && (inFlight() || [...admitting].some(same))) return
+    admitting.add(req)
+    try {
+      if (delivery && (await deps.db.chat.hasQueuedTurnOrAnswer(userId, conversationId, messageId) || inFlight())) return
+      await startChecked(req)
+    } finally {
+      admitting.delete(req)
+      if (checkingLimits.get(userId) === req) checkingLimits.delete(userId)
+    }
   }
   async function startChecked(req: StartTurnRequest): Promise<void> {
     const lockOwner = req
@@ -2523,7 +2539,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
             text = redact(text)
             turn.partial = redact(turn.partial)
           }
-          saving.add(conversationId)
+          saving.set(conversationId, turn.source)
           finish()
           const roleAnswer = routing?.answer
           const answerProvider = roleAnswer?.request.provider ?? provider
@@ -2579,7 +2595,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           if (routing) Object.assign(merged, roleMeta(routing, req.messageId))
           if (planForecast) merged.planForecast = planForecast
           if (dispatch) merged.dispatch = dispatch
-          if (req.answerWithModel) merged.sourceMessageId = req.messageId
+          if (req.messageId) merged.sourceMessageId = req.messageId
           merged = variables.mask(merged)
           stages.close(routing?.planRun?.status === 'cancelled' ? 'cancelled' : 'completed', originalText, merged, undefined, text.trim() ? text : turn.partial)
           // Keep the main stage and its snapshot exclusive of the role calls.
@@ -2813,7 +2829,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           // A conversation deleted while its turn was failing rejects every queue write below. This
           // handler is called without an awaiting caller, so an escaping rejection would terminate
           // the whole server process: report the failure and keep the other conversations running.
-          if (delayRetry) saving.add(conversationId)
+          if (delayRetry) saving.set(conversationId, turn.source)
           try {
           if (lostThread || (retry && threadId && !busy)) await deps.db.chat.setClaudeSession(userId, conversationId, null)
           if (retry && (isolation || !req.messageId)) {
@@ -3358,7 +3374,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
 
   const dispatching = new Set<string>()
   const dispatchAgain = new Set<string>()
-  const queueStarting = new Set<string>()
+  const queueStarting = new Map<string, TurnIdentity>()
   async function dispatchNext(userId: string, conversationId: string, approvedId?: string, answerQuestion = false): Promise<void> {
     if (queueStarting.has(conversationId)) return
     if (dispatching.has(conversationId)) {
@@ -3404,12 +3420,12 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       return
     }
     const next = await deps.db.chat.takeQueuedTurn(userId, conversationId, approvedId)
-    if (next && preferences.waiting) await deps.db.chat.setQueuePreferences(userId, conversationId, preferences.autoSend, false)
     if (!next) { await emitQueue(userId, conversationId); return }
     // Reserve admission across asynchronous access checks so another approval cannot take a second item.
-    queueStarting.add(conversationId)
+    queueStarting.set(conversationId, { userId, conversationId, messageId: next.messageId })
     queueMicrotask(() => track((async () => {
       try {
+        if (preferences.waiting) await deps.db.chat.setQueuePreferences(userId, conversationId, preferences.autoSend, false)
         await emitQueue(userId, conversationId, next.message)
         await start({ userId, conversationId, messageId: next.messageId, ...next.payload, fromQueue: true,
           ...(question && answerQuestion ? { answerQuestionId: question.id } : {}) })
@@ -3790,7 +3806,11 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
       return () => listeners.delete(listener)
     },
     active(userId) {
-      return [...turns]
+      const pending = new Set<string>()
+      for (const request of [...admitting, ...queueStarting.values(), ...saving.values()]) {
+        if (request.userId === userId && !turns.has(request.conversationId)) pending.add(request.conversationId)
+      }
+      const running: ActiveTurn[] = [...turns]
         .filter(([, t]) => t.userId === userId)
         .map(([conversationId, t]) => ({
           conversationId,
@@ -3802,6 +3822,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager {
           ...(t.activity.length ? { activity: liveActivity(t.activity) } : {}),
           ...(t.usage ? { usage: t.usage } : {})
         }))
+      return running.concat([...pending].map(conversationId => ({ conversationId, partial: '' })))
     }
   }
 }

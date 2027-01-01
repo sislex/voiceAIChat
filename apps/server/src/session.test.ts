@@ -3,6 +3,7 @@ import { WebSocket } from 'ws'
 import type { AddressInfo } from 'node:net'
 import type { FastifyInstance } from 'fastify'
 import { buildServer } from './server.js'
+import * as turnModule from './turns.js'
 import { loadConfig } from './config.js'
 import { VoiceChatDb } from './db/database.js'
 import { signToken } from "@sislexa/identity/server/users/accounts"
@@ -444,6 +445,48 @@ describe('WS: auth status', () => {
     const { ws: second, message: reconnectSnapshot } = await connectWithAuth()
     expect(reconnectSnapshot.status.claude.loggedIn).toBe(true)
     second.close()
+  })
+})
+
+describe('WS: chat receipts', () => {
+  let release!: () => void
+  const blocked = new Promise<undefined>(resolve => { release = () => resolve(undefined) })
+  const check = vi.fn(() => blocked)
+  beforeAll(async () => {
+    const create = turnModule.createTurnManager
+    const factory = vi.spyOn(turnModule, 'createTurnManager').mockImplementationOnce(deps =>
+      create({ ...deps, checkChatLimits: check }))
+    try { await startShared() } finally { factory.mockRestore() }
+  })
+  afterAll(stopShared)
+
+  it('acknowledges each delivery before preparation completes and restores the pending turn on reconnect', async () => {
+    const { id: conversationId } = await db.chat.createConversation(U, 'receipts')
+    const { id: messageId } = await db.chat.addMessage(U, conversationId, 'u1', 'Hello', '10:00')
+    const ws = await connectReady()
+    let second: WebSocket | undefined
+    try {
+      const send = async () => {
+        const receipt = waitForFrame(ws, frame => frame.t === 'claude.accepted', 3000)
+        ws.send(JSON.stringify({ t: 'claude.send', conversationId, messageId, segments: [{ speakerId: 1, text: 'Hello' }] }))
+        expect(await receipt).toEqual({ t: 'claude.accepted', conversationId, messageId })
+      }
+      await send()
+      await vi.waitFor(() => expect(check).toHaveBeenCalledTimes(1))
+      await send()
+      expect(check).toHaveBeenCalledTimes(1)
+      ws.close()
+      second = new WebSocket(`ws://127.0.0.1:${port}/ws?token=${TOKEN}`)
+      const snapshot = await waitForFrame(second, frame => frame.t === 'claude.active')
+      expect(snapshot.turns).toContainEqual({ conversationId, partial: '' })
+      const done = waitForFrame(second, frame => frame.t === 'claude.done' && frame.conversationId === conversationId)
+      release()
+      await done
+    } finally {
+      release()
+      ws.close()
+      second?.close()
+    }
   })
 })
 

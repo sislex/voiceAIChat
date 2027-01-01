@@ -989,6 +989,8 @@ export type ServerMessage =
   | { t: 'stt.partial'; update: SttUpdate }
   | { t: 'stt.final'; update: SttUpdate }
   | { t: 'stt.error'; message: string; code?: string; retryable?: boolean }
+  /** Receipt on the sending socket, before admission or preparation. */
+  | { t: 'claude.accepted'; conversationId: string; messageId: string }
   /** Ход стартовал: движок/модель/машина известны сразу, а не только в claude.done. */
   | ({ t: 'claude.start'; conversationId: string } & TurnTarget)
   /** Full execution snapshot on every plan change. */
@@ -1164,6 +1166,7 @@ export const SERVER_MESSAGE_TYPES: ServerMessageType[] = [
   'stt.partial',
   'stt.final',
   'stt.error',
+  'claude.accepted',
   'claude.start',
   'claude.plan',
   'claude.token',

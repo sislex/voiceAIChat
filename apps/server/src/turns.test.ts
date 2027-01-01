@@ -882,8 +882,8 @@ describe('turns: claude.start', () => {
       await turns.start({ userId: U, conversationId: conv.id, segments: [{ speakerId: 1, text: 'привет' }] })
     })
     expect(starts).toEqual([expect.objectContaining({ t: 'claude.start', conversationId: conv.id, provider: 'codex', model: 'gpt-6.1-sol', execTarget: null })])
-    expect(turns.active(U)).toEqual([])
     await turns.idle()
+    expect(turns.active(U)).toEqual([])
     db.close()
   })
 })
@@ -2003,8 +2003,8 @@ describe('turns: остановка сервера (flushInterrupted)', () => {
 
     await turns.start({ userId: U, conversationId: conv.id, segments: [{ speakerId: 1, text: 'нарисуй' }] })
 
-    // Ход уже не активен, но в БД его ещё нет (сохранение висит на перекладке).
-    expect(turns.active(U)).toHaveLength(0)
+    // Reconnect must still see the turn while image persistence is blocked.
+    expect(turns.active(U)).toEqual([{ conversationId: conv.id, partial: '' }])
     expect((await db.chat.listMessages(U, conv.id)).some((m) => m.role === 'ai')).toBe(false)
 
     // Остановка сервера: аварийно сохраняем готовый ответ целиком, без interrupted.
@@ -2126,8 +2126,8 @@ describe('turns: conversation history MCP', () => {
     onTestFinished(() => { vi.unstubAllEnvs() })
     const db = await freshDb(); const conversation = await db.chat.createConversation(U, 'Roles')
     for (let index = 1; index <= 40; index++) await db.chat.addMessage(U, conversation.id, index % 2 ? 'u1' : 'ai', `message ${index}.`, '10:00')
-    const ask = await db.chat.addMessage(U, conversation.id, 'u1', 'continue', '10:01')
     const prompt = async (roles: boolean, history = true) => {
+      const ask = await db.chat.addMessage(U, conversation.id, 'u1', 'continue', '10:01')
       await db.chat.setConversationProcessing(U, conversation.id, roles ? 'roles' : 'normal')
       const rec = recorder()
       const turns = createTurnManager({ db, claude: rec.client, rolesMode: true, ...(history ? { historyMcpBaseUrl: HISTORY_MCP, historyTool: broker() } : {}) })
@@ -2507,6 +2507,7 @@ describe('turns: MCP-инструменты базы знаний и режим�
         expect(turns.active(U)).toHaveLength(1)
         expect(cancel).not.toHaveBeenCalled()
         await stream!.onDone('Ответ')
+        await turns.idle()
       }
       expect(tool.live()).toEqual([])
       expect(turns.active(U)).toEqual([])
@@ -3944,6 +3945,34 @@ describe('turns: управляемая персистентная очеред�
     db.close()
   })
 
+  it('runs one turn across concurrent delivery, execution, saving and replay, then permits branch retry', async () => {
+    const db = await freshDb()
+    try {
+      const { id: conversationId } = await db.chat.createConversation(U, 'redelivery')
+      const msg = await db.chat.addMessage(U, conversationId, 'u1', 'Hello', '10:00')
+      const llm = controlled()
+      const turns = createTurnManager({ db, claude: llm.client, chatModelApi: true })
+      const send = () => turns.start({ userId: U, conversationId, messageId: msg.id, segments: [{ speakerId: 1, text: msg.text }] })
+      await Promise.all([send(), send()])
+      await send()
+      expect(llm.requests).toHaveLength(1)
+      expect(await db.chat.listQueuedTurns(U, conversationId)).toEqual([])
+      const saving = llm.handlers[0]!.onDone('First')
+      await send()
+      await saving
+      await turns.idle()
+      await send()
+      expect(llm.requests).toHaveLength(1)
+      expect(turns.active(U)).toEqual([])
+      const answer = (await db.chat.listMessages(U, conversationId)).find(m => m.role === 'ai')!
+      await db.chat.branchMessage(U, conversationId, answer.id, 'retry')
+      await send()
+      expect(llm.requests).toHaveLength(2)
+      await llm.handlers[1]!.onDone('Second')
+      await turns.idle()
+    } finally { await db.close() }
+  })
+
   it('a cold start ends at the message of its turn, not at a message queued behind it', async () => {
     const db = await freshDb()
     const conversation = await db.chat.createConversation(U, 'queued-behind')
@@ -3959,6 +3988,18 @@ describe('turns: управляемая персистентная очеред�
     expect(llm.requests[0]?.prompt).not.toContain('очередь')
     await llm.handlers[0]!.onDone('Лес шумит.')
     await turns.idle()
+    // The later message is the branch leaf, but the answer belongs to the first one.
+    const reconnected = createTurnManager({ db, claude: llm.client, chatModelApi: true })
+    const events: string[] = []
+    reconnected.subscribe(frame => events.push(frame.t))
+    const send = (messageId: string) => reconnected.start({ userId: U, conversationId: conversation.id, messageId,
+      segments: [{ speakerId: 1, text: first.text }] })
+    await send(first.id)
+    expect(llm.requests).toHaveLength(1)
+    await db.chat.enqueueTurn(U, conversation.id, queued.id, { segments: [{ speakerId: 1, text: queued.text }] })
+    await send(queued.id)
+    expect(events).toEqual([])
+    expect(await db.chat.listQueuedTurns(U, conversation.id)).toHaveLength(1)
     db.close()
   })
 
