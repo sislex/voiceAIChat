@@ -1,5 +1,7 @@
+import { get as httpGet } from 'node:http'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { REST, type LlmClient } from '@voicechat/shared'
+import { TurnProgress } from '../turns.js'
 import { setupRestHarness } from './restHarness.js'
 
 const send = vi.fn<LlmClient['send']>(() => ({ cancel() {} }))
@@ -113,4 +115,117 @@ it('enforces TLS, token scopes, ownership and input checks before writing', asyn
   id = (await h.db.chat.createConversation('other')).id
   expect((await post('a')).statusCode).toBe(404)
   expect(send).not.toHaveBeenCalled()
+})
+
+function get(turnId: string, query = '', bearer = token, proto = 'https', remoteAddress = '127.0.0.1') {
+  return h.app.inject({ method: 'GET', url: REST.conversationTurn(id, turnId) + query, remoteAddress,
+    headers: { authorization: 'Bearer ' + bearer, 'x-forwarded-proto': proto } })
+}
+
+async function startTurn() {
+  const result = await post('start')
+  expect(result.statusCode, result.body).toBe(202)
+  return { turnId: result.json().turnId as string, handlers: send.mock.calls[0]![1] }
+}
+
+it('reads live tools, partial text and spend, then the saved answer and its question', async () => {
+  const { turnId, handlers } = await startTurn()
+  await handlers.onDelta('Working on the answer.\n')
+  const usage = { inputTokens: 10, outputTokens: 5, costUsd: 0.02 }
+  handlers.onUsage?.(usage)
+  handlers.onActivity?.({ kind: 'tool_use', tool: 'Read', toolUseId: 'abc', raw: 'private', summary: 'Read' })
+  const live = await get(turnId)
+  expect(live.statusCode, live.body).toBe(200)
+  const tool = { name: 'Read', status: 'running', startedAt: expect.any(Number), durationMs: null }
+  expect(live.json()).toEqual({
+    conversationId: id, turnId, revision: expect.stringMatching(/^[a-f0-9]{64}$/), status: 'running',
+    stage: 'tool', tools: [tool], text: 'Working on the answer.\n', costUsd: 0.02,
+    startedAt: expect.any(Number), durationMs: expect.any(Number), question: null
+  })
+  handlers.onActivity?.({ kind: 'tool_result', toolUseId: 'abc', raw: '{}', summary: 'Read', detail: 'done' })
+  const questions = [{ q: 'Continue?', options: ['Yes', 'No'] }]
+  const text = 'Choose\n\n```questions\n' + JSON.stringify(questions) + '\n```'
+  await handlers.onDelta('\n' + text + '\n')
+  expect((await get(turnId)).json().question).toEqual({ messageId: null, questions })
+  await handlers.onDone(text, { costUsd: 0.05, durationMs: 200 })
+  const answer = (await h.db.chat.listMessages(h.U, id)).at(-1)!
+  const done = (await get(turnId)).json()
+  expect(done).toEqual({
+    conversationId: id, turnId, revision: expect.not.stringMatching(live.json().revision), status: 'completed',
+    stage: 'model', tools: [{ ...tool, status: 'completed', durationMs: expect.any(Number) }],
+    text, costUsd: 0.05, startedAt: live.json().startedAt, durationMs: 200,
+    question: { messageId: answer.id, questions }
+  })
+  expect((await get(turnId, '?after=' + done.revision + '&waitMs=30000')).json()).toEqual(done)
+})
+
+it('wakes on a partial answer and completion and releases every subscription', async () => {
+  const { turnId, handlers } = await startTurn()
+  const subscribe = vi.spyOn(TurnProgress.prototype, 'subscribe')
+  const initial = (await get(turnId)).json()
+  const wait = (after: string, ms = 10000) => get(turnId, '?after=' + after + '&waitMs=' + ms).then(r => r.json())
+  try {
+    const pending = wait(initial.revision)
+    await vi.waitFor(() => expect(subscribe).toHaveBeenCalledTimes(1))
+    await handlers.onDelta('A partial answer.\n')
+    const partial = await pending
+    expect(partial.text).toBe('A partial answer.\n')
+    expect(partial.revision).not.toBe(initial.revision)
+    const start = Date.now()
+    expect((await wait(partial.revision, 40)).revision).toBe(partial.revision)
+    expect(Date.now() - start).toBeGreaterThanOrEqual(35)
+    const count = subscribe.mock.calls.length
+    const complete = wait(partial.revision)
+    await vi.waitFor(() => expect(subscribe.mock.calls.length).toBeGreaterThan(count))
+    await handlers.onDone('Final')
+    expect(await complete).toMatchObject({ status: 'completed', text: 'Final' })
+    for (const result of subscribe.mock.results) expect(result.value()).toBe(false)
+  } finally { subscribe.mockRestore() }
+})
+
+it('releases the waiter when a real client disconnects without stopping the turn', async () => {
+  const { turnId, handlers } = await startTurn()
+  const { revision } = (await get(turnId)).json()
+  const origin = await h.app.listen({ port: 0, host: '127.0.0.1' })
+  const request = httpGet(origin + REST.conversationTurn(id, turnId) + '?after=' + revision + '&waitMs=30000', {
+    headers: { authorization: 'Bearer ' + token, 'x-forwarded-proto': 'https' }
+  })
+  request.on('error', () => { /* Expected socket reset on destroy. */ })
+  const released = vi.fn()
+  const original = TurnProgress.prototype.subscribe
+  const subscribe = vi.spyOn(TurnProgress.prototype, 'subscribe').mockImplementation(function (this: TurnProgress, ...args) {
+    const remove = original.apply(this, args)
+    return () => { released(); return remove() }
+  })
+  try {
+    await vi.waitFor(() => expect(subscribe).toHaveBeenCalledOnce())
+    request.destroy()
+    await vi.waitFor(() => expect(released).toHaveBeenCalledOnce())
+    expect((await get(turnId)).json().status).toBe('running')
+  } finally {
+    request.destroy()
+    subscribe.mockRestore()
+    await handlers.onDone('OK')
+  }
+})
+
+it('scopes HTTPS reads and validates wait bounds and conversation identity', async () => {
+  const { turnId, handlers } = await startTurn()
+  const queued = (await post('next')).json()
+  expect((await get(queued.turnId)).json().status).toBe('queued')
+  expect((await get(turnId, '', await issue('read'))).statusCode).toBe(200)
+  expect((await get(turnId, '', await issue('models'))).statusCode).toBe(403)
+  expect((await get(turnId, '', token, 'http')).statusCode).toBe(403)
+  expect((await get(turnId, '', token, 'https', '192.0.2.1')).statusCode).toBe(403)
+  for (const query of ['?waitMs=1', '?after=bad', '?waitMs=-1', '?after=' + 'a'.repeat(64) + '&waitMs=30001'])
+    expect((await get(turnId, query)).statusCode).toBe(400)
+  expect((await get('unknown')).statusCode).toBe(404)
+  await handlers.onDone('First')
+  await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2))
+  expect((await get(queued.turnId)).json().status).toBe('running')
+  await send.mock.calls[1]![1].onDone('Second')
+  id = (await h.db.chat.createConversation(h.U)).id
+  expect((await get(turnId)).statusCode).toBe(404)
+  id = (await h.db.chat.createConversation('other')).id
+  expect((await get(turnId)).statusCode).toBe(404)
 })

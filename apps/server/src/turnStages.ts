@@ -20,7 +20,13 @@ export class TurnStages {
   private finalUsage?: TurnMeta
   private ordinal = 0
   private readonly calls: ClaimTool[] = []
-  private readonly startedAt: number
+  readonly startedAt: number
+  private readonly running = new Map<number, TurnStageKind>()
+  private readonly tools: import('@voicechat/shared').HttpTurnState['tools'] = []
+
+  progress() {
+    return { stage: [...this.running.values()].at(-1) ?? null, tools: this.tools.map(tool => ({ ...tool })) }
+  }
   private readonly pending = new Map<number, { id?: string; parent?: Observation; observation: Observation }>()
   private current?: Observation
   private summaryCount = 0
@@ -34,18 +40,23 @@ export class TurnStages {
     private readonly providerOf: (client: LlmClient) => string | null = () => null,
     private readonly checkpoint?: (usage?: TurnMeta) => Promise<void>,
     readonly budget?: TurnBudget,
-    private readonly onClosed?: (usage?: TurnMeta) => Promise<void>
+    private readonly onClosed?: (usage?: TurnMeta) => Promise<void>,
+    private readonly changed?: () => void
   ) {
     this.startedAt = budget?.startedAt ?? now()
   }
 
-  begin(kind: TurnStageKind, stageId: string = kind, attempt = 1) {
+  begin(kind: TurnStageKind, stageId: string = kind, attempt = 1, toolName: string | null = null) {
     const row: TurnStage = {
       conversationId: this.conversationId, turnId: this.turnId, stageId, attempt,
       ordinal: ++this.ordinal, kind, startedAt: this.now(), durationMs: null,
       model: null, provider: null, status: 'completed', errorReason: null,
-      inputBytes: null, outputBytes: null, inputTokens: null, outputTokens: null, toolName: null
+      inputBytes: null, outputBytes: null, inputTokens: null, outputTokens: null, toolName
     }
+    this.running.set(row.ordinal, kind)
+    const tool = kind === 'tool' ? this.tools.length : undefined
+    if (tool !== undefined) this.tools.push({ name: toolName, status: 'running', startedAt: row.startedAt, durationMs: null })
+    this.changed?.()
     const snapshot: SnapshotDraft = {}
     let finished = false
     const usage = (data?: TurnMeta) => {
@@ -80,6 +91,9 @@ export class TurnStages {
       if (kind !== 'tool' && kind !== 'assembly' && rules) row.request = { ...row.request,
         instructions: createHash('sha256').update(rules).digest('hex').slice(0, 8), instructionBytes: Buffer.byteLength(rules) }
       row.durationMs = timed ? Math.max(0, this.now() - row.startedAt) : null
+      this.running.delete(row.ordinal)
+      if (tool !== undefined) Object.assign(this.tools[tool]!, { status, durationMs: row.durationMs })
+      this.changed?.()
       let toolSnapshot: ReturnType<typeof buildStageSnapshot> | undefined
       if (kind === 'tool') {
         try {
@@ -137,7 +151,7 @@ export class TurnStages {
     if (this.closed) return
     if (entry.kind === 'tool_use') {
       this.budget?.tool()
-      const observation = this.begin('tool', 'tool-' + (this.ordinal + 1), source?.row.attempt ?? this.budget?.attempt ?? 1)
+      const observation = this.begin('tool', 'tool-' + (this.ordinal + 1), source?.row.attempt ?? this.budget?.attempt ?? 1, entry.tool)
       const { row } = observation
       observation.snapshot.input = toolPayload(entry)
       if (parent) {
@@ -145,7 +159,6 @@ export class TurnStages {
         row.planStageId = parent.row.planStageId
         row.depth = (parent.row.depth ?? 0) + 1
       }
-      row.toolName = entry.tool ?? null
       row.inputBytes = bytes(entry.detail)
       row.provider = source?.row.provider ?? null
       row.model = source?.row.model ?? null
