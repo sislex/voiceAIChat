@@ -60,11 +60,10 @@ it('answers ambiguous public KB queries without a model', async () => {
   expect(f.requests).toEqual([])
 })
 
-it.each([false, undefined])('retains semantic KB ranking when the trusted public policy is %s', async policy => {
+it.each([false, undefined])('searches the knowledge base without a model when the trusted public policy is %s', async policy => {
   const f = await fixture(policy)
   expect((await f.app.inject({ url: '/api/kb/search?q=garden', headers: f.headers() })).json()).toHaveLength(2)
-  expect(f.requests).toHaveLength(1)
-  expect(f.requests[0]?.model).toBe('gpt-6-luna')
+  expect(f.requests).toEqual([])
 })
 
 it('runs only the selected model for an ambiguous public chat and never auto-summarizes forty messages', async () => {
