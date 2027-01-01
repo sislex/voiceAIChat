@@ -229,3 +229,87 @@ it('scopes HTTPS reads and validates wait bounds and conversation identity', asy
   id = (await h.db.chat.createConversation('other')).id
   expect((await get(turnId)).statusCode).toBe(404)
 })
+
+function action(turnId: string, answer?: Record<string, unknown>, key = 'reply', bearer = token,
+  proto = 'https', remoteAddress = '127.0.0.1') {
+  const url = answer ? REST.answerConversationTurn(id, turnId) : REST.cancelConversationTurn(id, turnId)
+  return h.app.inject({ method: 'POST', url, remoteAddress,
+    headers: { authorization: 'Bearer ' + bearer, 'x-forwarded-proto': proto, 'idempotency-key': key },
+    payload: answer })
+}
+
+it('stops only the addressed run, persists partial text and safely replays after queue dispatch', async () => {
+  const cancel = vi.fn()
+  send.mockImplementationOnce(() => ({ cancel }))
+  const { turnId, handlers } = await startTurn()
+  await handlers.onDelta('Partial.\n')
+  const next = (await post('next')).json().turnId
+  expect((await action(next)).statusCode).toBe(409)
+  expect((await action('missing')).statusCode).toBe(404)
+  expect(cancel).not.toHaveBeenCalled()
+  const stops = await Promise.all([action(turnId), action(turnId)])
+  for (const result of stops) {
+    expect(result.statusCode, result.body).toBe(200)
+    expect(result.json()).toMatchObject({ turnId, status: 'cancelled', text: 'Partial.\n' })
+  }
+  expect(cancel).toHaveBeenCalledOnce()
+  await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2))
+  expect((await get(turnId)).json()).toEqual(stops[0]!.json())
+  expect((await action(turnId)).json().status).toBe('cancelled')
+  expect((await get(next)).json().status).toBe('running')
+  await send.mock.calls[1]![1].onDone('Finished')
+  expect((await action(next)).statusCode).toBe(409)
+})
+
+it('binds one admitted response to the pending form and continues in the same conversation', async () => {
+  const { turnId, handlers } = await startTurn()
+  const form = 'Choose\n\n```questions\n[{"q":"Continue?","options":["Yes","No"]}]\n```'
+  await handlers.onDone(form)
+  const answerQuestionId = (await get(turnId)).json().question.messageId
+  const body = { text: 'Yes', answerQuestionId }
+  expect((await action(turnId, { text: 'Yes' })).statusCode).toBe(400)
+  expect((await action('unknown', body)).statusCode).toBe(404)
+  expect((await action(turnId, { ...body, answerQuestionId: 'stale' })).statusCode).toBe(409)
+  expect(await h.db.chat.listMessages(h.U, id)).toHaveLength(2)
+  const [first, retry, other] = await Promise.all([
+    action(turnId, body), action(turnId, body), action(turnId, body, 'other')
+  ])
+  const winner = first.statusCode === 202 ? first : other
+  expect(winner.statusCode, winner.body).toBe(202)
+  expect(retry.json()).toEqual(first.json())
+  expect([first.statusCode, other.statusCode].sort()).toEqual([202, 409])
+  const receipt = winner.json()
+  expect(receipt.turnId).not.toBe(turnId)
+  expect((await get(receipt.turnId)).json().status).toBe('running')
+  expect(send).toHaveBeenCalledTimes(2)
+  expect(send.mock.calls[1]![0].prompt).toContain('Yes')
+  expect((await h.db.chat.getMessage(h.U, id, answerQuestionId))?.meta?.userInput?.answeredBy).toBe(receipt.messageId)
+  await send.mock.calls[1]![1].onDone('Continued')
+  expect((await get(receipt.turnId)).json()).toMatchObject({ status: 'completed', text: 'Continued' })
+  const key = winner === first ? 'reply' : 'other'
+  expect((await action(turnId, body, key)).json()).toEqual(receipt)
+  expect((await action(turnId, { ...body, text: 'No' }, key)).statusCode).toBe(409)
+  expect((await action(receipt.turnId, body, 'absent')).statusCode).toBe(409)
+  expect((await post('stale', body)).statusCode).toBe(409)
+  expect(await h.db.chat.listMessages(h.U, id)).toHaveLength(4)
+  expect(await h.db.chat.listQueuedTurns(h.U, id)).toEqual([])
+})
+
+it('requires full access, trusted HTTPS and conversation ownership for both actions', async () => {
+  const { turnId, handlers } = await startTurn()
+  const read = await issue('read')
+  const models = await issue('models')
+  const foreign = (await h.db.chat.createConversation('other')).id
+  const own = id
+  for (const body of [undefined, { text: 'Yes', answerQuestionId: 'q' }]) {
+    for (const bearer of [read, models])
+      expect((await action(turnId, body, 'key', bearer)).statusCode).toBe(403)
+    expect((await action(turnId, body, 'key', token, 'http')).statusCode).toBe(403)
+    expect((await action(turnId, body, 'key', token, 'https', '192.0.2.1')).statusCode).toBe(403)
+    id = foreign
+    expect((await action(turnId, body)).statusCode).toBe(404)
+    id = own
+  }
+  expect((await get(turnId, '', read)).json().status).toBe('running')
+  await handlers.onDone('OK')
+})

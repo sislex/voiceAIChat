@@ -631,7 +631,10 @@ export class TurnProgress {
   }
 }
 
-export function createTurnManager(deps: TurnManagerDeps): TurnManager & { progress: TurnProgress } {
+export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
+  progress: TurnProgress
+  cancelActive(userId: string, conversationId: string, turnId: string): Promise<void>
+} {
   const listeners = new Set<(m: ServerMessage, ownerUserId: string) => void>()
   const turns = new Map<string, TurnState>()
   // Закрывает async-окно подготовки prompt/вложений до появления TurnState.
@@ -947,9 +950,11 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & { progre
       broadcast({ t: 'claude.error', conversationId, message: 'message_not_found' }, userId)
       return
     }
+    const httpAnswer = req.reservedTurnId && !req.fromQueue && req.answerQuestionId
     const action = req.segments.length === 1 ? req.segments[0]?.text.trim() : undefined
     if (!saved && !req.answerWithModel && conv.assistantKind === 'make' && !req.fromQueue && !req.queueOnly && !req.delegation && req.messageId &&
         action && (stripMakeContext(action) === '/dismiss' || (req.answerQuestionId && action === CLOSE_FORM))) {
+      if (httpAnswer) return rejectStart('Ожидается ответ на вопрос.', false, 'invalid_answer')
       const question = await deps.db.chat.pendingUserInput(userId, conversationId)
       if (question && (!req.answerQuestionId || req.answerQuestionId === question.id) &&
           await deps.db.chat.answerPendingUserInput(userId, conversationId, question.id, req.messageId, true)) {
@@ -971,7 +976,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & { progre
       return
     }
     if (backgroundStop && !turns.has(conversationId) && (!entitlements.userId || deps.accounting!.hasPendingUser(entitlements.userId))) {
-      if (saved || req.answerWithModel) return rejectStart(ACCOUNTING_PENDING_MESSAGE)
+      if (httpAnswer || saved || req.answerWithModel) return rejectStart(ACCOUNTING_PENDING_MESSAGE)
       // Another conversation can reserve this user after dispatchNext's check and
       // before this admission. Restore the extracted work without marking it failed.
       if (req.fromQueue && req.messageId) {
@@ -1012,7 +1017,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & { progre
     if (turns.has(conversationId) || starting.has(conversationId) || saving.has(conversationId)
         || (!req.fromQueue && queueStarting.has(conversationId)) || hasWaitingQueue) {
       if (isolation) throw Error('Lab conversation busy')
-      if (saved || req.answerWithModel) return rejectStart('В беседе уже идёт ход или есть очередь.')
+      if (httpAnswer || saved || req.answerWithModel) return rejectStart('В беседе уже идёт ход или есть очередь.')
       const messageId = req.messageId ?? await deps.db.chat.lastUserMessageId(userId, conversationId)
       if (!messageId) {
         broadcast({ t: 'claude.error', conversationId, message: 'Не удалось поставить вопрос в очередь.' }, userId)
@@ -1060,6 +1065,10 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & { progre
     let answeredQuestion: Message | undefined
     try {
       const question = await deps.db.chat.pendingUserInput(userId, conversationId)
+      if (httpAnswer && !question) {
+        starting.delete(conversationId)
+        return rejectStart('Вопрос уже закрыт.', false, 'question_not_pending')
+      }
       if (question && (req.answerQuestionId !== question.id || !req.messageId ||
           !await deps.db.chat.answerPendingUserInput(userId, conversationId, question.id, req.messageId))) {
         if (req.fromQueue && req.messageId) await restoreQueuedTurn(req)
@@ -3840,6 +3849,11 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & { progre
     start,
     resetThread,
     cancel,
+    async cancelActive(userId, conversationId, turnId) {
+      const current = turns.get(conversationId)
+      // No await between checking the identity and capturing the turn in cancelTurn.
+      if (current?.userId === userId && current.turnId === turnId) await cancelTurn(conversationId, true)
+    },
     editQueued,
     deleteQueued,
     reorderQueued,

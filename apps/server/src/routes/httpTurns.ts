@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import type { FastifyInstance, FastifyRequest } from 'fastify'
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { uid } from '@sislexa/identity/server/users/auth'
 import { turnState, waitForTurn } from './httpTurnState.js'
 import { HTTP_TURN_MAX_WAIT_MS, REST, type HttpTurnRequest, type LlmBillingSession, type Message, type MessageAttachment } from '@voicechat/shared'
@@ -57,23 +57,53 @@ export function registerHttpTurns(app: FastifyInstance, deps: Dependencies) {
       return state
     })
 
-  app.post<{ Params: { id: string }; Body: HttpTurnRequest }>(
-    REST.conversationTurns(':id').replace('%3Aid', ':id'), async (req, reply) => {
+  type Params = { id: string; turnId: string }
+  const cancelling = new Map<string, Promise<void>>()
+  app.post<{ Params: Params }>(
+    REST.cancelConversationTurn(':id', ':turnId').replaceAll('%3A', ':'), async (req, reply) => {
+      reply.header('Cache-Control', 'no-store')
       if (!secure(req)) return reply.code(403).send({ error: 'https_required' })
       const userId = uid(req)
-      const conversationId = req.params.id
+      const { id: conversationId, turnId } = req.params
       const conversation = await db.chat.getConversation(userId, conversationId)
-      const tenantId = req.user?.account?.tenantId
-      if (!conversation || conversation.tenantId && conversation.tenantId !== tenantId)
+      if (!conversation || conversation.tenantId && conversation.tenantId !== req.user?.account?.tenantId)
         return reply.code(404).send({ error: 'conversation_not_found' })
 
+      const key = JSON.stringify([userId, conversationId, turnId])
+      let stop = cancelling.get(key)
+      if (!stop) {
+        stop = turns.cancelActive(userId, conversationId, turnId).finally(() => cancelling.delete(key))
+        cancelling.set(key, stop)
+      }
+      await stop
+      const state = await turnState(db, turns.progress, userId, conversationId, turnId)
+      if (!state) return reply.code(404).send({ error: 'turn_not_found' })
+      if (state.status !== 'cancelled') return reply.code(409).send({ error: 'turn_not_active' })
+      return state
+    })
+
+  // Serialize answer submissions through admission. A retry must see the receipt
+  // before checking whether the previous request has already closed the form.
+  const answering = new Map<string, Promise<void>>()
+  type Submission = { Params: { id: string; turnId?: string }; Body: HttpTurnRequest }
+  async function submit(req: FastifyRequest<Submission>, reply: FastifyReply) {
+    if (!secure(req)) return reply.code(403).send({ error: 'https_required' })
+    const userId = uid(req)
+    const { id: conversationId, turnId } = req.params
+    const conversation = await db.chat.getConversation(userId, conversationId)
+    const tenantId = req.user?.account?.tenantId
+    if (!conversation || conversation.tenantId && conversation.tenantId !== tenantId)
+      return reply.code(404).send({ error: 'conversation_not_found' })
+    if (!valid(req.body) || (turnId && !req.body.answerQuestionId) || (req.body.answerQuestionId && req.body.queueOnly))
+      return reply.code(400).send({ error: 'invalid_turn' })
+
+    async function admit() {
       const key = req.headers['idempotency-key']
       if (typeof key !== 'string' || key.includes(',') || !/^[!-~]{1,200}$/.test(key))
         return reply.code(400).send({ error: 'invalid_idempotency_key' })
-      if (!valid(req.body)) return reply.code(400).send({ error: 'invalid_turn' })
       const { text, attachments = [], execTarget, answerQuestionId, queueOnly = false } = req.body
       const keyHash = hash(key)
-      const bodyHash = hash(JSON.stringify({ text, attachments, execTarget, answerQuestionId, queueOnly }))
+      const bodyHash = hash(JSON.stringify({ turnId, text, attachments, execTarget, answerQuestionId, queueOnly }))
       const lookup = () => db.chat.httpTurn(userId, conversationId, keyHash)
       function replay(row: NonNullable<Awaited<ReturnType<typeof lookup>>>) {
         if (row.body_hash !== bodyHash) return reply.code(409).send({ error: 'idempotency_conflict' })
@@ -83,6 +113,17 @@ export function registerHttpTurns(app: FastifyInstance, deps: Dependencies) {
       }
       const existing = await lookup()
       if (existing) return replay(existing)
+
+      if (answerQuestionId) {
+        if (turnId && !await db.chat.storedTurn(userId, conversationId, turnId))
+          return reply.code(404).send({ error: 'turn_not_found' })
+        const pending = await db.chat.pendingUserInput(userId, conversationId)
+        if (!pending || pending.id !== answerQuestionId || (turnId && pending.meta?.turnId !== turnId))
+          return reply.code(409).send({ error: 'question_not_pending' })
+        if ((await db.chat.listQueuedTurns(userId, conversationId)).length ||
+            turns.active(userId).some(t => t.conversationId === conversationId))
+          return reply.code(409).send({ error: 'conversation_busy' })
+      }
 
       const files: MessageAttachment[] = []
       for (const uploadId of attachments) {
@@ -115,5 +156,21 @@ export function registerHttpTurns(app: FastifyInstance, deps: Dependencies) {
         await deps.publish(userId, conversationId, message)
       if (rejection) return reply.code(422).send({ ...receipt, ...rejection })
       return reply.code(202).send(receipt)
-    })
+    }
+    if (!req.body.answerQuestionId) return admit()
+    const previous = answering.get(conversationId)
+    let release!: () => void
+    const done = new Promise<void>(resolve => { release = resolve })
+    answering.set(conversationId, done)
+    try {
+      await previous
+      return await admit()
+    } finally {
+      release()
+      if (answering.get(conversationId) === done) answering.delete(conversationId)
+    }
+  }
+
+  app.post<Submission>(REST.conversationTurns(':id').replace('%3Aid', ':id'), submit)
+  app.post<Submission>(REST.answerConversationTurn(':id', ':turnId').replaceAll('%3A', ':'), submit)
 }

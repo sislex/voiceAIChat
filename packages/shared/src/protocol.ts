@@ -303,6 +303,8 @@ export const REST = {
   sessionPreview: '/api/session/preview',
   conversations: '/api/conversations',
   conversationTurn: (id: string, turnId: string) => `/api/conversations/${encodeURIComponent(id)}/turns/${encodeURIComponent(turnId)}`,
+  cancelConversationTurn: (id: string, turnId: string) => `/api/conversations/${encodeURIComponent(id)}/turns/${encodeURIComponent(turnId)}/cancel`,
+  answerConversationTurn: (id: string, turnId: string) => `/api/conversations/${encodeURIComponent(id)}/turns/${encodeURIComponent(turnId)}/answer`,
   conversationTurns: (id: string) => `/api/conversations/${encodeURIComponent(id)}/turns`,
   conversationGroups: '/api/conversation-groups',
   conversationGroup: (id: string) => `/api/conversation-groups/${encodeURIComponent(id)}`,
@@ -886,6 +888,12 @@ export interface HttpTurnRequest {
   execTarget?: string | null
   answerQuestionId?: string
   queueOnly?: boolean
+}
+
+export interface HttpTurnAnswerRequest extends HttpTurnRequest {
+  /** The saved question.messageId from the addressed turn. */
+  answerQuestionId: string
+  queueOnly?: false
 }
 
 export interface HttpTurnReceipt {
