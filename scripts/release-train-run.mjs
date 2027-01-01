@@ -6,7 +6,7 @@ import { join, relative, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
 import { withReleaseDocker } from './release-train-docker.mjs'
-import { githubClient, planReleaseTrain, nextPatch, pinnedRelease, reusableRelease, sislexaPaths } from './release-train.mjs'
+import { githubClient, planReleaseTrain, nextPatch, pinnedRelease, inspectRelease, sislexaPaths } from './release-train.mjs'
 import { vendorArchives, removeUnusedVendorArchives } from './vendor-archives.mjs'
 
 const json = path => JSON.parse(readFileSync(path, 'utf8'))
@@ -188,6 +188,7 @@ export function createJournal(plan, options, repository) {
     owners.push({ repository: row.repository, version: row.reuseRelease?.version ?? (row.changes.ahead ? row.proposedVersion : row.pinnedVersion),
       source: row.reuseRelease?.commit ?? (row.changes.ahead ? row.changes.dev : row.pinnedCommit), pinnedCommit: row.pinnedCommit, main: row.changes.main, bump: row.changes.ahead && !row.reuseRelease,
       reuseRelease: Boolean(row.reuseRelease),
+      ...(row.skippedRelease && { skippedRelease: row.skippedRelease }),
       applications: plan.applications.filter(app => app.repository === row.repository).map(app => app.application) })
   }
   return { schemaVersion: 1, id: randomUUID(), repository: resolve(repository), deploy: options.deploy, fromDev: Boolean(options.fromDev), noTests: Boolean(options.noTests),
@@ -218,7 +219,7 @@ function cleanupFailedWorkspaces(directory, now = Date.now()) {
 // their external result before retrying (PRs, pushes, release branches and deployments).
 function ownerSteps(owner, fromDev) {
   return owner.bump
-    ? ['prepare', 'gate', ...(fromDev ? ['push'] : ['merge', 'sync']), 'publish', 'verify']
+    ? [...(owner.skippedRelease ? ['verifySkipped'] : []), 'prepare', 'gate', ...(fromDev ? ['push'] : ['merge', 'sync']), 'publish', 'verify']
     : ['publish', 'verify']
 }
 
@@ -604,7 +605,9 @@ export function concreteAdapter({ repository, directory, pushLog = undefined, en
           ...(pushLog ? ['--push-log', pushLog] : [])], repository, options)))
       return commit
     }
-    if (action === 'verify') {
+    if (action === 'verify' || action === 'verifySkipped') {
+      const skipped = action === 'verifySkipped' ? owner.skippedRelease : null
+      if (skipped) owner = { ...owner, version: skipped.version }
       timing.getStore().deadline = now() + 300000
       try {
         for (;;) {
@@ -616,7 +619,7 @@ export function concreteAdapter({ repository, directory, pushLog = undefined, en
         }
       } finally { timing.getStore().deadline = Infinity }
       async function verify() {
-        const commit = result('publish')
+        const commit = skipped?.commit ?? result('publish')
         if (!(await pinnedRelease(owner.repository, owner.version, commit, get)).matchesPinnedCommit) throw Error('Published release mismatch')
         const release = await get(`/repos/${owner.repository}/releases/tags/v${owner.version}`)
         const asset = release.assets.find(row => row.name === 'sislexa-release.json')
@@ -630,6 +633,7 @@ export function concreteAdapter({ repository, directory, pushLog = undefined, en
         const verified = { commit, version: owner.version, images: expected.map(image => image.name) }
         const app = pairFor(owner)
         const packages = owner.repository === coreUiRepository ? ['@sislexa/core-ui'] : app ? packageNames(app) : []
+        if (skipped && !packages.length) packages.push(...(manifest.packages ?? []).map(pkg => pkg.name))
         if (packages.length) {
           verified.archives = packages.map(name => {
             const pkg = manifest.packages?.find(row => row.name === name)
@@ -639,6 +643,14 @@ export function concreteAdapter({ repository, directory, pushLog = undefined, en
               throw Error(`Missing or mismatched release archive: expected ${name}@${owner.version}, found ${pkg?.version}`)
             return { pkg, url: archive.url }
           })
+        }
+        if (skipped) {
+          const { verifyArchive } = await import('./release-composition.mjs')
+          for (const archive of verified.archives ?? []) {
+            const response = await downloadAsset(archive)
+            verifyArchive(Buffer.from(await response.arrayBuffer()), archive.pkg, commit)
+          }
+          log(`RELEASE skip ${owner.repository} ${owner.version} -> ${nextPatch(owner.version)}`)
         }
         return verified
       }
@@ -913,7 +925,14 @@ export async function releaseCoreUi(pin, journal, adapter, get, publish) {
   if (!pin || pin.repository !== 'https://github.com/' + coreUiRepository || !/^[a-f0-9]{40}$/.test(dev))
     throw Error('Invalid Core UI release inputs')
   if (version.localeCompare(pin.version, 'en', { numeric: true }) > 0) {
-    const release = await reusableRelease(coreUiRepository, version, dev, get)
+    const { reuseRelease: release, skippedRelease } = await inspectRelease(coreUiRepository, version, { main, dev }, get)
+    if (skippedRelease) {
+      const owner = { repository: coreUiRepository, version, applications: [], skippedRelease }
+      await adapter('verifySkipped', owner, { ...journal, owners: [owner], results: {} })
+      journal.skippedRelease = skippedRelease
+      await publish(version)
+      return
+    }
     if (!release || release.commit !== main) throw Error('Unverified Core UI publication')
     // Use the train's normal tag, manifest, archive, composition and non-force push checks.
     const owner = { repository: coreUiRepository, version, source: release.commit, applications: [] }

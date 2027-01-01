@@ -71,16 +71,38 @@ export async function pinnedRelease(repository, version, commit, get) {
   return { tag, published, commit: target.sha, matchesPinnedCommit: published && target.sha.toLowerCase() === commit.toLowerCase() }
 }
 
+class NewCodeAfterRelease extends Error {
+  constructor(version, commit) {
+    super(`Published v${version} has non-KB changes on dev; a new version is required`)
+    this.release = { version, commit }
+  }
+}
+
+export async function inspectRelease(repository, version, { main, dev }, get) {
+  try {
+    return { reuseRelease: await reusableRelease(repository, version, dev, get) }
+  } catch (error) {
+    if (!(error instanceof NewCodeAfterRelease)) throw error
+    if (!/^[a-f0-9]{40}$/i.test(main) || error.release.commit !== main) throw Error(`Published v${version} tag does not match main`)
+    return { reuseRelease: null, skippedRelease: error.release }
+  }
+}
+
 // GitHub compare returns at most 300 files; a saturated list cannot prove docs-only changes.
 export async function reusableRelease(repository, version, dev, get) {
   const release = await pinnedRelease(repository, version, dev, get)
   if (!release.published) return null
   if (release.commit !== dev) {
     const comparison = await get(`/repos/${repository}/compare/${release.commit}...${dev}`)
-    const docs = path => typeof path === 'string' && path.startsWith('docs/kb/')
-    if (!['ahead', 'identical'].includes(comparison.status) || !Array.isArray(comparison.files)
-      || comparison.files.length >= 300 || comparison.files.some(file => !docs(file.filename) || (file.previous_filename && !docs(file.previous_filename))))
-      throw Error(`Published v${version} has non-KB or unverified changes on dev; a new version is required`)
+    const { status, files } = comparison
+    const valid = path => typeof path === 'string' && path.length > 0
+    if (!['ahead', 'identical'].includes(status) || !Array.isArray(files) || files.length >= 300
+      || files.some(file => !valid(file?.filename) || (file.previous_filename !== undefined && !valid(file.previous_filename))))
+      throw Error(`Published v${version} has unverified changes on dev`)
+    if (files.some(file => !file.filename.startsWith('docs/kb/') || (file.previous_filename && !file.previous_filename.startsWith('docs/kb/')))) {
+      if (status !== 'ahead') throw Error('Inconsistent GitHub comparison')
+      throw new NewCodeAfterRelease(version, release.commit)
+    }
   }
   return { version, commit: release.commit }
 }
@@ -177,12 +199,16 @@ export async function planReleaseTrain({ repository = root, worktreeRoot, env = 
                 && version.localeCompare(candidate, 'en', { numeric: true }) > 0) candidate = version
             }
           }
-          let release = await reusableRelease(owner, candidate, item.changes.dev, get)
-          if (!release && candidate !== item.proposedVersion)
-            release = await reusableRelease(owner, item.proposedVersion, item.changes.dev, get)
+          let release = await inspectRelease(owner, candidate, item.changes, get)
+          if (!release.reuseRelease && !release.skippedRelease && candidate !== item.proposedVersion)
+            release = await inspectRelease(owner, item.proposedVersion, item.changes, get)
           reusable.set(owner, release)
         }
-        item.reuseRelease = reusable.get(owner)
+        Object.assign(item, reusable.get(owner))
+        if (item.skippedRelease) {
+          if (item.changes.status !== 'ahead' || !item.changes.ahead) throw Error('Inconsistent owner history')
+          item.proposedVersion = nextPatch(item.skippedRelease.version)
+        }
       }
       if (item.reuseRelease && !scheduled.has(owner)) {
         scheduled.add(owner)

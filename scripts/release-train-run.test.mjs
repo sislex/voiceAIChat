@@ -31,6 +31,68 @@ test('Core UI retry after publication and before pin verifies and pins without a
     path.endsWith('/dev') ? { sha: pin.commit } : get(path), assert.fail), /unverified/)
 })
 
+for (const scenario of ['code', 'kb', 'tag', 'diverged', 'archive', 'missing files']) {
+  test(`Core UI unpinned publication with subsequent dev changes: ${scenario}`, async () => {
+    const main = 'a'.repeat(40), dev = 'd'.repeat(40), version = '1.5.213'
+    const pin = { repository: 'https://github.com/sislex/sislexa-core-ui', version: '1.5.212', commit: 'b'.repeat(40) }
+    const get = async path => {
+      if (path.endsWith('/dev')) return { sha: dev }
+      if (path.endsWith('/main')) return { sha: main }
+      if (path.includes('/contents/')) return { content: Buffer.from(JSON.stringify({ version })).toString('base64') }
+      if (path.includes('/releases/')) return { published_at: 'today' }
+      if (path.includes('/commits/')) return { sha: scenario === 'tag' ? pin.commit : main }
+      assert.ok(path.includes('/compare/'))
+      return { status: scenario === 'diverged' ? 'diverged' : 'ahead',
+        files: scenario === 'missing files' ? undefined : [{ filename: scenario === 'kb' ? 'docs/kb/ui.md' : 'src/ui.ts' }] }
+    }
+    const calls = [], journal = {}
+    const adapter = async action => {
+      calls.push(action)
+      if (scenario === 'archive') throw Error('archive mismatch')
+    }
+    const run = () => releaseCoreUi(pin, journal, adapter, get, current => calls.push('publish ' + current))
+    if (scenario === 'code') {
+      await run()
+      assert.deepEqual(calls, ['verifySkipped', 'publish 1.5.213'])
+      assert.deepEqual(journal.skippedRelease, { version, commit: main })
+    } else if (scenario === 'kb') {
+      await run()
+      assert.deepEqual(calls, ['verify', 'pin', 'coreGate', 'corePush'])
+    } else {
+      await assert.rejects(run(), scenario === 'archive' ? /archive mismatch/ : scenario === 'tag' ? /tag does not match main/ : /unverified/)
+      assert.deepEqual(calls, scenario === 'archive' ? ['verifySkipped'] : [])
+    }
+  })
+}
+
+test('Core UI verifies skipped archive bytes against the release manifest', async t => {
+  const f = apiFixture(t), version = '1.5.213', commit = 'a'.repeat(40)
+  const owner = { repository: 'sislex/sislexa-core-ui', applications: [], skippedRelease: { version, commit } }
+  const pkg = releasePackage(Buffer.from('original'), { name: '@sislexa/core-ui', version })
+  const assets = ['sislexa-release.json', pkg.asset].map((name, i) => ({ name, url: 'https://api.github.com/assets/' + i }))
+  const adapter = concreteAdapter({ ...f, fetcher: async url => {
+    if (url.includes('/releases/tags/')) return Response.json({ published_at: 'today', assets })
+    if (url.includes('/commits/')) return Response.json({ sha: commit })
+    if (url.endsWith('/user')) return Response.json({ login: 'fixture' })
+    if (url === assets[0].url) return Response.json({ repository: 'https://github.com/' + owner.repository, version, commit, packages: [pkg] })
+    return new Response('corrupt')
+  } })
+  await assert.rejects(adapter('verifySkipped', owner, { id: randomUUID(), owners: [owner], results: {} }), /байты не совпадают/)
+})
+
+test('failed verification of a skipped owner blocks preparation and publication', async t => {
+  const f = apiFixture(t), journal = createJournal(f.plan, { apps: [], fromDev: true }, f.repository)
+  const owner = journal.owners[0]
+  owner.skippedRelease = { version: '1.2.10', commit: owner.main }
+  owner.version = '1.2.11'
+  const calls = []
+  await assert.rejects(executeJournal(journal, f.directory, async action => {
+    calls.push(action)
+    throw Error('manifest mismatch')
+  }), /manifest mismatch/)
+  assert.deepEqual(calls, ['verifySkipped'])
+})
+
 function apiFixture(t) {
   const f = fixture(t, false)
   mkdirSync(join(f.repository, 'deploy'))

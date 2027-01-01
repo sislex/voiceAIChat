@@ -205,9 +205,28 @@ for (const scenario of ['identical', 'merged', 'kb', 'code', 'rename', 'diverged
       assert.match(plan.steps[0], /reuse published.*no prepare\/push/)
       assert.ok(!plan.steps.some(step => step.includes('bump to')))
     } else if (scenario === 'draft') assert.match(plan.steps[0], /bump to/)
-    else assert.match(plan.applications[0].error, /new version is required/)
+    else assert.match(plan.applications[0].error, ['code', 'rename'].includes(scenario) ? /tag does not match main/ : /unverified/)
   })
 }
+
+test('owner train skips a verified main publication for every application sharing the repository', async t => {
+  const f = fixture(t, false), main = 'e'.repeat(40)
+  const plan = await planReleaseTrain({ ...f, fromDev: true, fetcher: async (url, options) => {
+    if (url.endsWith('/commits/main') || url.endsWith('/commits/v1.2.12')) return Response.json({ sha: main })
+    if (url.includes('/contents/package.json?')) return Response.json({ content: Buffer.from('{"version":"1.2.12"}').toString('base64') })
+    if (url.endsWith('/releases/tags/v1.2.12')) return Response.json({ published_at: 'today' })
+    if (url.endsWith('/compare/' + main + '...' + 'd'.repeat(40)))
+      return Response.json({ status: 'ahead', files: [{ filename: 'src/index.ts' }] })
+    return f.fetcher(url, options)
+  } })
+  assert.equal(plan.ready, true)
+  for (const app of plan.applications) {
+    assert.equal(app.proposedVersion, '1.2.13')
+    assert.deepEqual(app.skippedRelease, { version: '1.2.12', commit: main })
+    assert.equal(app.reuseRelease, null)
+  }
+  assert.equal(plan.steps.filter(step => step.includes('bump to 1.2.13')).length, 1)
+})
 
 test('prerequisite failures retain Core results without sending unauthenticated requests', async t => {
   const f = fixture(t)
