@@ -66,7 +66,6 @@ try {
 }
 
 const installers = {
-  'windows.ps1': { title: 'Windows · PowerShell', script: windows },
   'macos.sh': { title: 'macOS · Terminal', script: (origin: string) => unix(origin, 'Darwin') },
   'linux.sh': { title: 'Linux · Terminal', script: (origin: string) => unix(origin, 'Linux') },
 }
@@ -74,9 +73,7 @@ const installers = {
 function instructions(origin: string) {
   const sections = Object.entries(installers).map(([file, { title }]) => {
     const url = origin + '/cli/install-' + file
-    const command = file === 'windows.ps1'
-      ? `$p = Join-Path $env:TEMP ([guid]::NewGuid().ToString() + '.ps1'); try { Invoke-WebRequest -UseBasicParsing -ErrorAction Stop '${url}' -OutFile $p; &amp; $p } catch { throw "Installation failed: $_. ${origin}/cli#manual" } finally { Remove-Item -ErrorAction SilentlyContinue $p }`
-      : `(script=$(curl -fsS '${url}') || { echo 'Manual installation: ${origin}/cli#manual' &gt;&amp;2; exit 1; }; sh -c "$script")`
+    const command = `(script=$(curl -fsS '${url}') || { echo 'Manual installation: ${origin}/cli#manual' &gt;&amp;2; exit 1; }; sh -c "$script")`
     return `<h2>${title}</h2><pre><code>${command}</code></pre><a href="${url}">Посмотреть установщик</a>`
   }).join('')
   return `<!doctype html><html lang="ru"><meta charset="utf-8">
@@ -85,8 +82,11 @@ function instructions(origin: string) {
 <style>body{font:17px/1.5 system-ui;max-width:52rem;margin:auto;padding:2rem;color:#17233c}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#eef3fa;padding:1rem;border-radius:.6rem;user-select:all}a{color:#1555b0}</style>
 <h1>Установка Sislexa CLI</h1>
 <p>Нужны <a href="https://nodejs.org/">Node.js 22 или новее и npm</a>, доступ на запись в глобальный каталог npm и его команды в PATH. На macOS и Linux нужен curl.</p>
-<p>Скопируйте одну команду для своей системы. Она установит только CLI и проверит версию.
+<p>Скопируйте одну команду для своей системы. Она установит только CLI.
 Установка агента требует отдельного подтверждения разрешений после входа или при первом запуске в папке.</p>
+<h2>Windows · cmd и PowerShell</h2>
+<pre><code>npm.cmd install --global --ignore-scripts ${origin}${archivePath}</code></pre>
+<p>Проверьте установку командой <code>sislexa.cmd --version</code>. Менять политику запуска PowerShell не нужно.</p>
 ${sections}
 <h2 id="manual">Ручная установка</h2>
 <p>Если защита системы заблокировала установщик, оставьте её включённой. Если политика организации разрешает, <a href="${archivePath}" download>скачайте архив CLI</a> и выполните в папке загрузки (в PowerShell используйте npm.cmd и sislexa.cmd).</p>
@@ -111,6 +111,7 @@ export function registerCliInstallRoutes(app: FastifyInstance, publicUrl: string
     })
   }
   register('/cli', instructions, 'text/html')
+  register('/cli/install-windows.ps1', windows, 'text/plain')
   for (const [file, { script }] of Object.entries(installers)) {
     register('/cli/install-' + file, script, 'text/plain')
   }
