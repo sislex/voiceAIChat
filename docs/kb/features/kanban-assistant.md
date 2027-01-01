@@ -58,8 +58,10 @@ no Kanban MCP grant.
 
 ## Model API stand restriction
 
-Reconnect restores queued/failed turns for Kanban conversations as well as ordinary
-Chat: `resumeQueues` unions the chat list with `listTurnQueueConversationIds`.
+Reconnect restores queued and failed turns across scopes, including Kanban.
+`resumeQueues` dispatches candidates from `listTurnQueueConversationIds` and
+includes pauses, waiting preferences and pending questions from
+`listQueueControlConversationIds` in the connecting socket's snapshot.
 The model API stand restriction below still applies; splitting text-only instructions
 into `systemPrompt` does not enable Kanban MCP or widget authority.
 
