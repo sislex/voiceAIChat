@@ -82,14 +82,15 @@ describe('HttpMachines', () => {
     machines.onChange(changed)
     machines.start()
     await fake.opened
-    fake.push({ kind: 'machines', machines: [{ id: 'm1', name: 'Mac', version: '0.16.0', platform: 'darwin', policy: { allowedDirs: ['/w'] } as never }] })
+    fake.push({ kind: 'machines', machines: [{ id: 'm1', name: 'Mac', version: '0.36.0', capabilities: { fsRoot: true }, platform: 'darwin', policy: { allowedDirs: ['/w'] } as never }] })
     fake.push({ kind: 'ptys', ptys: [{ ptyId: 'p1', agentId: 'm1', context: { cwd: '/w' } as never }] })
     // Второй снимок приходит тем же сокетом после первого: дождались его — значит применены оба.
     await until(() => expect(machines.ptyLive('p1')).toBe(true))
     expect(machines.isOnline('m1')).toBe(true)
     expect([...machines.onlineIds()]).toEqual(['m1'])
     expect(machines.nameOf('m1')).toBe('Mac')
-    expect(machines.versionOf('m1')).toBe('0.16.0')
+    expect(machines.versionOf('m1')).toBe('0.36.0')
+    expect(machines.capabilitiesOf('m1')).toEqual({ fsRoot: true })
     expect(machines.platformOf('m1')).toBe('darwin')
     expect(machines.policyOf('m1')?.allowedDirs).toEqual(['/w'])
     expect(machines.ptyContextOf('p1')).toEqual({ cwd: '/w' })

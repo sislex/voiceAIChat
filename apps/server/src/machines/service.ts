@@ -9,7 +9,7 @@ import type { EnvironmentLink, EnvironmentLinkInput } from '../db/repos/environm
 // Синхронные чтения (`isOnline`, `nameOf`, `versionOf`, `telemetryOf`, `imageHostOf`, `onlineIds`,
 // `ptyLive`, `ptyBufferText`, `ptyContextOf`) нарочно остаются синхронными: их десятки в горячих путях, и
 // удалённая реализация отвечает из зеркала, которое процесс машин обновляет пушем.
-import type { AgentPolicy } from '@voicechat/shared'
+import type { AgentCapabilities, AgentPolicy } from '@voicechat/shared'
 import type { AgentHttpRequest, AgentHttpResponse, AgentImageHost, AgentTelemetry, FsResult, GitAccessRequest, GitAccessResult, MachineCommandRecord, PtyContext } from '@sislexa/agent-contracts'
 import type { AgentUpdateStatus, ExecMeta, ExecResult, PtyEvent } from '../agents/registry.js'
 
@@ -27,6 +27,7 @@ export interface MachinesService extends Pick<VpnService, 'ensureEnvironmentGran
   isOnline(agentId: string): boolean
   onlineIds(): Set<string>
   nameOf(agentId: string): string | undefined
+  capabilitiesOf(agentId: string): AgentCapabilities | undefined
   versionOf(agentId: string): string | undefined
   /** Available when the backing registry exposes self-update outcomes. */
   requestUpdate?(agentId: string, version: string, sha256: string): AgentUpdateStatus
@@ -57,8 +58,8 @@ export interface MachinesService extends Pick<VpnService, 'ensureEnvironmentGran
   gitRun(agentId: string, request: import('@voicechat/shared').GitRunRequest): Promise<import('@voicechat/shared').GitRunResult>
   devProcess<M extends import('@voicechat/shared').DevProcessMethod>(agentId: string, method: M, request: import('@voicechat/shared').DevProcessRpc[M]['request']): Promise<import('@voicechat/shared').DevProcessRpc[M]['result']>
   fsList(agentId: string, path: string): Promise<FsResult>
-  fsRead(agentId: string, path: string, mode?: 'prefix'): Promise<FsResult>
-  fsWrite(agentId: string, path: string, dataBase64: string): Promise<FsResult>
+  fsRead(agentId: string, path: string, mode?: 'prefix', root?: string): Promise<FsResult>
+  fsWrite(agentId: string, path: string, dataBase64: string, root?: string): Promise<FsResult>
   fsMkdir(agentId: string, path: string): Promise<FsResult>
   fsDelete(agentId: string, path: string): Promise<FsResult>
   fsDeleteFileSafe(agentId: string, path: string): Promise<FsResult>

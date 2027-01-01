@@ -138,7 +138,7 @@ export function attachAgentWs(socket: WebSocket, db: VoiceChatDb, registry: Agen
       if (rec.pinIp && rec.lastIp && ip && rec.lastIp !== ip) return deny(`Токен привязан к IP ${rec.lastIp}, подключение с ${ip} отклонено`)
       if (stopped) return
       const version = typeof msg.version === 'string' ? msg.version : '0.1.0'
-      const result = registry.register(rec.id, rec.name, socket, rec.policy, version, msg.imageHost, registrationInstance(msg))
+      const result = registry.register(rec.id, rec.name, socket, rec.policy, version, msg.imageHost, registrationInstance(msg), msg.capabilities)
       if (result && !result.accepted) { stopped = true; return }
       agentId = rec.id
       owner = rec.userId

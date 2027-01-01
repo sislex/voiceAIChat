@@ -5,6 +5,32 @@ export function isCliWorkdir(path: string): boolean {
   return /^(?:\/|[A-Za-z]:[\\/])/.test(path) && !path.includes('\0') && !path.split(/[\\/]/).includes('..')
 }
 
+export interface MachineFile {
+  path: string
+  root?: string
+}
+
+export function readMachineFile(registry: MachinesService, agent: string, file: MachineFile) {
+  return file.root ? registry.fsRead(agent, file.path, undefined, file.root) : registry.fsRead(agent, file.path)
+}
+
+export function writeMachineFile(registry: MachinesService, agent: string, file: MachineFile, data: string) {
+  return file.root ? registry.fsWrite(agent, file.path, data, file.root) : registry.fsWrite(agent, file.path, data)
+}
+
+export async function checkSearchPath(registry: MachinesService, agent: string, file: MachineFile) {
+  if (!file.root) return
+  try {
+    await registry.fsRead(agent, file.path, 'prefix', file.root)
+  } catch (error) {
+    // Agent 0.36.0 checks root before opening the file. Directories fail open
+    // on Windows or fail the regular-file check after open on Unix.
+    if ((error as NodeJS.ErrnoException)?.code === 'EISDIR' ||
+        (error instanceof Error && error.message === 'это не обычный файл' && !('code' in error && error.code))) return
+    throw error
+  }
+}
+
 // Run on the selected machine. A missing leaf can be created, but a dangling
 // symlink must never be treated as a missing leaf (including in a parent).
 const validate = String.raw`
@@ -26,7 +52,8 @@ if (p.isAbsolute(relative) || relative.split(p.sep).includes('..')) throw Error(
 process.stdout.write(JSON.stringify({base, target}))
 `
 
-export async function cliFilePath(registry: Pick<MachinesService, 'exec'>, agent: string, root: string, input: string): Promise<string> {
+export async function cliFilePath(registry: Pick<MachinesService, 'exec' | 'capabilitiesOf'>, agent: string, root: string, input: string): Promise<MachineFile> {
+  if (registry.capabilitiesOf?.(agent)?.fsRoot === true) return { path: input, root }
   const args = Buffer.from(JSON.stringify([root, input])).toString('base64')
   const result = await registry.exec(agent, `node -e "${validate}" ${args}`, 120000)
   if (result.exitCode !== 0 || result.timedOut) throw Error('CLI folder path validation failed')
@@ -37,5 +64,5 @@ export async function cliFilePath(registry: Pick<MachinesService, 'exec'>, agent
       paths.normalize(base) !== base || paths.normalize(target) !== target) throw Error('Invalid agent paths')
   const relative = paths.relative(base, target)
   if (paths.isAbsolute(relative) || relative.split(paths.sep).includes('..')) throw Error('Outside CLI folder')
-  return target
+  return { path: target }
 }

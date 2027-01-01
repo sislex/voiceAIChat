@@ -19,6 +19,7 @@ describe('CLI folder files', () => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'cli-folder-')))
     const root = join(dir, 'work')
     const registry = {
+      capabilitiesOf: vi.fn<() => { fsRoot: boolean } | undefined>(),
       platformOf: () => 'linux',
       exec: vi.fn(async (_id: string, command: string) => {
         try { return { exitCode: 0, output: execSync(command, { stdio: 'pipe' }).toString() } }
@@ -71,6 +72,26 @@ describe('CLI folder files', () => {
       expect((await call('edit', { path: 'new', oldString: '', newString: 'b' })).isError).not.toBe(true)
       expect(registry.fsWrite).toHaveBeenCalledWith(agent.id, join(root, 'new'), 'Yg==')
       expect((await call('bash', { command: 'cd .. && pwd' })).content[0].text).toContain(dir)
+      registry.capabilitiesOf.mockReturnValue({ fsRoot: true })
+      registry.exec.mockClear()
+      expect((await call('read', { path: 'file' })).isError).not.toBe(true)
+      expect(registry.fsRead).toHaveBeenLastCalledWith(agent.id, join(root, 'file'), undefined, root)
+      expect((await call('edit', { path: 'file', oldString: 'a', newString: 'b' })).isError).not.toBe(true)
+      expect(registry.fsWrite).toHaveBeenLastCalledWith(agent.id, join(root, 'file'), 'Yg==', root)
+      for (const name of ['read', 'image', 'grep']) {
+        registry.fsRead.mockRejectedValueOnce(Object.assign(Error('Path is outside root'), { code: 'outside_root' }))
+        const result = await call(name, { path: 'escape/secret', pattern: 'needle' })
+        expect(result.isError).toBe(true)
+        expect(result.content[0].text).toContain('за пределы папки CLI')
+      }
+      expect(registry.exec).not.toHaveBeenCalled()
+      registry.fsRead.mockRejectedValueOnce(Error('это не обычный файл'))
+      const bounded = await call('grep', { pattern: 'needle' })
+      expect(registry.fsRead).toHaveBeenLastCalledWith(agent.id, root, 'prefix', root)
+      expect(registry.exec).toHaveBeenCalledTimes(1)
+      expect(registry.exec.mock.calls[0][1]).toMatch(/^find -P /)
+      expect(bounded.content[0].text).toContain('file:1:needle')
+      expect(bounded.content[0].text).not.toContain('outside')
       await setFolder(false)
       registry.exec.mockClear()
       expect((await call('read', { path: 'escape/secret' })).isError).not.toBe(true)

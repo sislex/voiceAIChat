@@ -20,7 +20,8 @@ describe('machine VPN telemetry views', () => {
   })
   it('includes the view in machines and Kanban snapshots', () => {
     const machines = { onlineIds: () => new Set(['worker']), nameOf: () => 'worker', versionOf: () => '1',
-      platformOf: () => undefined, policyOf: () => undefined, telemetryOf: () => telemetry, imageHostOf: () => undefined }
+      capabilitiesOf: () => ({ fsRoot: true }), platformOf: () => undefined, policyOf: () => undefined, telemetryOf: () => telemetry, imageHostOf: () => undefined }
+    expect(machineStates(machines)[0].capabilities).toEqual({ fsRoot: true })
     expect(machineStates(machines)[0].vpn).toEqual(vpnMachineView(telemetry))
     expect(machinesSnapshot(machines)[0].vpn).toEqual(vpnMachineView(telemetry))
     const registry = new AgentRegistry()

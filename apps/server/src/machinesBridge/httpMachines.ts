@@ -172,6 +172,7 @@ export class HttpMachines implements MachinesService {
   onlineIds(): Set<string> { return new Set(this.machines.keys()) }
   nameOf(agentId: string): string | undefined { return this.machines.get(agentId)?.name }
   healthOf(agentId: string) { return this.machines.get(agentId)?.health ?? { reconnects10m: 0, duplicate: false } }
+  capabilitiesOf(agentId: string) { return this.machines.get(agentId)?.capabilities }
   versionOf(agentId: string): string | undefined { return this.machines.get(agentId)?.version }
   platformOf(agentId: string): string | undefined { return this.machines.get(agentId)?.platform ?? this.machines.get(agentId)?.telemetry?.os.platform }
   policyOf(agentId: string): AgentPolicy | undefined { return this.machines.get(agentId)?.policy }
@@ -209,8 +210,8 @@ export class HttpMachines implements MachinesService {
   gitRun(agentId: string, request: import('@voicechat/shared').GitRunRequest) { return this.slow<import('@voicechat/shared').GitRunResult>('gitRun', agentId, request) }
   devProcess<M extends import('@voicechat/shared').DevProcessMethod>(agentId: string, method: M, request: import('@voicechat/shared').DevProcessRpc[M]['request']) { return this.slow<import('@voicechat/shared').DevProcessRpc[M]['result']>('devProcess', agentId, method, request) }
   fsList(agentId: string, path: string) { return this.slow<Awaited<ReturnType<MachinesService['fsList']>>>('fsList', agentId, path) }
-  fsRead(agentId: string, path: string, mode?: 'prefix') { return this.slow<Awaited<ReturnType<MachinesService['fsRead']>>>('fsRead', agentId, path, ...(mode ? [mode] : [])) }
-  fsWrite(agentId: string, path: string, dataBase64: string) { return this.slow<Awaited<ReturnType<MachinesService['fsWrite']>>>('fsWrite', agentId, path, dataBase64) }
+  fsRead(agentId: string, path: string, mode?: 'prefix', root?: string) { return this.slow<Awaited<ReturnType<MachinesService['fsRead']>>>('fsRead', agentId, path, ...(root !== undefined ? [mode, root] : mode ? [mode] : [])) }
+  fsWrite(agentId: string, path: string, dataBase64: string, root?: string) { return this.slow<Awaited<ReturnType<MachinesService['fsWrite']>>>('fsWrite', agentId, path, dataBase64, ...(root !== undefined ? [root] : [])) }
   fsMkdir(agentId: string, path: string) { return this.slow<Awaited<ReturnType<MachinesService['fsMkdir']>>>('fsMkdir', agentId, path) }
   fsDelete(agentId: string, path: string) { return this.slow<Awaited<ReturnType<MachinesService['fsDelete']>>>('fsDelete', agentId, path) }
   fsDeleteFileSafe(agentId: string, path: string) { return this.slow<Awaited<ReturnType<MachinesService['fsDeleteFileSafe']>>>('fsDeleteFileSafe', agentId, path) }

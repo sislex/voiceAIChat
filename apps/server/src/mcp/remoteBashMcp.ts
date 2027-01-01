@@ -12,7 +12,7 @@ import { labEffects } from '../lab/effects.js'
 import { z } from 'zod'
 import { registerScreenTools, type ScreenTurn } from './remoteScreenMcp.js'
 import type { VoiceChatDb } from '../db/database.js'
-import { cliFilePath, isCliWorkdir } from './cliFolder.js'
+import { checkSearchPath, cliFilePath, isCliWorkdir, readMachineFile, writeMachineFile, type MachineFile } from './cliFolder.js'
 import { checkedBytes, confinedPath, makeFilePath, type MakeFileTransfer } from './makeFiles.js'
 import { inProjectCheckout } from './projectCheckout.js'
 import type { HistoricalEvidence } from './historicalEvidence.js'
@@ -169,6 +169,7 @@ function isFileNotFound(err: unknown): boolean {
 }
 
 function errorMessage(err: unknown): string {
+  if ((err as NodeJS.ErrnoException)?.code === 'outside_root') return 'Путь ведёт за пределы папки CLI. Выберите файл внутри рабочей папки чата.'
   return err instanceof Error ? err.message : String(err)
 }
 
@@ -218,7 +219,7 @@ export function readWindow(text: string, offset: number, limit: number, maxChars
 
 function toolError(err: unknown): { content: Array<{ type: 'text'; text: string }>; isError: true } {
   return {
-    content: [{ type: 'text', text: err instanceof Error ? err.message : String(err) }],
+    content: [{ type: 'text', text: errorMessage(err) }],
     isError: true
   }
 }
@@ -305,16 +306,17 @@ export function registerRemoteBashMcp(
         const makeScoped = req.query.make === '1'
         const machineTools = !makeScoped || Boolean(agentId && req.query.cwd)
         const cli = context && req.query.conv ? await context.db.chat.cliFolderForConversation(req.query.conv) : null
-        const safePath = async (target: { agentId: string; cwd?: string }, path: string) => {
+        const safePath = async (target: { agentId: string; cwd?: string }, path: string): Promise<MachineFile> => {
           if (cli) {
             if (!cli.workdir || !isCliWorkdir(cli.workdir) || !cli.exec_target || cli.exec_target !== target.agentId)
               throw Error('CLI folder machine unavailable')
             const absolute = remotePath(cli.workdir, path) || cli.workdir
             return cliFilePath(registry, target.agentId, cli.workdir, absolute)
           }
-          return makeScoped || planCopy
-            ? confinedPath(registry, target.agentId, target.cwd, remotePath(target.cwd, path))
-            : projectPath(target, path)
+          const resolved = makeScoped || planCopy
+            ? await confinedPath(registry, target.agentId, target.cwd, remotePath(target.cwd, path))
+            : await projectPath(target, path)
+          return { path: resolved }
         }
         // `repos` is set by the server for operator turns: checkouts of the project's repositories may lie outside cwd.
         const projectPath = async (target: { agentId: string; cwd?: string }, path: string): Promise<string> => {
@@ -329,10 +331,10 @@ export function registerRemoteBashMcp(
          * Without a working directory `read` and `grep` accept an absolute path: `bash`, even read-only,
          * already reads any file of the same machine, and refusing here left plan stages with no way to read.
          */
-        const readPath = async (target: { agentId: string; cwd?: string }, path: string): Promise<string> =>
+        const readPath = async (target: { agentId: string; cwd?: string }, path: string): Promise<MachineFile> =>
           !cli && !makeScoped && !target.cwd && /^(?:[A-Za-z]:[\\/]|\/)/.test(path) && !path.includes('\0') &&
           !path.split(/[\\/]+/).includes('..')
-            ? path
+            ? { path }
             : safePath(target, path)
         const roots = req.query.root === undefined ? [] : [req.query.root].flat()
         try {
@@ -525,11 +527,13 @@ export function registerRemoteBashMcp(
             try {
               if (makeScoped) {
                 // Arbitrary shell cannot be confined by cd. Only directory inspection is exposed.
-                if (command.trim() === 'pwd') return { content: [{ type: 'text' as const, text: await safePath(resolveMachine(machine), '.') }] }
+                if (command.trim() === 'pwd') return { content: [{ type: 'text' as const, text: (await safePath(resolveMachine(machine), '.')).path }] }
                 const match = /^ls(?:\s+(-[la]+))?(?:\s+([a-zA-Z0-9_./-]+))?\s*$/.exec(command)
                 if (!match) throw new Error('Make bash supports only pwd and ls [path]; use read/grep/edit and transfer tools')
                 const target = resolveMachine(machine)
-                const listing = await registry.fsList(target.agentId, await safePath(target, match[2] ?? '.'))
+                const directory = await safePath(target, match[2] ?? '.')
+                await checkSearchPath(registry, target.agentId, directory)
+                const listing = await registry.fsList(target.agentId, directory.path)
                 return { content: [{ type: 'text' as const, text: trimToolOutput(JSON.stringify(listing), toolLimits.bashChars).text }] }
               }
               if (planCopy) {
@@ -626,7 +630,7 @@ export function registerRemoteBashMcp(
                 }
               }
               const target = resolveMachine(machine)
-              const result = await registry.fsRead(target.agentId, await readPath(target, path))
+              const result = await readMachineFile(registry, target.agentId, await readPath(target, path))
               return {
                 content: [{
                   type: 'text' as const,
@@ -685,7 +689,7 @@ export function registerRemoteBashMcp(
                 let lastError: unknown
                 for (const candidate of candidates) {
                   try {
-                    found = await registry.fsRead(target.agentId, makeScoped || cli ? await safePath(target, candidate) : candidate)
+                    found = await readMachineFile(registry, target.agentId, makeScoped || cli ? await safePath(target, candidate) : { path: candidate })
                     resolvedPath = candidate
                     break
                   } catch (err) {
@@ -739,13 +743,15 @@ export function registerRemoteBashMcp(
             const machine = (args as { machine?: string }).machine
             try {
               const machineTarget = resolveMachine(machine)
-              const target = await readPath(machineTarget, path ?? '.')
+              const location = await readPath(machineTarget, path ?? '.')
               if (makeScoped) {
-                const file = await registry.fsRead(machineTarget.agentId, target)
+                const file = await readMachineFile(registry, machineTarget.agentId, location)
                 const lines = fileText(checkedBytes(file.dataBase64, file.truncated)).split('\n')
                 const matches = lines.flatMap((line, i) => line.includes(pattern) ? [String(i + 1) + ':' + line] : [])
                 return { content: [{ type: 'text' as const, text: trimToolOutput(matches.slice(0, maxMatches ?? toolLimits.grepMatches).join('\n'), toolLimits.grepChars).text }] }
               }
+              await checkSearchPath(registry, machineTarget.agentId, location)
+              const target = location.path
               const include = glob ? ` --include=${quoteShell(glob)}` : ''
               // Recursive grep follows directory links on some platforms. Only pass regular files to grep.
               const search = (mode: 'E' | 'F', text: string) => registry.exec(machineTarget.agentId,
@@ -811,15 +817,15 @@ export function registerRemoteBashMcp(
               const target = resolveMachine(machine)
               const absolutePath = await safePath(target, path)
               if (!oldString) {
-                const present = await registry.fsRead(target.agentId, absolutePath).then(file => fileText(file.dataBase64), error => {
-                  if (/ENOENT|no such file/i.test(error instanceof Error ? error.message : String(error))) return ''
+                const present = await readMachineFile(registry, target.agentId, absolutePath).then(file => fileText(file.dataBase64), error => {
+                  if (isFileNotFound(error)) return ''
                   throw error
                 })
                 if (present) throw new Error(`Файл ${path} уже есть и не пустой: укажи в oldString точный текст, который нужно заменить`)
-                await registry.fsWrite(target.agentId, absolutePath, Buffer.from(newString, 'utf8').toString('base64'))
+                await writeMachineFile(registry, target.agentId, absolutePath, Buffer.from(newString, 'utf8').toString('base64'))
                 return { content: [{ type: 'text' as const, text: `Файл ${path} создан.` }] }
               }
-              const current = fileText((await registry.fsRead(target.agentId, absolutePath)).dataBase64)
+              const current = fileText((await readMachineFile(registry, target.agentId, absolutePath)).dataBase64)
               const count = current.split(oldString).length - 1
               if (count === 0) throw new Error('Текст oldString не найден' + variables.mask(nearText(current, oldString)))
               if (count > 1 && !replaceAll) {
@@ -828,7 +834,7 @@ export function registerRemoteBashMcp(
               const updated = replaceAll
                 ? current.split(oldString).join(newString)
                 : current.replace(oldString, () => newString)
-              await registry.fsWrite(target.agentId, absolutePath, Buffer.from(updated, 'utf8').toString('base64'))
+              await writeMachineFile(registry, target.agentId, absolutePath, Buffer.from(updated, 'utf8').toString('base64'))
               return { content: [{ type: 'text' as const, text: `Файл ${path} обновлён (${replaceAll ? count : 1} замен).` }] }
             } catch (err) {
               return toolError(err)
@@ -897,7 +903,7 @@ export function registerRemoteBashMcp(
               try {
                 writeAllowed()
                 const destination = makeFilePath(path)
-                const file = await registry.fsRead(agentId, await safePath(resolveMachine(), machinePath))
+                const file = await readMachineFile(registry, agentId, await safePath(resolveMachine(), machinePath))
                 await makeFiles.write(conversation, destination, checkedBytes(file.dataBase64, file.truncated), req.query.turn)
                 return success()
               } catch (err) { return toolError(err) }
@@ -910,7 +916,7 @@ export function registerRemoteBashMcp(
                 writeAllowed()
                 const destination = await safePath(resolveMachine(), machinePath)
                 const data = checkedBytes(await makeFiles.read(conversation, makeFilePath(path)))
-                await registry.fsWrite(agentId, destination, data)
+                await writeMachineFile(registry, agentId, destination, data)
                 return success()
               } catch (err) { return toolError(err) }
             })

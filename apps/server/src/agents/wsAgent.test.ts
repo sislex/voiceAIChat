@@ -44,6 +44,36 @@ describe('attachAgentWs heartbeat and replacement', () => {
     return s
   }
 
+  it('uses only the current registration for rooted operations after a downgrade', async () => {
+    const registry = new AgentRegistry()
+    const modern = fakeSocket()
+    attachAgentWs(modern.socket, db, registry)
+    await modern.message({ t: 'agent.register', token: 'test', version: '0.36.0', capabilities: { fsRoot: true } })
+    expect(registry.capabilitiesOf('m2')).toEqual({ fsRoot: true })
+    const pending = [
+      registry.fsRead('m2', '/work/a', undefined, '/work'),
+      registry.fsRead('m2', '/work', 'prefix', '/work'),
+      registry.fsWrite('m2', '/work/a', 'YQ==', '/work')
+    ]
+    expect(modern.sent.filter(frame => frame.t.startsWith('fs.'))).toMatchObject([
+      { t: 'fs.read', root: '/work', path: '/work/a' },
+      { t: 'fs.read-prefix', root: '/work', path: '/work' },
+      { t: 'fs.write', root: '/work', path: '/work/a' }
+    ])
+    const settled = Promise.allSettled(pending)
+    const legacy = await connect(registry)
+    try {
+      await modern.emit('close')
+      await settled
+      expect(registry.versionOf('m2')).toBe('0.26.0')
+      expect(registry.capabilitiesOf('m2')).toBeUndefined()
+      await expect(registry.fsRead('m2', '/work/a', undefined, '/work')).rejects.toThrow(/папки CLI/)
+      expect(legacy.sent.some(frame => frame.t.startsWith('fs.'))).toBe(false)
+    } finally {
+      await legacy.emit('close')
+    }
+  })
+
   it('audits the sixth replacement once and keeps the selected socket during cooldown', async () => {
     const registry = new AgentRegistry()
     const logSecurityEvent = vi.fn(async () => {})

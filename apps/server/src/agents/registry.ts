@@ -1,5 +1,5 @@
 import { maskGithubSecrets } from '../github/security.js'
-import type { AgentInstance, AgentHealth, AgentDuplicate } from '@voicechat/shared'
+import type { AgentCapabilities, FsOp, AgentInstance, AgentHealth, AgentDuplicate } from '@voicechat/shared'
 import { MediaFailure } from './mediaError.js'
 import { DEFAULT_AGENT_POLICY, mediaNotice, allowsRemoteMedia, type RemoteMediaCommand, type RemoteMediaResult, type RemoteMediaResponse, allowsRemoteScreen, type RemoteScreenCommand, type RemoteScreenResponse, type RemoteScreenResult, type AgentPolicy, type ServerToAgent, screenNotice } from '@voicechat/shared'
 import type { AgentUninstallReport, AgentUninstallResult, GitRunRequest, GitRunResult, GitRunResponseMessage } from '@voicechat/shared'
@@ -15,7 +15,7 @@ import type { EnvironmentLinkInput } from '../db/repos/environments.js'
 import { randomUUID } from 'node:crypto'
 import { sanitizeVpnObservation, type VpnAgentRequest, type VpnObservation } from '@sislexa/agent-contracts'
 import { AGENT_UPDATE_PHASES, type AgentUpdateProgress, type AgentUpdateStatus, DEV_PROCESS_RESPONSE_TYPES, type DevProcessMethod, type DevProcessResponseMessage, type DevProcessRpc } from '@voicechat/shared'
-import { compareVersions, evaluateAgentCommand, isToolAllowed, requiredVersion, AGENT_VERSION, type AgentHttpRequest, type AgentHttpResponse, type AgentImageHost, type AgentTelemetry, type AgentToServer, type FsOp, type FsResult, type GitAccessRequest, type GitAccessResult, type MachineCommandRecord, type MachineCommandSource } from '@sislexa/agent-contracts'
+import { compareVersions, evaluateAgentCommand, isToolAllowed, requiredVersion, AGENT_VERSION, type AgentHttpRequest, type AgentHttpResponse, type AgentImageHost, type AgentTelemetry, type AgentToServer, type FsResult, type GitAccessRequest, type GitAccessResult, type MachineCommandRecord, type MachineCommandSource } from '@sislexa/agent-contracts'
 
 /** Минимальный интерфейс сокета агента (реальный ws.WebSocket ему соответствует). */
 export interface AgentSocket {
@@ -144,6 +144,7 @@ function challengerWins(current: AgentInstance, version: string, next: AgentInst
 }
 
 interface OnlineAgent {
+  capabilities?: AgentCapabilities
   instance?: AgentInstance
   lastActivity: number
   name: string
@@ -399,7 +400,8 @@ export class AgentRegistry {
     policy: AgentPolicy = DEFAULT_AGENT_POLICY,
     version = '0.1.0',
     imageHost?: AgentImageHost,
-    instance?: AgentInstance
+    instance?: AgentInstance,
+    capabilities?: AgentCapabilities
   ): { accepted: boolean; incident?: string } {
     const now = Date.now()
     const prev = this.online.get(agentId)
@@ -452,7 +454,7 @@ export class AgentRegistry {
     }
     if (existing) history.reconnects.push(now)
     this.scheduleHealthRefresh(agentId, history)
-    this.online.set(agentId, { name, socket, policy, version, imageHost, instance, lastActivity: now })
+    this.online.set(agentId, { name, socket, policy, version, capabilities, imageHost, instance, lastActivity: now })
     for (const p of this.pending.values()) {
       if (p.agentId !== agentId) continue
       clearTimeout(p.reconnectTimer)
@@ -474,6 +476,10 @@ export class AgentRegistry {
     if (!a) return
     a.imageHost = imageHost
     this.emitChange()
+  }
+
+  capabilitiesOf(agentId: string): AgentCapabilities | undefined {
+    return this.online.get(agentId)?.capabilities
   }
 
   /** Версия подключённого агента (undefined — офлайн). */
@@ -957,13 +963,18 @@ export class AgentRegistry {
     const ve = this.versionError(agentId, tool)
     if (ve) return Promise.reject(ve)
     const opId = this.newId()
+    const op = make(opId)
+    // A reconnect or a stale remote mirror must never send a bounded request to a legacy agent.
+    if ('root' in op && op.root !== undefined && this.capabilitiesOf(agentId)?.fsRoot !== true) {
+      return Promise.reject(new Error('Агент сменился и не поддерживает ограничение папки CLI. Повторите запрос.'))
+    }
     return new Promise<FsResult>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pendingFs.delete(opId)
         reject(new Error(FS_NO_REPLY))
       }, FS_TIMEOUT_MS)
       this.pendingFs.set(opId, { agentId, timer, resolve, reject })
-      this.send(agentId, make(opId))
+      this.send(agentId, op)
     })
   }
 
@@ -974,12 +985,12 @@ export class AgentRegistry {
   fsDeleteFileSafe(agentId: string, path: string): Promise<FsResult> {
     return this.runFs(agentId, (opId) => ({ t: 'fs.delete-file-safe', opId, path }), 'fs-safe-delete')
   }
-  fsRead(agentId: string, path: string, mode?: 'prefix'): Promise<FsResult> {
-    if (mode === 'prefix') return this.runFs(agentId, (opId) => ({ t: 'fs.read-prefix', opId, path }), 'fs-preview')
-    return this.runFs(agentId, (opId) => ({ t: 'fs.read', opId, path }))
+  fsRead(agentId: string, path: string, mode?: 'prefix', root?: string): Promise<FsResult> {
+    if (mode === 'prefix') return this.runFs(agentId, (opId) => ({ t: 'fs.read-prefix', opId, path, root }), 'fs-preview')
+    return this.runFs(agentId, (opId) => ({ t: 'fs.read', opId, path, root }))
   }
-  fsWrite(agentId: string, path: string, dataBase64: string): Promise<FsResult> {
-    return this.runFs(agentId, (opId) => ({ t: 'fs.write', opId, path, dataBase64 }))
+  fsWrite(agentId: string, path: string, dataBase64: string, root?: string): Promise<FsResult> {
+    return this.runFs(agentId, (opId) => ({ t: 'fs.write', opId, path, root, dataBase64 }))
   }
   fsTrash(agentId: string, path: string): Promise<FsResult> {
     return this.runFs(agentId, (opId) => ({ t: 'fs.trash', opId, path }), 'fs-trash')

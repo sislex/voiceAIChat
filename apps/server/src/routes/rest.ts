@@ -1860,7 +1860,7 @@ export async function registerRest(
       return { machineName, workdir, files: [], unavailable: 'Машина недоступна: прочитать файлы её директории нельзя.' } satisfies AgentsChainResult
     }
     const files: AgentsChainFile[] = []
-    if (conversation.cliFolder && (!conversation.workdir || conversation.execTarget !== resolution.agentId)) {
+    if (conversation.cliFolder && (!conversation.workdir || !isCliWorkdir(conversation.workdir) || conversation.execTarget !== resolution.agentId)) {
       return { machineName, workdir, files, unavailable: 'CLI folder machine unavailable' }
     }
     for (const dir of conversation.cliFolder ? [workdir] : agentsChainDirs(workdir)) {

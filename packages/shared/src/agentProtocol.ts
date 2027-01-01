@@ -31,8 +31,17 @@ export type AgentDuplicate = {
   other: AgentInstance & { version: string }
 }
 
+export interface AgentCapabilities {
+  fsRoot?: boolean
+}
+
+type OwnerFsOp = import('@sislexa/agent-contracts/agentProtocol').FsOp
+type RootedOp = Extract<OwnerFsOp, { t: 'fs.read' | 'fs.read-prefix' | 'fs.write' }>
+export type FsOp = Exclude<OwnerFsOp, RootedOp> | (RootedOp & { root?: string })
+
 /** Android is supported by the Agent owner; the pinned archive predates that extension. */
 export type AgentRegister = Omit<OwnerAgentRegister, 'supervisor'> & Partial<AgentInstance> & {
+  capabilities?: AgentCapabilities
   supervisor?: OwnerAgentRegister['supervisor'] | 'android'
 }
 
@@ -91,7 +100,8 @@ export type AgentToServer = Exclude<OwnerAgentToServer, { t: 'agent.register' }>
   | import('./devProcess').DevProcessResponseMessage
 type OwnerServerToAgent = import('@sislexa/agent-contracts/agentProtocol').ServerToAgent
 type PolicyFrame = Extract<OwnerServerToAgent, { t: 'agent.registered' | 'agent.policy' }>
-export type ServerToAgent = Exclude<OwnerServerToAgent, PolicyFrame>
+export type ServerToAgent = Exclude<OwnerServerToAgent, PolicyFrame | OwnerFsOp>
+  | FsOp
   | AgentDuplicate
   | { t: 'agent.uninstall'; requestId: string }
   | (PolicyFrame & { policy: AgentPolicy; remoteMediaNotice?: string; remoteScreenNotice?: typeof import('./remoteScreen').REMOTE_SCREEN_NOTICE })
