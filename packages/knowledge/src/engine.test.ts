@@ -92,6 +92,37 @@ describe('Markdown index', () => {
 })
 
 describe('order of sections', () => {
+  it.each([
+    ['POST /api/chats/:id/turns', 'POST /api/chats/:id/turns', 'POST /api/chats/:id/turns/cancel'],
+    ['camera_busy', 'camera_busy', 'camera busy'],
+    ['claude.send', 'claude.send', 'claude send'],
+    ['messageId', 'messageId', 'message id'],
+    ['turns.ts', 'src/turns.ts', 'turns ts'],
+    ['orchestration/runManager.ts', 'apps/server/src/orchestration/runManager.ts', 'orchestration run manager ts']
+  ])('puts every literal %s ahead of repeated parts and metadata', async (query, literal, words) => {
+    const noise = indexBody({ ...meta, id: 'noise', aliases: [query] }, words.repeat(40))
+    const target = indexBody(meta, '## First\n' + 'intro '.repeat(400) + literal + '.\n## Second\n' + literal)
+    const hits = await searchDocuments([noise, target], { query })
+    expect(hits.map(hit => hit.documentId)).toEqual(['doc', 'doc', 'noise'])
+    expect(hits[1].score).toBeGreaterThan(hits[2].score)
+  })
+
+  it('finds the Kanban plan owner by its relative path', async () => {
+    const module = 'kanban'
+    const docs = ['releases', 'board-and-tasks', 'settings'].map(name =>
+      indexBody({ ...meta, module, id: module + ':' + name + '.md' }, 'orchestration run manager ci/runManager.ts'))
+    docs.push(indexBody({ ...meta, module, id: 'kanban:ci-qa-merge.md' },
+      '## Assistant and plan boundary\norchestration/runManager.ts owns plan execution;'))
+    const hits = await searchDocuments(docs, { query: 'orchestration/runManager.ts', module, limit: 3 })
+    expect(hits[0].documentId).toBe('kanban:ci-qa-merge.md')
+  })
+
+  it('falls back to ordinary words when there is no literal match', async () => {
+    const doc = indexBody(meta, '## Limits\nBilling limit')
+    const hits = await searchDocuments([doc], { query: 'billing_limit' })
+    expect(hits[0]).toMatchObject({ heading: 'Limits', matchTypes: ['lexical'] })
+  })
+
   it('shows other documents before further sections of the same one', async () => {
     const long = indexBody({ ...meta, id: 'long.md', title: 'Long' }, ['# Long', ...['One', 'Two', 'Three'].map(name => `## ${name}\nbilling limit billing limit`)].join('\n'))
     const short = indexBody({ ...meta, id: 'short.md', title: 'Short' }, '# Short\n## Part\nbilling limit and several other words about quite different things')
