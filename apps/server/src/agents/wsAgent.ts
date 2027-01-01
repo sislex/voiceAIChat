@@ -6,6 +6,7 @@ import type { WebSocket } from 'ws'
 import { compareVersions } from '@sislexa/agent-contracts'
 import { mediaNotice, screenNotice, type AgentInstance, type AgentRegister, type AgentToServer, type ServerToAgent } from '@voicechat/shared'
 import { servedAgent } from './agentScript.js'
+import { updatesItself } from './updatesItself.js'
 import { hashAgentToken, type VoiceChatDb } from '../db/database.js'
 import type { AgentRegistry } from './registry.js'
 
@@ -68,7 +69,22 @@ export function attachAgentWs(socket: WebSocket, db: VoiceChatDb, registry: Agen
   let agentId: string | null = null
   let owner: string | null = null
   let stopHeartbeat = (): void => {}
-  let updateOffered = false
+  let pendingWindowsCheck: { name: string; version: string } | undefined
+
+  const offerUpdate = async (id: string, name: string, version: string, source: string): Promise<void> => {
+    let served: ReturnType<typeof servedAgent>
+    try { served = servedAgent() } catch { return }
+    if (compareVersions(served.version, version) <= 0) return
+    try {
+      registry.requestUpdate(id, served.version, served.sha256)
+    } catch (error) {
+      if (source !== 'windows') throw error
+      // A failed Windows offer must not force a reconnect and another automatic attempt.
+      console.error('[agent-ws] update offer failed', error)
+      return
+    }
+    if (owner) await db.identity.logSecurityEvent({ user: owner, type: 'agent_update_sent', ip: meta.ip ?? '', details: `${name} v${version} → v${served.version} (${source})` })
+  }
 
   const send = (msg: ServerToAgent): void => {
     if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(msg))
@@ -144,17 +160,11 @@ export function attachAgentWs(socket: WebSocket, db: VoiceChatDb, registry: Agen
         cleanup()
         socket.terminate()
       }, () => registry.noteActivity(rec.id, socket))
-      // Self-update (stand-https-v1 C01): only a supervised agent (systemd/launchd/Android restarts it) older
-      // than the served bundle gets agent.update, once per connection. Unsupervised and legacy agents
-      // keep the agent.updateAvailable hint sent by the registry version checks.
-      if ((msg.supervisor === 'systemd' || msg.supervisor === 'launchd' || msg.supervisor === 'android') && !updateOffered) {
-        let served: ReturnType<typeof servedAgent> | null = null
-        try { served = servedAgent() } catch { /* bundle unreadable: no update offer */ }
-        if (served && compareVersions(served.version, version) > 0) {
-          updateOffered = true
-          registry.requestUpdate(rec.id, served.version, served.sha256)
-          if (rec.userId) await db.identity.logSecurityEvent({ user: rec.userId, type: 'agent_update_sent', ip, details: `${rec.name} v${msg.version ?? '0.1.0'} → v${served.version} (${msg.supervisor})` })
-        }
+      if (msg.supervisor === 'systemd' || msg.supervisor === 'launchd' || msg.supervisor === 'android') {
+        await offerUpdate(rec.id, rec.name, version, msg.supervisor)
+      } else if (updatesItself('windows', version)) {
+        // Registration has no OS. Only use telemetry from this connection.
+        pendingWindowsCheck = { name: rec.name, version }
       }
       return
     }
@@ -175,6 +185,13 @@ export function attachAgentWs(socket: WebSocket, db: VoiceChatDb, registry: Agen
     }
 
     await registry.handleMessage(agentId, msg)
+    if (pendingWindowsCheck && msg.t === 'agent.telemetry' && registry.isCurrentSocket(agentId, socket)) {
+      const { name, version } = pendingWindowsCheck
+      pendingWindowsCheck = undefined
+      if (msg.telemetry.os?.platform !== 'win32') return
+      const policy = registry.policyOf(agentId)
+      if (policy?.allowNetwork && policy.allowWrite) await offerUpdate(agentId, name, version, 'windows')
+    }
   }
 
   // EventEmitter does not await listeners. Own every rejection and serialize registration.

@@ -8,7 +8,7 @@ import { VoiceChatDb } from '../db/database'
 import type { WebSocket } from 'ws'
 import type { AgentRegister } from '@voicechat/shared'
 
-const served = vi.hoisted(() => ({ version: '0.25.0', sha256: 'ab'.repeat(32) }))
+const served = vi.hoisted(() => ({ version: '0.36.0', sha256: 'ab'.repeat(32) }))
 vi.mock('./agentScript.js', () => ({ servedAgent: () => served }))
 
 // Фейковый WebSocket: собираем отправленное и эмулируем входящие сообщения.
@@ -373,11 +373,57 @@ describe('attachAgentWs — self-update (stand-https-v1 C01)', () => {
     return { s, db, registry, id: created.id, token: created.token, events }
   }
 
+  const windows = { t: 'agent.telemetry', telemetry: { os: { platform: 'win32' } } }
+
+  it.each(['0.34.1', '0.35.9'])('offers Windows %s one update even after failure', async (version) => {
+    const { s, db, registry, id, token } = await connect({ version })
+    expect(s.sent.map(m => m.t)).toEqual(['agent.registered'])
+    await s.message(windows)
+    expect(s.sent[1]).toEqual({ t: 'agent.update', ...served })
+    await s.message({ t: 'agent.updateResult', status: 'failed', message: 'download failed' })
+    await s.message({ t: 'agent.register', token, version })
+    await s.message(windows)
+    expect(registry.updateStatusOf(id)).toMatchObject({ status: 'failed', message: 'download failed' })
+    expect(s.sent.filter(m => m.t === 'agent.update')).toHaveLength(1)
+    expect(s.socket.close).not.toHaveBeenCalled()
+    const updates = (await db.identity.listSecurityEvents({ user: 'bob' })).filter(e => e.type === 'agent_update_sent')
+    expect(updates).toHaveLength(1)
+    expect(updates[0]!.details).toContain('(windows)')
+  })
+
+  it.each(['0.33.1', '0.34.0', served.version, '0.37.0'])('skips Windows %s', async version => {
+    const { s } = await connect({ version })
+    await s.message(windows)
+    expect(s.sent.map(m => m.t)).toEqual(['agent.registered'])
+  })
+
+  it.each(['allowNetwork', 'allowWrite'])('respects disabled %s on Windows', async key => {
+    const { s, registry, id } = await connect({ version: '0.35.9' })
+    registry.updatePolicy(id, { ...registry.policyOf(id)!, [key]: false })
+    await s.message(windows)
+    expect(s.sent.some(m => m.t === 'agent.update')).toBe(false)
+  })
+
+  it('does not update an unsupervised Linux agent', async () => {
+    const { s } = await connect({ version: '0.35.9' })
+    await s.message({ t: 'agent.telemetry', telemetry: { os: { platform: 'linux' } } })
+    expect(s.sent.map(m => m.t)).toEqual(['agent.registered'])
+  })
+
+  it('keeps the socket open without retrying a failed Windows dispatch', async () => {
+    const { s, registry } = await connect({ version: '0.35.9' })
+    const dispatch = vi.spyOn(registry, 'requestUpdate').mockImplementation(() => { throw new Error('send failed') })
+    await s.message(windows)
+    await s.message(windows)
+    expect(dispatch).toHaveBeenCalledTimes(1)
+    expect(s.socket.close).not.toHaveBeenCalled()
+  })
+
   it.each(['systemd', 'launchd', 'android'] as const)('sends agent.update once to an older %s agent and logs it', async (supervisor) => {
     const registration = { version: '0.24.0', supervisor } satisfies Pick<AgentRegister, 'version' | 'supervisor'>
     const { s, db, registry, id, token, events } = await connect(registration)
     expect(s.sent.map((m) => m.t)).toEqual(['agent.registered', 'agent.update'])
-    expect(s.sent[1]).toEqual({ t: 'agent.update', version: '0.25.0', sha256: served.sha256 })
+    expect(s.sent[1]).toEqual({ t: 'agent.update', version: '0.36.0', sha256: served.sha256 })
     expect(events).toContain('agent_update_sent')
     await s.message({ t: 'agent.updateResult', status: 'applied', message: 'restarting' })
     expect(registry.updateStatusOf(id)).toMatchObject({ status: 'applied', message: 'restarting' })
@@ -396,7 +442,7 @@ describe('attachAgentWs — self-update (stand-https-v1 C01)', () => {
   })
 
   it('does not send agent.update for equal/newer versions or unsupervised agents', async () => {
-    for (const register of [{ version: '0.25.0', supervisor: 'launchd' }, { version: '0.26.0', supervisor: 'systemd' }, { version: '0.25.0', supervisor: 'android' }, { version: '0.26.0', supervisor: 'android' }, { version: '0.24.0' }, { version: '0.24.0', supervisor: 'cron' }]) {
+    for (const register of [{ version: '0.36.0', supervisor: 'launchd' }, { version: '0.37.0', supervisor: 'systemd' }, { version: '0.36.0', supervisor: 'android' }, { version: '0.37.0', supervisor: 'android' }, { version: '0.24.0' }, { version: '0.24.0', supervisor: 'cron' }]) {
       const { s, events } = await connect(register)
       expect(s.sent.map((m) => m.t)).toEqual(['agent.registered'])
       expect(events).not.toContain('agent_update_sent')

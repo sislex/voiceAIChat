@@ -22,6 +22,7 @@ import { ensureDefaultStorage } from '../agents/defaultStorage.js'
 import { migrateMachineStorage } from '../agents/storageMigration.js'
 import type { CommandGate } from '../agents/commandGate.js'
 import { buildAgentScript, servedAgent } from '../agents/agentScript.js'
+import { updatesItself } from '../agents/updatesItself.js'
 import { checkAgentInstallation } from '../agents/checkAgentInstallation.js'
 
 /** Кавычим строку для одинарных кавычек bash. */
@@ -103,13 +104,7 @@ export async function updateOwnedAgent(
   return updateAgentOnMachine(registry, id, 'request' in source ? source.request : source.operatorPublicUrl)
 }
 
-/**
- * Whether an agent can replace itself on request. Supervised handoff exists since 0.30, but Windows agents
- * before 0.34.1 download the new version and never switch to it (0.33.1 on a PC, 2026-12-30), so the
- * installer updates them.
- */
-export const updatesItself = (os: string | null, version: string): boolean =>
-  compareVersions(version, os === 'windows' ? '0.34.1' : '0.30.0') >= 0
+export { updatesItself }
 
 /**
  * Обновление агента на машине: тот же установщик, что при первой установке, запущенный detached,
