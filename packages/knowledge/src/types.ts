@@ -9,6 +9,8 @@ import type { KbModule, KbContextBundle, KbDocument, KbDocumentSummary, KbScope,
 export interface KbView {
   module?: string
   repository?: string
+  /** Auto-context already made its repository pass and requests global navigation. */
+  autoContextGlobal?: boolean
   userId: string | null
   /** Проекты, в которых пользователь состоит (заполняет вызывающий из БД). */
   projectIds: string[]
