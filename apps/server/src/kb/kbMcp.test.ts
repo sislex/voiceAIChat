@@ -227,6 +227,41 @@ describe('kbMcp — инструменты базы знаний', () => {
     expect(triggerDeploy).not.toHaveBeenCalled()
   })
 
+  it.each(['released', 'failed'] as const)('retries a %s deployment via the same preparation after a settings rejection', async status => {
+    const { id: projectId } = await db.projects.createProject(U, { name: 'Release' })
+    kbToolBroker.register(TURN, { userId: U, conversationId: convId, projectId, turnId: 't1' })
+    const ready = { id: 'ready', projectId, version: '1.2.3', branch: 'release/1.2.3', sha: 'a'.repeat(40),
+      agentId: 'ci', status: 'ready' as const, attempt: 1, triggeredBy: U, previousReleaseId: null,
+      createdAt: 1, releasedAt: null, checkoutPath: null, steps: [], deletedAt: null, archivedAt: null }
+    const previous = { ...ready, id: 'old', agentId: 'old-prod', status, previousReleaseId: ready.id }
+    vi.spyOn(db.releases, 'getProjectRelease').mockImplementation(async (_, __, id) =>
+      id === previous.id ? previous : id === ready.id ? ready : null)
+    const send = vi.fn()
+      .mockResolvedValueOnce(Response.json({ error: 'Production missing', logs: ['private'] }, { status: 400 }))
+      .mockResolvedValueOnce(Response.json({ ok: false, checks: {
+        marker: { ok: true, message: 'private' },
+        write: { ok: false, message: 'Permission denied token=private\nprivate output' }
+      } }, { status: 400 }))
+      .mockResolvedValueOnce(Response.json({ ...previous, id: 'new', status: 'queued' }, { status: 202 }))
+    await makeApp(stubKb(), undefined, new ReleaseBridge(db, 'http://kanban', send))
+    const retry = () => call('release_deploy', { releaseId: previous.id })
+    for (const reason of ['Production missing', 'Permission denied token=<hidden>']) {
+      const result = await retry()
+      expect(result.isError).toBe(true)
+      expect(JSON.parse(result.text)).toEqual({ error: 'release_rejected', status: 400, reason })
+    }
+    expect(JSON.parse((await retry()).text)).toMatchObject({ id: 'new', status: 'queued' })
+    for (const [url, init] of send.mock.calls) {
+      expect(url).toBe('http://kanban/api/projects/' + projectId + '/releases/deploy')
+      expect(JSON.parse(init.body)).toEqual({ branch: ready.branch, agentId: 'ci' })
+    }
+    ready.sha = 'b'.repeat(40)
+    expect(JSON.parse((await retry()).text).error).toBe('release_not_ready')
+    await db.identity.setUserBlocked(U, true)
+    expect(JSON.parse((await retry()).text).error).toBe('forbidden')
+    expect(send).toHaveBeenCalledTimes(3)
+  })
+
   it('fails closed outside the project, without ownership and on invalid versions', async () => {
     const send = vi.fn()
     await makeApp(stubKb(), undefined, new ReleaseBridge(db, 'http://kanban', send))

@@ -2,6 +2,7 @@ import { descriptionFor } from '../prompt/builtinItems.js'
 import { randomUUID } from 'node:crypto'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
+import { redact } from '../util/redact.js'
 import type { WhoamiRequest, WhoamiResponse } from '@voicechat/shared'
 import type { VoiceChatDb } from '../db/database.js'
 import type { KbToolEntry } from './kbMcp.js'
@@ -17,6 +18,21 @@ const summary = z.object({
     'preparing', 'checking', 'ready', 'queued', 'switching', 'building', 'health_check', 'failed', 'released'
   ]), sha: z.string().regex(/^(?:[a-f0-9]{40})?$/)
 })
+
+async function rejectionReason(response: Response) {
+  const parsed = z.record(z.string(), z.unknown()).safeParse(await response.json().catch(() => null))
+  if (!parsed.success) return undefined
+  const body = parsed.data
+  const failed = z.record(z.string(), z.object({ ok: z.boolean(), message: z.string() })).safeParse(body?.checks)
+  const check = failed.success && Object.values(failed.data).find(item => !item.ok)
+  const message = [body?.error, body?.message, check && check.message, body?.code]
+    .find((value): value is string => typeof value === 'string' && !!value.trim())
+  if (!message) return undefined
+  // Managed preflight can include command output. Keep only the first diagnostic.
+  return redact(message.trim().split(/[\r\n]/, 1)[0])
+    .replace(/(https?:\/\/)[^/\s]+@/gi, '$1<hidden>@')
+    .replace(/\b(token|password|secret|api_key)=\S+/gi, '$1=<hidden>').slice(0, 400)
+}
 
 type CurrentUser = NonNullable<Awaited<ReturnType<VoiceChatDb['identity']['getUser']>>>
 
@@ -86,7 +102,10 @@ export class ReleaseBridge {
         headers: { authorization: key, 'content-type': 'application/json' },
         body: JSON.stringify({ branch, agentId, ...(action === 'branches' ? { baseBranch: 'main' } : {}) })
       })
-      if (res.status !== 202) return { error: 'release_rejected', status: res.status }
+      if (res.status !== 202) {
+        const reason = action === 'deploy' ? await rejectionReason(res) ?? `HTTP ${res.status}` : undefined
+        return { error: 'release_rejected', status: res.status, reason }
+      }
       const result = summary.parse(await res.json())
       if (result.projectId !== actor.projectId || result.branch !== branch || branch !== 'release/' + result.version)
         throw new Error('Unexpected release')
@@ -134,12 +153,22 @@ export function registerReleaseTools(server: McpServer, db: VoiceChatDb | undefi
     try {
       if (!await allowed(db, actor)) return reply({ error: 'forbidden' }, true)
       if (action === 'branches') return create(actor, 'release/' + value, agentId)
-      const record = await db.releases.getProjectRelease(actor.userId, actor.projectId, value)
+      let record = await db.releases.getProjectRelease(actor.userId, actor.projectId, value)
       if (!record || record.id !== value || record.projectId !== actor.projectId || record.deletedAt || record.archivedAt)
         return reply({ error: 'release_not_found' }, true)
-      const release = summary.parse(record)
+      let release = summary.parse(record)
       if (release.branch !== 'release/' + release.version) return reply({ error: 'invalid_branch' }, true)
       if (action === 'status') return reply(release)
+      // A completed deployment points to the preparation, which owns the CI agent.
+      if ((release.status === 'released' || release.status === 'failed') && record.previousReleaseId && release.sha) {
+        const prepared = await db.releases.getProjectRelease(actor.userId, actor.projectId, record.previousReleaseId)
+        if (prepared && prepared.id === record.previousReleaseId && prepared.projectId === actor.projectId
+          && !prepared.deletedAt && !prepared.archivedAt && prepared.status === 'ready'
+          && prepared.branch === release.branch && prepared.version === release.version && prepared.sha === release.sha) {
+          record = prepared
+          release = summary.parse(prepared)
+        }
+      }
       if (release.status !== 'ready' || !release.sha) {
         // A version may have two records (the deployed one and a fresh ready one); name the one that can be deployed.
         const ready = (await db.releases.listProjectReleases(actor.userId, actor.projectId, 20))
@@ -153,10 +182,10 @@ export function registerReleaseTools(server: McpServer, db: VoiceChatDb | undefi
         `Выложить на прод выпуск ${target.version} (ID ${target.releaseId}, SHA ${target.sha})${forceReason ? ` с прерыванием ответов по причине «${forceReason}»` : ""}`,
         async () => {
           if (!bridge) return reply({ error: 'kanban_unavailable' }, true)
-          const current = await db.releases.getProjectRelease(actor.userId, actor.projectId, value)
+          const current = await db.releases.getProjectRelease(actor.userId, actor.projectId, release.id)
           if (!current || current.deletedAt || current.archivedAt || current.status !== 'ready'
             || current.id !== release.id || current.projectId !== actor.projectId || current.branch !== release.branch
-            || current.sha !== release.sha || current.agentId !== record.agentId)
+            || current.version !== release.version || current.sha !== release.sha || (current.agentId ?? undefined) !== target.agentId)
             return reply({ error: 'release_changed' }, true)
           const state = ships.get(actor.projectId)
           if (state?.stage === 'deploying' || state?.stage === 'waiting-turns')
@@ -164,7 +193,7 @@ export function registerReleaseTools(server: McpServer, db: VoiceChatDb | undefi
           const pending = blockers(turns, actor.userId)
           if (pending.activeTurns && !forceReason)
             return reply({ ...target, ...pending, stage: 'waiting-decision', next: decisionNext })
-          const chain = state?.releaseId === value ? state : undefined
+          const chain = state?.releaseId === release.id ? state : undefined
           const interruptedTurns = pending.activeTurns
           if (chain) Object.assign(chain, { stage: 'deploying', interruptedTurns })
           const result = await bridge.deploy(actor, release.branch, target.agentId, turns, chain && (status => {
