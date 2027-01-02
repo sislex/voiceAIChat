@@ -5530,3 +5530,6 @@ of other sites at `/api/admin/users/site-usage`. It is on when `VC_SITE_USAGE_UR
 
 <!-- release-train:c9a098fc-8fae-4ad6-b78b-39939b5d38f8 -->
 - sislex/sislexa-kanban: 0.2.142
+
+<!-- release-train:9b46873d-5509-408d-b8a0-6149f19d873e -->
+- sislex/sislexa-kanban: 0.2.143
