@@ -26,6 +26,7 @@ import { AgentFsError } from '../agents/registry.js'
 import type { MachinesService } from '../machines/service.js'
 import { evaluatePlanCopyCommand, evaluatePlanModeCommand } from './planMode.js'
 import { bashFileReadRejection, evaluateBashFileRead } from './bashFileRead.js'
+import { queueClient, queueKind, runContext } from './commandQueue.js'
 import { withVitestLimit } from './taskVitest.js'
 import { processCommand, processTaskRoot } from './runProcesses.js'
 
@@ -481,13 +482,39 @@ export function registerRemoteBashMcp(
             }
           }
         )
-        if (machineTools) server.registerTool(
-          'bash',
+        const queueContext = req.query.run ? runContext(req.query.run) : {
+          principal: scope?.userId ?? 'core',
+          scope: JSON.stringify([conversationId, req.query.project, conversationId ? undefined : req.query.cwd, agentId])
+        }
+        const queued = (id: string) => queueClient(registry, id, queueContext, toolLimits.bashChars, s => variables.mask(s))
+        const supportsQueue = (id: string) => registry.capabilitiesOf?.(id)?.commandQueue === true
+        const hasQueue = machineTools && !makeScoped && !readOnly && !planCopy && !rehearsal &&
+          [agentId, ...machines.map(m => m.agentId)].some(supportsQueue)
+        if (hasQueue) for (const action of ['status', 'output', 'cancel'] as const) {
+          server.registerTool('queue_' + action, {
+            description: {
+              status: 'Проверить состояние и место задания на машине по jobId. Не повторяй команду.',
+              output: 'Прочитать вывод задания по jobId. Для продолжения передай next как position.',
+              cancel: 'Отменить задание на машине по jobId.'
+            }[action],
+            inputSchema: { jobId: z.string().min(1), position: z.number().int().nonnegative().optional(), ...machineParam }
+          }, async args => {
+            const target = resolveMachine((args as { machine?: string }).machine)
+            if (!supportsQueue(target.agentId)) throw new Error('Очередь на машине недоступна')
+            return queued(target.agentId).inspect(action, args.jobId, args.position)
+          })
+        }
+        if (machineTools) for (const tool of hasQueue ? ['bash', 'queue_run'] : ['bash']) server.registerTool(
+          tool,
           {
             description:
+              tool === 'queue_run' ? 'Поставить команду в очередь машины и получить jobId. Затем используй queue_status.' :
               descriptionFor(server, 'builtin.tool.remote.bash', `Shell-команда на машине пользователя; stdout, stderr и код выхода. Для файлов используй read/edit: ` +
-              `cat/sed/head/tail и heredoc отклоняются. Вывод ограничен ${toolLimits.bashChars} символами; сужай его фильтром.`, { bashChars: toolLimits.bashChars }),
+              `cat/sed/head/tail и heredoc отклоняются. Вывод ограничен ${toolLimits.bashChars} символами; сужай его фильтром.`, { bashChars: toolLimits.bashChars }) +
+              (hasQueue ? ' Тесты и сборки идут через очередь. Получив jobId, не повторяй команду, вызови queue_status.' : ''),
             inputSchema: {
+              priority: z.number().int().min(-100).max(100).optional().describe('Приоритет в очереди машины, выше — раньше'),
+              exclusive: z.boolean().optional().describe('Запустить отдельно. perf и bench всегда запускаются отдельно.'),
               command: z.string().describe('Команда для /bin/bash'),
               timeout_ms: z
                 .number()
@@ -571,6 +598,17 @@ export function registerRemoteBashMcp(
                 }
               }
               const timeoutMs = Math.min(timeout_ms ?? DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS)
+              const kind = queueKind(command)
+              const enqueue = tool === 'queue_run'
+              if (enqueue && !supportsQueue(target.agentId)) throw new Error('Очередь на машине недоступна')
+              if (hasQueue && supportsQueue(target.agentId) && (enqueue || kind || args.priority !== undefined || args.exclusive !== undefined)) {
+                const runId = req.query.run
+                return await queued(target.agentId).run({
+                  command, cwd: cwd ?? '.', timeoutMs, priority: args.priority,
+                  exclusive: kind === 'exclusive' || args.exclusive
+                }, enqueue ? 0 : Math.min(timeoutMs, 20_000),
+                runId && context ? async () => (await context.db.ci.getCiRunRaw(runId))?.status === 'cancelled' : undefined)
+              }
               // Kanban supplies ownership; policy/file-read checks above still inspect the original command.
               const processRoot = cwd && req.query.run && target.agentId === agentId ? processTaskRoot(cwd) : null
               let script = command

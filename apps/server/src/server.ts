@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { cancelRunJobs } from './mcp/commandQueue.js'
 import { registerCoreOAuth } from "./auth/oauth.js"
 import { effectiveUser, enabledMcp, localApplication, readApplicationRepositories, registerDeploymentApplications } from './deploymentApplications.js'
 import { disabledMake, disabledImageStudio, disabledPlaywrightReader } from './disabledApplications.js'
@@ -2430,6 +2431,13 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
         application: 'projects', coreId: deployment.coreId, serviceToken: kanbanServiceToken, delegations: ticketStore.delegations }) })
       : null
   const kanban: { service: KanbanService } = remoteKanban ?? { service: createOfflineKanban() }
+  const unsubscribeQueue = kanban.service.runs.subscribe(frame => {
+    if ((frame.t === 'ci.done' || frame.t === 'ci.run') && frame.run.status === 'cancelled') {
+      void cancelRunJobs(agentRegistry, frame.runId).catch(error =>
+        app.log.warn({ error, runId: frame.runId }, 'Failed to cancel queued commands'))
+    }
+  })
+  app.addHook('onClose', async () => unsubscribeQueue())
   if (remoteKanban) {
     if (kanbanRemote) registerKanbanProxy(app, { kanbanUrl: opts.config.kanbanUrl! })
     // Зеркало машин у канбана: снимок после каждого изменения реестра (онлайн, политика, телеметрия);
