@@ -5119,13 +5119,13 @@ describe('Studio routing on saved requests', () => {
       const tool = { register: vi.fn(), unregister: vi.fn() }
       const { db, id, sent, ask } = await talk('{"path":"answer","history":"none","data":[],"reason":"ответ","answer":"Ок"}', tool)
       try {
-        await db.machines.createAgent(U, 'Mac')
+        const mac = await db.machines.createAgent(U, 'Mac')
         await db.machines.createAgent(U, 'PC')
         await db.chat.addMessage(U, id, 'u1', 'Запиши видео', '10:01')
         await db.chat.addMessage(U, id, 'ai', 'На каком компьютере записать видео?', '10:02')
         await ask('Mac')
         expect(sent.at(-1)?.prompt).toContain('Запиши видео')
-        expect(tool.register.mock.calls.at(-1)?.[1].cameraRecord).toEqual({ text: 'Mac', selected: null })
+        expect(tool.register.mock.calls.at(-1)?.[1].cameraRecord).toEqual({ text: 'Mac', selected: mac.id })
         await ask('Не записывай видео')
         expect(tool.register.mock.calls.at(-1)?.[1].cameraRecord).toBeUndefined()
         await db.chat.replaceConversationDisabledContext(U, id, ['instruction-computer'])

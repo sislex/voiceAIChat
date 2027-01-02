@@ -21,14 +21,18 @@ export function withComputerMode(items: ChatInstruction[], conversation: Pick<Co
 // Only consider the current user's words, never assembled history or file contents.
 export function asksForCameraRecording(text: string) {
   const request = text.trim().replace(/\s+/g, ' ')
-  if (/(?:^|[ ,])(?:не|нет|отмена|отмени|don't|do not|cancel|stop)(?:[^\p{L}]|$)|[«“"]|файл|экран|скрин|фото|снимок|скачай|сгенерир|монтаж|screen|file|generate|photo|picture| из | from images/iu.test(request)) return false
+  if (/(?:^|[^\p{L}])(?:не|нет|отмена|отмени|don['’]t|do not|cancel|stop|without recording)(?!\p{L})|[«“"\x60]|файл|экран|скрин|фото|снимок|скачай|сгенерир|монтаж|название|ссылк|ютуб|youtube|screen|file|generate|photo|picture| из | from images/iu.test(request)) return false
   const action = /^(?:(?:пожалуйста|давай|можешь|можете|please|can you|could you)[, ]+)*(?:сними(?:те)?|снять|запиши(?:те)?|записать|записывай|сделай(?:те)?|начни запись|record|shoot|film|take|capture)(?= |$)/iu.exec(request)
   if (!action) return false
   const target = request.slice(action[0].length)
-  const camera = /камер|webcam|camera/iu.test(target)
-  if (!camera && /сделай/iu.test(action[0])) return false
-  return /(?:^| )(?:видео(?:ролик|запись)?|видос|ролик|video|clip|footage)(?!\p{L})/iu.test(target)
-    || camera && /(?:запи|сними|снять|record|film|секунд|seconds)/iu.test(request)
+  const camera = /(?:камер[аыуеой]|webcam|camera)(?!\p{L})/iu.test(target)
+  const video = /(?:^| )(?:видео(?:ролик|запись)?|видос|ролик|video|clip|footage)(?!\p{L})/iu.test(target)
+  if (/сделай/iu.test(action[0]) && !camera) return false
+  if (video) return true
+  // A camera mention can also refer to its microphone, settings or a still image.
+  return camera && !/звук|голос|аудио|микрофон|audio|sound|voice|microphone/iu.test(target)
+    && /(?:с |на |через )(?:веб[- ]?)?камер[уы]|webcam|camera/iu.test(target)
+    && /(?:запи|сними|снять|record|film|секунд|seconds)/iu.test(request)
 }
 
 // Include short follow-ups such as a machine name after a clarification.

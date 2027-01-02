@@ -1537,7 +1537,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
     const cameraChat = chatFilesEnabled && conv?.assistantMode === 'chat'
     let cameraRequest = cameraChat && asksForCameraRecording(dispatchText)
     // A name alone is meaningful only immediately after a machine clarification.
-    let cameraReply = false
+    let cameraReply: string | undefined
     if (cameraChat && !cameraRequest && req.messageId && dispatchText.length <= 204) {
       await historyAtStart()
       const [previous, question, current] = recent
@@ -1545,9 +1545,11 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
         && asksForCameraRecording(previous.text) && /(?:како|выбер|уточни|which).*(?:компьютер|машин|камер|computer|machine)/iu.test(question.text)) {
         const name = dispatchText.trim().replace(/^на /iu, '')
         const context = await deps.db.chat.computerContext(userId, conversationId)
-        cameraReply = !!context && (await deps.db.machines.listUsableAgents(userId, context.project_id))
-          .some(agent => agent.name.trim().toLowerCase() === name.toLowerCase())
-        cameraRequest = cameraReply
+        const agents = context ? await deps.db.machines.listUsableAgents(userId, context.project_id) : []
+        const exact = agents.filter(agent => agent.name.trim() === name)
+        const matches = exact.length ? exact : agents.filter(agent => agent.name.trim().toLowerCase() === name.toLowerCase())
+        if (matches.length === 1) cameraReply = matches[0].id
+        cameraRequest = !!cameraReply
       }
     }
     // Plan stages have file media tools only. Recording requires the live Chat worker.
@@ -2148,7 +2150,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
       historyMcpUrl = `${deps.historyMcpBaseUrl}&turn=${encodeURIComponent(historyToolGrantId)}`
       deps.historyTool!.register(historyToolGrantId, { userId, conversationId,
         ...(mediaEnabled && { mediaPaths, cancelMedia, output: chatOutput }), ...(chatFilesEnabled ? { filesOnly: true, output: chatOutput, computer,
-          ...(computer && cameraRequest && { cameraRecord: { text: dispatchText, selected: selectedComputer } }) }
+          ...(computer && cameraRequest && { cameraRecord: { text: dispatchText, selected: cameraReply ?? selectedComputer } }) }
         : conv?.assistantMode === 'operator' ? { look: true, output: chatOutput } : {}) })
     }
     // Инструменты веб-превью (mcp__browser__*) — вне ветки `remote`: действия

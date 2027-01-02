@@ -75,7 +75,8 @@ export async function machineWith(ports: Ports, scope: Scope, sense: Sense, name
   const agent = suitable.length === 1 ? suitable[0] : choose(agents, ports.batchAgentId ?? selection, name)
   if (recording && name && agents.length > 1 && agent.id !== selection) {
     const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    if (!new RegExp('(?:^|[^\\p{L}\\p{N}_])' + escaped + '(?:$|[^\\p{L}\\p{N}_])', 'iu').test(recording.text)) {
+    const mentioned = new RegExp('(?:^|[^\\p{L}\\p{N}_])(' + escaped + ')(?=$|[^\\p{L}\\p{N}_])', 'iu').exec(recording.text)
+    if (!mentioned || choose(agents, null, mentioned[1]).id !== agent.id) {
       throw new Error('Спроси пользователя, какой компьютер использовать для записи.')
     }
   }

@@ -77,6 +77,9 @@ describe('Chat computers', () => {
     await expect(machineWith(ports, scope, 'camera', 'пк')).rejects.toThrow('с таким именем')
     expect((await machineWith(ports, scope, 'camera', 'ПК')).id).toBe(first)
     expect((await machineWith(ports, scope, 'camera', 'Пк')).id).toBe(second)
+    const request = { text: 'Запиши видео на ПК', selected: null }
+    await expect(machineWith(ports, scope, 'camera', 'Пк', request)).rejects.toThrow('Спроси')
+    expect((await machineWith(ports, scope, 'camera', 'ПК', request)).id).toBe(first)
   })
 
   it('requires an explicit request to record, independent of the Computer mode and history', () => {
@@ -84,7 +87,8 @@ describe('Chat computers', () => {
       expect(asksForCameraRecording(text)).toBe(true)
     }
     for (const text of ['Посмотри в камеру', 'Что видит камера?', 'Не снимай видео', 'Как записать видео?', 'Сделай видео из фото',
-      'Сними видео с экрана', 'Сними фото на камеру', 'Запиши видеозвонок', 'Повтори «Запиши видео»', 'да']) {
+      'Сними видео с экрана', 'Сними фото на камеру', 'Запиши видеозвонок', 'Повтори «Запиши видео»', 'да',
+      'Запиши звук с камеры', 'Сними камеру', 'Запиши название видео', 'Record audio from the webcam', 'Сними видео,не надо']) {
       expect(asksForCameraRecording(text)).toBe(false)
     }
   })
