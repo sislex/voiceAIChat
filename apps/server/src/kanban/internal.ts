@@ -48,7 +48,7 @@ export interface MachinesSnapshotRequest { machines: MachineSnapshot[] }
 export type { ExecStreamLine, ExecStreamRequest } from '../internal/execStream.js'
 
 /** Методы `KanbanService`, которые ядро зовёт у процесса канбана. */
-export const KANBAN_SERVICE_RPC_METHODS = ['snapshot', 'boardChanged', 'authorizeTunnel', 'tunnelClosed', 'previews'] as const
+export const KANBAN_SERVICE_RPC_METHODS = ['snapshot', 'vitestLimit', 'boardChanged', 'authorizeTunnel', 'tunnelClosed', 'previews'] as const
 export type KanbanServiceRpcMethod = (typeof KANBAN_SERVICE_RPC_METHODS)[number]
 
 /** Методы `KanbanCore`, доступные канбану по RPC у ядра. `exec`/`execStream` — отдельным потоковым эндпоинтом. */

@@ -10,6 +10,7 @@ export interface KanbanRunFeed {
   /** Кадры ранов (`ci.*`, `qa.*`, …) с владельцем — сессия отдаёт их только своему пользователю. */
   subscribe(listener: (m: ServerMessage, ownerUserId: string) => void): () => void
   /** Снимок рана при подписке клиента `ci.subscribe`. */
+  vitestLimit?(machineId: string): Promise<number | undefined>
   snapshot(userId: string, runId: string): Promise<void | ServerMessage>
 }
 

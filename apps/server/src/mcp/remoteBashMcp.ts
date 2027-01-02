@@ -26,6 +26,7 @@ import { AgentFsError } from '../agents/registry.js'
 import type { MachinesService } from '../machines/service.js'
 import { evaluatePlanCopyCommand, evaluatePlanModeCommand } from './planMode.js'
 import { bashFileReadRejection, evaluateBashFileRead } from './bashFileRead.js'
+import { withVitestLimit } from './taskVitest.js'
 import { processCommand, processTaskRoot } from './runProcesses.js'
 
 export const REMOTE_BASH_MCP_PATH = '/mcp/remote-bash'
@@ -279,7 +280,7 @@ export function registerRemoteBashMcp(
   historicalEvidence?: HistoricalEvidence,
   makeFiles?: MakeFileTransfer,
   readStorageImage?: (token: string, conversationId: string, path: string) => Promise<string>,
-  context?: { db: VoiceChatDb; prodAgentId?: string; ttsClient?: import('../tts/client/types.js').TtsClient; scope(token: string): ScreenTurn | undefined }
+  context?: { db: VoiceChatDb; vitestLimit?(machineId: string): Promise<number | undefined>; prodAgentId?: string; ttsClient?: import('../tts/client/types.js').TtsClient; scope(token: string): ScreenTurn | undefined }
 ): void {
   // Тело читает сам транспорт, поэтому маршрут живёт в своей области видимости
   // с парсером-пустышкой: Fastify отдаёт управление, не трогая поток.
@@ -572,11 +573,14 @@ export function registerRemoteBashMcp(
               const timeoutMs = Math.min(timeout_ms ?? DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS)
               // Kanban supplies ownership; policy/file-read checks above still inspect the original command.
               const processRoot = cwd && req.query.run && target.agentId === agentId ? processTaskRoot(cwd) : null
+              const limit = scope?.taskId && scope.conversationId === conversationId
+                ? await context?.vitestLimit?.(target.agentId) : undefined
+              const script = withVitestLimit(command, limit)
               const shellCommand = planCopy
-                ? planShellCommand(command, cwd!)
+                ? planShellCommand(script, cwd!)
                 : processRoot
-                ? processCommand(command, cwd!, {}, timeoutMs, { root: processRoot, runId: req.query.run!, stage: req.query.stage ?? 'model', retain: true })
-                : cwd ? `cd -- '${quoteCwd(cwd, registry.platformOf(target.agentId))}' && ${command}` : command
+                ? processCommand(script, cwd!, {}, timeoutMs, { root: processRoot, runId: req.query.run!, stage: req.query.stage ?? 'model', retain: true })
+                : cwd ? `cd -- '${quoteCwd(cwd, registry.platformOf(target.agentId))}' && ${script}` : script
               const res = await registry.exec(target.agentId, shellCommand, timeoutMs + (processRoot ? 15_000 : 0), abort.signal, { source: 'chat', conversationId: req.query.conv ?? null, ...(variables.sensitive ? { sensitive: true } : {}) })
               const tail = `[exit code: ${res.exitCode ?? '?'}${res.timedOut ? ', таймаут' : ''}]`
               // Вывод сжимаем ДО приписки с кодом выхода: код и хвост лога —

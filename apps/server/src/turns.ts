@@ -2198,7 +2198,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
       const otherMachines = projectMachines.filter((m) => m.agentId !== target).map((m) => m.name)
       remoteFileToken = deps.remoteFileTool ? randomUUID() : null
       if (remoteFileToken) {
-        deps.remoteFileTool!.register(remoteFileToken, remoteFiles, { userId, conversationId, screenAgentId: target })
+        deps.remoteFileTool!.register(remoteFileToken, remoteFiles, { userId, conversationId, screenAgentId: target, ...(conv?.taskId ? { taskId: conv.taskId } : {}) })
       }
       const remoteCwd = stand?.folder ?? conv?.workdir ?? projectMachines.find(m => m.agentId === target)?.path
       snapshotRoot = remoteCwd

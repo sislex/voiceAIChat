@@ -48,6 +48,7 @@ export function createRemoteKanban(opts: RemoteKanbanOptions): RemoteKanban {
   const service: KanbanService = {
     runs: {
       subscribe: (listener) => frames.add(listener),
+      vitestLimit: (machineId) => rpc<number>('vitestLimit', machineId).catch(() => undefined),
       snapshot: (userId, runId) => rpc<ServerMessage | null>('snapshot', userId, runId).then((m) => m ?? undefined)
     },
     board: {

@@ -316,6 +316,57 @@ it('wraps Kanban task commands with persisted process ownership after the comman
   } finally { await app.close() }
 })
 
+it.skipIf(process.platform === 'win32')('limits Vitest only for task chats on the selected machine', async () => {
+  const db = new VoiceChatDb(':memory:')
+  const app = Fastify()
+  const cwd = mkdtempSync(join(realpathSync(tmpdir()), 'task-vitest-'))
+  const vitestLimit = vi.fn(async (_machine: string): Promise<number | undefined> => 6)
+  let dispatched = ''
+  const registry = {
+    platformOf: () => 'darwin',
+    exec: async (_id: string, command: string) => {
+      dispatched = command
+      return { exitCode: 0, timedOut: false, output: '' }
+    }
+  }
+  try {
+    await db.identity.createUser('admin', '', 'admin')
+    registerRemoteBashMcp(app, registry as unknown as AgentRegistry, SECRET, undefined,
+      async () => [{ agentId: 'm5', name: 'Mac', path: cwd }],
+      undefined, undefined, undefined, undefined, undefined, {
+        db, vitestLimit, scope: token => ({ userId: 'admin', conversationId: token, taskId: token === 'task' ? 't' : undefined })
+      })
+    await app.ready()
+    const print = 'echo "$VITEST_MAX_THREADS $VITEST_MIN_THREADS $VITEST_MAX_FORKS $VITEST_MIN_FORKS"'
+    async function run(conv: string, command = print) {
+      dispatched = ''
+      await rpc(app, { jsonrpc: '2.0', id: 2, method: 'tools/call',
+        params: { name: 'bash', arguments: { command, machine: 'Mac' } } },
+        `?k=${SECRET}&agent=a1&project=p&files=${conv}&conv=${conv}`)
+      expect(dispatched).toContain(command)
+      return execSync(dispatched, { shell: '/bin/bash', encoding: 'utf8', env: { PATH: process.env.PATH } }).trim()
+    }
+    await run('ordinary', 'pwd')
+    expect(dispatched).toBe(`cd -- '${cwd}' && pwd`)
+    expect(vitestLimit).not.toHaveBeenCalled()
+    expect(await run('task')).toBe('6 1 6 1')
+    expect(vitestLimit).toHaveBeenCalledWith('m5')
+    expect(await run('task', 'true --maxWorkers=2 && ' + print)).toBe('2 1 2 1')
+    expect(await run('task', 'export VITEST_MAX_THREADS=3 && ' + print)).toBe('3 1 3 1')
+    writeFileSync(join(cwd, 'vitest.config.ts'), 'export default { test: { maxWorkers: 2 } }')
+    expect(await run('task')).toBe('2 1 2 1')
+    for (const limit of [undefined, 0, -1, 1.5]) {
+      vitestLimit.mockResolvedValueOnce(limit)
+      await run('task', 'pwd')
+      expect(dispatched).toBe(`cd -- '${cwd}' && pwd`)
+    }
+  } finally {
+    await app.close()
+    await db.close()
+    rmSync(cwd, { recursive: true, force: true })
+  }
+})
+
 describe('laboratory machine tools', () => {
   it.each([
     { rehearsal: true, target: undefined, dispatched: 0 },

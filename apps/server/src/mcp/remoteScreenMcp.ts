@@ -9,6 +9,7 @@ import type { MachinesService } from '../machines/service.js'
 export interface ScreenTurn {
   userId: string
   conversationId: string
+  taskId?: string
   screenAgentId?: string
 }
 

@@ -1284,7 +1284,8 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
       if (!fileStorage || !scope || scope.conversationId !== conversationId) throw new Error('forbidden')
       return readChatImageBytes({ db, storage: fileStorage }, scope, path, MAKE_FILE_MAX_BYTES)
     },
-    { db, ttsClient, prodAgentId: process.env.VC_OPERATOR_PROD_AGENT_ID?.trim(), scope: token => remoteFileBroker.scope(token) }
+    { db, ttsClient, prodAgentId: process.env.VC_OPERATOR_PROD_AGENT_ID?.trim(), scope: token => remoteFileBroker.scope(token),
+      vitestLimit: async machineId => kanban.service.runs.vitestLimit?.(machineId) }
   )
   // Консоль с ассистентом (mcp__console__*): ход адресуется query `conv`, а
   // инструменты пишут/читают ту же живую PTY-сессию, что видит пользователь.

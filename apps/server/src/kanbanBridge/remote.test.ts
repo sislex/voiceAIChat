@@ -49,6 +49,17 @@ describe('createRemoteKanban', () => {
     expect(frames).toHaveBeenCalledTimes(1)
   })
 
+  it('requests the current machine limit and tolerates older Kanban servers', async () => {
+    const { fetchImpl, calls } = fakeFetch(() => {
+      if (calls.length > 1) throw Error('unknown method')
+      return { result: 4 }
+    })
+    const { service } = createRemoteKanban({ kanbanUrl: 'http://kanban', token: 'tok', fetchImpl })
+    expect(await service.runs.vitestLimit!('m5')).toBe(4)
+    expect(calls[0]?.body).toMatchObject({ method: 'vitestLimit', args: ['m5'] })
+    expect(await service.runs.vitestLimit!('m5')).toBeUndefined()
+  })
+
   it('snapshot, boardChanged и обратные вызовы тоннелей — RPC к канбану; машины — POST снимка', async () => {
     const { fetchImpl, calls } = fakeFetch((url, body) => {
       const { method } = body as { method: string }
