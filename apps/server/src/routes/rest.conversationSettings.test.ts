@@ -5,13 +5,7 @@ import { setupRestHarness } from './restHarness.js'
 import type { VoiceChatDb } from '../db/database.js'
 import type { AgentRegistry } from '../agents/registry.js'
 
-const harness = setupRestHarness()
-const { inj, U } = harness
-let db: VoiceChatDb
-let agentRegistry: AgentRegistry
-beforeEach(() => { ({ db, agentRegistry } = harness) })
-
-describe('Web context', () => {
+describe('Built-in Chat modes', () => {
   const web = setupRestHarness({ env: { VC_WEB_URL: 'https://web.invalid', VC_WEB_TURN_SECRET: 'test-secret' } })
   it('selects Pictures alone or as part of Chat and previews the instruction', async () => {
     const created = (await web.inj({ method: 'POST', url: '/api/conversations', payload: { title: 'Pictures' } })).json()
@@ -58,6 +52,12 @@ describe('Web context', () => {
 })
 
 describe('REST: conversation Settings', () => {
+  const harness = setupRestHarness()
+  const { inj, U } = harness
+  let db: VoiceChatDb
+  let agentRegistry: AgentRegistry
+  beforeEach(() => { ({ db, agentRegistry } = harness) })
+
   it('список моделей содержит все поддерживаемые', async () => {
     const res = await inj({ method: 'GET', url: '/api/stt/models' })
     const models = res.json() as Array<{ model: string; present: boolean; sizeBytes: number }>
