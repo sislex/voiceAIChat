@@ -336,6 +336,32 @@ test('parallel reviews and contributions merge cleanly and fold into one nested 
   kb('check', '--strict')
 })
 
+test('install index warns about each empty fragment and still renders the topic', t => {
+  const root = temp(t)
+  write(root, 'docs/kb/widget.md', topic)
+  const dir = join('docs/kb/fragments/widget.md')
+  write(root, join(dir, 'empty.md'), '')
+  write(root, join(dir, 'spaces.md'), ' \t\r\n')
+  const result = spawnSync(process.execPath, [cli, 'index'], { cwd: root, encoding: 'utf8' })
+  assert.equal(result.status, 0, result.stderr)
+  for (const name of ['empty.md', 'spaces.md']) {
+    assert.ok(result.stderr.includes(join(dir, name)), result.stderr)
+  }
+  assert.match(readFileSync(join(root, 'docs/kb/README.md'), 'utf8'), /Widget/)
+})
+
+test('fold leaves skipped fragments in place and applies later content', t => {
+  const root = temp(t)
+  write(root, 'docs/kb/widget.md', topic)
+  const dir = 'docs/kb/fragments/widget.md'
+  write(root, join(dir, 'a.md'), ' \n')
+  write(root, join(dir, 'b.md'), '## Details\nMore information.\n')
+  run(root, process.execPath, [cli, 'fold'])
+  assert.equal(readFileSync(join(root, 'docs/kb/widget.md'), 'utf8'), topic + '\n## Details\nMore information.\n')
+  assert.equal(readFileSync(join(root, dir, 'a.md'), 'utf8'), ' \n')
+  assert.ok(!existsSync(join(root, dir, 'b.md')))
+})
+
 test('fold validates all targets before writing and links resolve from the topic', t => {
   const root = temp(t)
   const file = 'docs/kb/widget.md'
