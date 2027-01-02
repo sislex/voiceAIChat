@@ -316,6 +316,32 @@ it('wraps Kanban task commands with persisted process ownership after the comman
   } finally { await app.close() }
 })
 
+it('sends the original task command to a win32 target without looking up a Vitest limit', async () => {
+  const db = new VoiceChatDb(':memory:')
+  const app = Fastify()
+  const vitestLimit = vi.fn(async () => 4)
+  const exec = vi.fn(async () => ({ exitCode: 0, timedOut: false, output: '' }))
+  const platformOf = (id: string) => id === 'pc' ? 'win32' : 'linux'
+  try {
+    await db.identity.createUser('admin', '', 'admin')
+    registerRemoteBashMcp(app, { exec, platformOf } as unknown as AgentRegistry, SECRET, undefined,
+      async () => [{ agentId: 'pc', name: 'PC', path: 'C:/project' }],
+      undefined, undefined, undefined, undefined, undefined, {
+        db, vitestLimit, scope: () => ({ userId: 'admin', conversationId: 'task', taskId: 't' })
+      })
+    await app.ready()
+    const command = 'echo %OS%'
+    await rpc(app, { jsonrpc: '2.0', id: 2, method: 'tools/call',
+      params: { name: 'bash', arguments: { command, machine: 'PC' } } },
+      `?k=${SECRET}&agent=a1&project=p&files=task&conv=task`)
+    expect(exec.mock.calls[0]?.slice(0, 2)).toEqual(['pc', `cd -- 'C:/project' && ${command}`])
+    expect(vitestLimit).not.toHaveBeenCalled()
+  } finally {
+    await app.close()
+    await db.close()
+  }
+})
+
 it.skipIf(process.platform === 'win32')('limits Vitest only for task chats on the selected machine', async () => {
   const db = new VoiceChatDb(':memory:')
   const app = Fastify()

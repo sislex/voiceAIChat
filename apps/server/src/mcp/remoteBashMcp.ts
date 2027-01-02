@@ -574,7 +574,7 @@ export function registerRemoteBashMcp(
               // Kanban supplies ownership; policy/file-read checks above still inspect the original command.
               const processRoot = cwd && req.query.run && target.agentId === agentId ? processTaskRoot(cwd) : null
               let script = command
-              if (scope?.taskId && scope.conversationId === conversationId) {
+              if (scope?.taskId && scope.conversationId === conversationId && registry.platformOf(target.agentId) !== 'win32') {
                 try {
                   script = withVitestLimit(command, await context?.vitestLimit?.(target.agentId))
                 } catch {

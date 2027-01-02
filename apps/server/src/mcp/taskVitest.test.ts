@@ -16,22 +16,24 @@ for (const shell of ['/bin/bash', '/bin/zsh', '/bin/sh', '/bin/dash']) {
       })
       expect(result.stderr).toBe('')
       expect(result.status).toBe(status)
-      return result.stdout.trim()
+      return result.stdout
     }
     try {
-      expect(run()).toBe('4 1 4 1')
-      expect(run(print, { VITEST_MAX_FORKS: '2' })).toBe('2 1 2 1')
+      expect(run('true')).toBe('')
+      expect(run()).toBe('4 1 4 1\n')
+      expect(run(print, { VITEST_MAX_FORKS: '2' })).toBe('2 1 2 1\n')
       writeFileSync(join(cwd, 'vitest.config.ts'), 'export default { test: { maxWorkers: integration ? 1 : 4 } }')
-      expect(run()).toBe('4 1 4 1')
-      expect(run('true --maxWorkers=2 && ' + print)).toBe('2 1 2 1')
+      expect(run()).toBe('4 1 4 1\n')
+      expect(run('printf executed')).toBe('executed')
+      expect(run('true --maxWorkers=2 && ' + print)).toBe('2 1 2 1\n')
       const workspace = join(cwd, 'apps', 'example')
       mkdirSync(workspace, { recursive: true })
       writeFileSync(join(workspace, 'vitest.config.ts'), 'export default { test: { maxWorkers: 3 } }')
-      expect(run()).toBe('3 1 3 1')
-      const failingScan = print + '; echo executed; exit 7'
-      expect(run(failingScan, { PATH: cwd }, 7)).toBe('executed')
+      expect(run()).toBe('3 1 3 1\n')
+      const failingScan = 'echo "executed:$VITEST_MAX_THREADS:$VITEST_MIN_THREADS:$VITEST_MAX_FORKS:$VITEST_MIN_FORKS"; exit 7'
+      expect(run(failingScan, { PATH: cwd }, 7)).toBe('executed::::\n')
       writeFileSync(join(cwd, 'awk'), '#!/bin/sh\necho 1\nexit 1\n', { mode: 0o755 })
-      expect(run(failingScan, { PATH: cwd + ':' + process.env.PATH }, 7)).toBe('executed')
+      expect(run(failingScan, { PATH: cwd + ':' + process.env.PATH }, 7)).toBe('executed::::\n')
     } finally {
       rmSync(cwd, { recursive: true, force: true })
     }
