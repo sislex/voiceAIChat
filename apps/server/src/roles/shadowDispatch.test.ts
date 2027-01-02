@@ -20,8 +20,40 @@ function setup(answer: string | Error, load: () => Promise<ShadowInput> = async 
     return { cancel() {} }
   } }
   const stages = new TurnStages('c', 't', async row => { rows.push(row) }, () => {})
-  return { rows, requests, budget, stages, run: () => shadowDispatch({ userId: 'u', budget, stages, target: { provider: 'codex', model: 'luna', client } }, load) }
+  return { rows, requests, budget, stages, run: (live = false) => shadowDispatch({ userId: 'u', budget, stages, live: live ? { stage: stages.main('dispatcher'), usage: {} } : undefined, target: { provider: 'codex', model: 'luna', client } }, load) }
 }
+
+describe('live Make dispatcher', () => {
+  const dispatch = (request: string) => setup(
+    JSON.stringify({ path: 'answer', history: 'none', answer: 'Описание интерфейса.' }),
+    async () => ({ ...input, make: true, request, recent: [], messages: 1 })
+  ).run(true)
+
+  it.each([
+    'Проверь, почему не выводится фото маяка?',
+    'После публикации не выводятся новости кружка',
+    'В админке не видно расписания',
+    'Меню не появляется после входа',
+    'Картинка вылезла за рамку',
+    'В разделе афиши вылезло пустое окно',
+    'Меню съехало вправо',
+    'Картинка наезжает на подпись',
+    'Меню перекрывает заголовок'
+  ])('replaces a ready answer with a code change for %s', async request => {
+    expect(await dispatch(request)).toMatchObject({ path: 'worker', format: 'code_change', answer: undefined })
+  })
+
+  it.each([
+    'Почему не выводится фото маяка',
+    'Зачем меню перекрывает заголовок?',
+    'Почему так устроено',
+    'Только проверь, почему не выводится фото маяка',
+    'Просто проверь, почему не выводится фото маяка',
+    'Проверь, почему не выводится фото маяка, без правок'
+  ])('preserves the answer for %s', async request => {
+    expect(await dispatch(request)).toMatchObject({ path: 'answer', answer: 'Описание интерфейса.' })
+  })
+})
 
 describe('dispatcher in the shadow', () => {
   it('shows the latest messages and the catalog without the bodies of the skills', () => {
