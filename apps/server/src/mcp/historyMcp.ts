@@ -2,6 +2,7 @@ import { bindBuiltinTools, descriptionFor } from '../prompt/builtinItems.js'
 import { workspaceFor } from '../routes/studioWorkspace.js'
 import { z } from 'zod'
 import { listComputers, machineListInput, runComputers } from './chatComputers.js'
+import { chatReadInput, chatDrawInput } from '../fileStorage/chatImageSchemas.js'
 import { machineLook, machineLookInput, type SeenScreen } from './machineLook.js'
 import { machineAct, machineActInput } from './machineAct.js'
 import { machineVideo, machineVideoInput } from './machineVideo.js'
@@ -157,8 +158,8 @@ export function registerHistoryMcp(app: FastifyInstance, opts: { db: VoiceChatDb
               text: z.string().optional(), base64: z.string().optional() }
           }, save)
           server.registerTool('chat_image_generate', {
-            description: descriptionFor(server, 'builtin.tool.history.chat_image_generate', 'Draw and attach a PNG from a description. Optional size WIDTHxHEIGHT up to 2048x2048. To change an existing conversation picture or photo pass its storage path in source and say in prompt what to change: the generator then receives the picture itself and keeps its size and original pixels where possible.'),
-            inputSchema: { prompt: z.string().trim().min(1).max(8000), size: z.string().max(12).optional(), source: z.string().max(1200).optional() }
+            description: descriptionFor(server, 'builtin.tool.history.chat_image_generate', 'For exact edits supply source and transform only: crop in oriented original pixels, rotate clockwise, resize (width and/or height), convert format. Otherwise draw and attach a PNG from a description. Optional size WIDTHxHEIGHT up to 2048x2048. To change an existing conversation picture or photo pass its storage path in source and say in prompt what to change: the generator then receives the picture itself and keeps its size and original pixels where possible.'),
+            inputSchema: chatDrawInput
           }, save)
         }
         const machines = entry.computer === false ? undefined : opts.machines
@@ -214,9 +215,9 @@ export function registerHistoryMcp(app: FastifyInstance, opts: { db: VoiceChatDb
           return { content: [{ type: 'text', text: JSON.stringify({ files: files.slice(offset, offset + 100), nextOffset: offset + 100 < files.length ? offset + 100 : null }) }] }
         }))
         server.registerTool('chat_files_read', {
-          description: descriptionFor(server, 'builtin.tool.history.chat_files_read', 'Read a conversation file: bounded UTF-8 chunks or a visible image/first-page preview. No writes or arbitrary paths.'),
-          inputSchema: { path: z.string().max(1200), offset: z.number().int().min(0).default(0) }
-        }, async ({ path, offset }) => run(context => readChatFile({ db: opts.db, storage: opts.storage! }, context, path, offset)))
+          description: descriptionFor(server, 'builtin.tool.history.chat_files_read', 'Read a conversation file: bounded UTF-8 chunks or a visible image/first-page preview. For small details use zoom (1-8) and region (left, top, width, height in oriented original pixels). No writes or arbitrary paths.'),
+          inputSchema: chatReadInput
+        }, async ({ path, offset, ...view }) => run(context => readChatFile({ db: opts.db, storage: opts.storage! }, context, path, offset, view)))
       } else {
       // The operator works on many machines; its turn has no chat file tools, only the look itself.
       if (entry?.look) registerLook()

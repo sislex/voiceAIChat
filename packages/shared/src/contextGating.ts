@@ -11,6 +11,8 @@ export const COMPUTER_MODE_CONTEXT_ID = 'computer-mode'
 export const COMPUTER_INSTRUCTION_CONTEXT_ID = 'instruction-computer'
 /** Snapshot id of the instruction «Веб»; the Chat mode includes it as well. */
 export const WEB_INSTRUCTION_CONTEXT_ID = 'instruction-web'
+export const IMAGE_MODE_CONTEXT_ID = 'image-mode'
+export const IMAGE_INSTRUCTION_CONTEXT_ID = 'instruction-image'
 
 /** Правила безопасности — выключить нельзя (всегда в каждом ходе). */
 export const SAFETY_CONTEXT_IDS = ['platform-instructions', 'application-instructions'] as const
@@ -79,6 +81,7 @@ export function isContextDisabled(disabledContext: Iterable<string>, id: string,
   const required = requiredContext instanceof Set ? requiredContext : new Set(requiredContext)
   if (required.has(id)) return false
   if (id === COMPUTER_INSTRUCTION_CONTEXT_ID && disabled.has(COMPUTER_MODE_CONTEXT_ID)) return false
+  if (id === IMAGE_INSTRUCTION_CONTEXT_ID && disabled.has(IMAGE_MODE_CONTEXT_ID)) return false
   if (id === WEB_INSTRUCTION_CONTEXT_ID && disabled.has(WEB_MODE_CONTEXT_ID)) return false
   return disabled.has(id) || (id !== 'mcp-web' && disabled.has(REQUIRED_ONLY_CONTEXT_ID) && isContextToggleable(id))
 }

@@ -1,4 +1,4 @@
-import { COMPUTER_INSTRUCTION_CONTEXT_ID, COMPUTER_MODE_CONTEXT_ID, REQUIRED_ONLY_CONTEXT_ID, type ChatInstruction, type Conversation } from '@voicechat/shared'
+import { COMPUTER_INSTRUCTION_CONTEXT_ID, COMPUTER_MODE_CONTEXT_ID, type ChatInstruction, type Conversation } from '@voicechat/shared'
 
 export const COMPUTER_MODE_TEXT = [
   'Компьютер пользователя. Работай с устройствами только по просьбе пользователя.',
@@ -7,11 +7,6 @@ export const COMPUTER_MODE_TEXT = [
   'Для выбора или смены передай имя в machine. Выбор сохраняется в этой беседе.',
   'Только по явной просьбе «на всех» передай machine="*". Компьютеры обрабатываются по очереди. Сообщи результат по каждому, включая причины отказа.'
 ].join(' ')
-
-export function applyComputerMode(disabled: Set<string>, required: ReadonlySet<string>) {
-  if (disabled.has(COMPUTER_MODE_CONTEXT_ID)) disabled.delete(COMPUTER_INSTRUCTION_CONTEXT_ID)
-  else if (disabled.has(REQUIRED_ONLY_CONTEXT_ID) && !required.has(COMPUTER_INSTRUCTION_CONTEXT_ID)) disabled.add(COMPUTER_INSTRUCTION_CONTEXT_ID)
-}
 
 export function withComputerMode(items: ChatInstruction[], conversation: Pick<Conversation, 'assistantKind' | 'assistantMode'> | null | undefined,
   builtin: (id: string) => string): ChatInstruction[] {
