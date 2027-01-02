@@ -74,7 +74,7 @@ import { DEFAULT_SETTINGS, type CapabilitySelection, type PlanForecast, type Tur
 import { asksToWait, forecastPlan, namesPlan } from './roles/forecast.js'
 import { WEB_INSTRUCTION_CONTEXT_ID, SISLEXA_OPERATOR_MODE_ID, outlineText, skillText, MACHINE_STAND_HINT, resolveModeGraph, CLAUDE_MODELS, CODEX_MODELS, type ChatStorageBinding, codexTurnUsage, codexTurnCostUsd, effectiveChatInstructions, stripDisabledInstructionBlocks, parseTaskLaunchRequest, resumeSessionIdFor, buildPrompt, designPromptLines, makeDesignPreviewUrl, firstAllowedProvider, isProviderAllowed, modelChosen, claudeModelAlias, normalizeClaudeModel, parseImages, type ActiveTurn, type ClaudeInitInfo, type ClaudeLogEntry, type Message, type ServerMessage, type SttSegmentWire, type TurnMeta, type TurnRequestInfo, type TurnUsage, type LlmAttachment, type LlmProvider, type WidgetAssistantContext, toolNameForContextId, instructionContextId, effectiveDisabledContext, REQUIRED_ONLY_CONTEXT_ID, isChromiumReaderConversation, type Conversation, isWorkspaceAssistantMode, sharedModeAvailable } from '@voicechat/shared'
 import { type AgentPolicy } from '@sislexa/agent-contracts'
-import { shouldAutoPlanMake, stripMakeContext, OPERATOR_WITHOUT_PROJECT_NOTE, toolOnlyPermissionMode } from './turnGuards.js'
+import { followsMakePlan, shouldAutoPlanMake, stripMakeContext, OPERATOR_WITHOUT_PROJECT_NOTE, toolOnlyPermissionMode } from './turnGuards.js'
 import type { VoiceChatDb } from './db/database.js'
 import { hasImagesToRelocate, relocateImagesToMachine } from './imageRelocate.js'
 import { resolveManagedChatStorage } from './uploads.js'
@@ -1134,8 +1134,11 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
       }
     }
     let answeredQuestion: Message | undefined
+    let previousReply: Message | undefined
     try {
-      const question = await deps.db.chat.pendingUserInput(userId, conversationId)
+      const latest = await deps.db.chat.latestAssistantState(userId, conversationId)
+      previousReply = latest?.message
+      const question = latest?.question
       if (httpAnswer && !question) {
         starting.delete(conversationId)
         return rejectStart('Вопрос уже закрыт.', false, 'question_not_pending')
@@ -1610,6 +1613,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
     // планом и ждёт «да». Явно выставленный пользователем режим не трогаем — только default → plan.
     const testOnly = flow?.kind === 'ui' || flow?.kind === 'parallel'
     const makeAutoPlan = !testOnly && conv?.assistantKind === 'make' && permissionMode !== 'plan'
+      && !req.answerQuestionId && !followsMakePlan(previousReply)
       && shouldAutoPlanMake(req.segments.map((s) => s.text).join(' '), sharedMode)
     if (makeAutoPlan) permissionMode = 'plan'
     // A direct request to change code needs no tool loop; everything else, and any failure, takes the ordinary route below.

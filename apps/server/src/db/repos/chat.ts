@@ -2787,13 +2787,17 @@ export class ChatRepo extends BaseRepo {
 
   /** The latest published answer is the durable gate, independent of browser connections. */
   async pendingUserInput(userId: string, conversationId: string): Promise<Message | undefined> {
+    return (await this.latestAssistantState(userId, conversationId))?.question
+  }
+
+  async latestAssistantState(userId: string, conversationId: string) {
     if (!(await this.ownsConversation(userId, conversationId))) return undefined
     const row = await this.sql.get<MessageRow>(
       `SELECT ${this.messageColumns()} FROM messages WHERE conversation_id = ? AND state = 'published'
        AND role = 'ai' ORDER BY history_position DESC, id DESC LIMIT 1`, [conversationId])
     if (!row) return undefined
     const message = this.messageRows([row])[0]
-    return this.hasPendingInput(message.text, message.meta) ? message : undefined
+    return { message, question: this.hasPendingInput(message.text, message.meta) ? message : undefined }
   }
 
   /** Queued/historical questions cannot impersonate the user's reply to a later form. */

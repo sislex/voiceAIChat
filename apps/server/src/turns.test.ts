@@ -1257,6 +1257,24 @@ describe('turns: инструкции чата', () => {
     } finally { await db.close() }
   })
 
+  it('executes a Make form answer even when the question quotes a large request', async () => {
+    const db = await freshDb()
+    try {
+      const { id } = await db.chat.createConversation(U, 'Make', 'make')
+      await db.chat.setConversationExecTarget(U, id, null, undefined, undefined, undefined, undefined, 'acceptEdits')
+      const question = await db.chat.addMessage(U, id, 'ai', 'Подтверждаете весь план?', '10:00')
+      const text = '1. Подтверждаете весь план: переделать весь сайт с нуля? — Да, выполняй полностью 2. Цвет оставить? — Да'
+      const answer = await db.chat.addMessage(U, id, 'u1', text, '10:01')
+      const rec = recorder()
+      const turns = createTurnManager({ db, claude: rec.client, makeMcpBaseUrl: 'http://localhost/make' })
+      await turns.start({ userId: U, conversationId: id, messageId: answer.id, answerQuestionId: question.id,
+        segments: [{ speakerId: 1, text }] })
+      await turns.idle()
+      expect(rec.last()?.permissionMode).toBe('acceptEdits')
+      expect(rec.last()?.makeMcpUrl).not.toContain('ro=1')
+    } finally { await db.close() }
+  })
+
   // @testCase TC-SRV-04
   it.each(['claude', 'codex'] as const)('автоплан большого Make-запроса через %s действует один ход', async (provider) => {
     const db = await freshDb()
@@ -1274,6 +1292,16 @@ describe('turns: инструкции чата', () => {
     expect(rec.last()?.permissionMode).toBe('plan')
     expect(rec.last()?.prompt).toContain('## Режим плана')
     expect(rec.last()?.makeMcpUrl).toContain('ro=1')
+
+    await run('переделай весь сайт с нуля')
+    expect(rec.last()?.permissionMode).toBe('acceptEdits')
+    expect(rec.last()?.makeMcpUrl).not.toContain('ro=1')
+    await run('переделай весь сайт с нуля')
+    expect(rec.last()?.permissionMode).toBe('plan')
+
+    await db.chat.addMessage(U, conv.id, 'ai', 'Жду вашего подтверждения.', '10:00')
+    await run('Переделай полностью')
+    expect(rec.last()?.permissionMode).toBe('acceptEdits')
 
     await run('Переделай без плана ' + 'а'.repeat(2100))
     expect(rec.last()?.permissionMode).toBe('acceptEdits')

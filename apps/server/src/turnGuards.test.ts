@@ -11,6 +11,25 @@ describe('shouldAutoPlanMake', () => {
     expect(shouldAutoPlanMake('Поправь цвет\n\n[Контекст редактора Make]\n' + 'целиком'.repeat(300), null)).toBe(false)
   })
 
+  it.each([
+    'делай дальше спроси у меня если надо сразу все разрешения а я спать пойду запускай полностью доверяю',
+    '1. Подтверждаете весь план изменений на главной странице? — Да, выполняй полностью 2. Цвет оставить? — Да',
+    'Выполняй, ' + 'подробности '.repeat(200)
+  ])('recognises long approvals without a new redesign request (%#)', text => {
+    expect(isPlanConfirmation(text)).toBe(true)
+    expect(shouldAutoPlanMake(text, null)).toBe(false)
+  })
+
+  it.each(['полностью', 'целиком'])('requires a redesign trigger alongside %s', word => {
+    expect(shouldAutoPlanMake('Покажи файл ' + word, null)).toBe(false)
+    expect(shouldAutoPlanMake('Переделай ' + word, null)).toBe(true)
+  })
+
+  it('plans a fresh redesign even with incidental approval in a long message', () => {
+    expect(shouldAutoPlanMake('переделай весь сайт с нуля', null)).toBe(true)
+    expect(shouldAutoPlanMake('Да, ' + 'оставь логотип, '.repeat(5) + 'переделай весь сайт с нуля', null)).toBe(true)
+  })
+
   it.each(['ПЛАН НЕ НУЖЕН', 'без плана'])('honours %s even for long redesign requests', (phrase) => {
     expect(shouldAutoPlanMake('Переделай ' + 'а'.repeat(2500) + ', ' + phrase + '.', null)).toBe(false)
   })
