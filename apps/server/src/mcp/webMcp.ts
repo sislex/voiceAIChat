@@ -80,7 +80,7 @@ export function registerWebMcp(app: FastifyInstance, base: string, config: Confi
         if (!await reserve(grant.userId, config.perDay)) return deny('Исчерпан суточный лимит вызовов Web. Новый лимит в 00:00 UTC.')
         if (grant.abort.signal.aborted || grant.expires <= Date.now()) return deny('Ход завершён.')
         if (guard) {
-          const checked = guard.check(body.params?.arguments)
+          const checked = await guard.check(body.params?.arguments)
           if (typeof checked === 'string') return deny(checked)
           // Relay only the checked fields, dropping any caller-supplied consent or metadata.
           body = { jsonrpc: '2.0', id: body.id, method: 'tools/call', params: { name, arguments: checked } }

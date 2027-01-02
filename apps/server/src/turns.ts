@@ -2503,7 +2503,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
     const webRequest = webEnabled && deps.webGrant && !isolation && !req.labRun
       ? webApprovals.turn(userId, conversationId, req.messageId
         ? await prepare('сообщение для Web', deps.db.chat.getMessage(userId, conversationId, req.messageId))
-        : undefined, answeredQuestion)
+        : undefined, answeredQuestion, () => deps.db.chat.userMessageTexts(userId, conversationId))
       : undefined
     const web = webEnabled && deps.webGrant ? deps.webGrant({
       webRequest,
