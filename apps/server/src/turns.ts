@@ -559,6 +559,7 @@ const SHORT_HISTORY_HINT = 'Ниже только последние сообщ�
 class TurnStartTimeout extends Error {}
 
 interface TurnState {
+  operatorResume?: () => ResumeTurn | undefined
   releaseCatalog?: () => void
   releaseBuiltins?: () => void
   limitTimer?: ReturnType<typeof setTimeout>
@@ -645,6 +646,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
   holdStarts(): () => void
   resumeDeploymentQueue(): Promise<void>
   notifyShip(userId: string, conversationId: string, text: string): Promise<void>
+  interruptOperator(userId: string, conversationId: string, turnId: string): {
+    resumeTurn: ResumeTurn; execTarget: string | null; release(): void
+  } | undefined
   cancelActive(userId: string, conversationId: string, turnId: string): Promise<void>
 } {
   const listeners = new Set<(m: ServerMessage, ownerUserId: string) => void>()
@@ -3414,6 +3418,13 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
       }
       turn.modelAttempt = attempt
       turn.handle = stageClient.send(request, handlers)
+      if (conv?.assistantMode === 'operator' && !isolation && !req.delegation && !replay && !staged && !deps.chatModelApi && !backgroundStop) {
+        turn.operatorResume = () => {
+          const limits = budget.snapshot()
+          if (budget.limit() || limits.used.attempts >= limits.configured.maxAttempts) return
+          return { turnId, startedAt: budget.startedAt, limits, selection: capabilitySelection }
+        }
+      }
       try { req.onHistorySent?.(Math.max(0, (coldHistory?.retained ?? 0) - 1)) } catch { /* Optional observer. */ }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
@@ -3991,6 +4002,29 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
     start,
     resetThread,
     cancel,
+    interruptOperator(userId, conversationId, turnId) {
+      const turn = turns.get(conversationId)
+      if (!turn || turn.userId !== userId || turn.turnId !== turnId || turn.done ||
+          deploymentHolds || queueStarting.has(conversationId) || restarting.has(conversationId)) return
+      const resumeTurn = turn.operatorResume?.()
+      if (!resumeTurn) return
+      // Claim the slot synchronously. Late runner callbacks must never finish the replacement.
+      turn.done = true
+      try {
+        turn.handle.cancel()
+      } catch (error) {
+        turn.done = false
+        throw error
+      }
+      turns.delete(conversationId)
+      turn.stages.close('cancelled', turn.partial, turn.usage)
+      releaseTurnTools(turn)
+      queueStarting.set(conversationId, turn.source)
+      return { resumeTurn, execTarget: turn.execTarget, release() {
+        queueStarting.delete(conversationId)
+        track(dispatchNext(userId, conversationId))
+      } }
+    },
     async cancelActive(userId, conversationId, turnId) {
       const current = turns.get(conversationId)
       // No await between checking the identity and capturing the turn in cancelTurn.
