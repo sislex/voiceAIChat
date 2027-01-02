@@ -304,6 +304,7 @@ export const REST = {
   conversations: '/api/conversations',
   conversationTurn: (id: string, turnId: string) => `/api/conversations/${encodeURIComponent(id)}/turns/${encodeURIComponent(turnId)}`,
   cancelConversationTurn: (id: string, turnId: string) => `/api/conversations/${encodeURIComponent(id)}/turns/${encodeURIComponent(turnId)}/cancel`,
+  urgentConversationTurn: (id: string, turnId: string) => `/api/conversations/${encodeURIComponent(id)}/turns/${encodeURIComponent(turnId)}/urgent`,
   answerConversationTurn: (id: string, turnId: string) => `/api/conversations/${encodeURIComponent(id)}/turns/${encodeURIComponent(turnId)}/answer`,
   conversationTurns: (id: string) => `/api/conversations/${encodeURIComponent(id)}/turns`,
   conversationGroups: '/api/conversation-groups',
@@ -889,6 +890,9 @@ export interface HttpTurnRequest {
   answerQuestionId?: string
   queueOnly?: boolean
 }
+
+/** Text-only interruption of the addressed live operator turn. */
+export type HttpTurnUrgentRequest = Pick<HttpTurnRequest, 'text'>
 
 export interface HttpTurnAnswerRequest extends HttpTurnRequest {
   /** The saved question.messageId from the addressed turn. */

@@ -3,6 +3,7 @@ import { lookup } from 'node:dns/promises'
 import { BlockList, isIP } from 'node:net'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { uid } from '@sislexa/identity/server/users/auth'
+import { conversationOperatorAllowed } from '../sharedModes/access.js'
 import { turnState, waitForTurn } from './httpTurnState.js'
 import { HTTP_TURN_MAX_WAIT_MS, REST, type HttpTurnRequest, type LlmBillingSession, type Message, type MessageAttachment } from '@voicechat/shared'
 import type { VoiceChatDb } from '../db/database.js'
@@ -126,7 +127,7 @@ export function registerHttpTurns(app: FastifyInstance, deps: Dependencies) {
   const failureStatus = (failure: Failure) =>
     ['turn_start_failed', 'turn_start_unconfirmed'].includes(failure.error) ? 500 : 422
   type Submission = { Params: { id: string; turnId?: string }; Body: HttpTurnRequest }
-  async function submit(req: FastifyRequest<Submission>, reply: FastifyReply) {
+  async function submit(req: FastifyRequest<Submission>, reply: FastifyReply, urgent = false) {
     if (!await secure(req)) return reply.code(403).send({ error: 'https_required' })
     const userId = uid(req)
     const { id: conversationId, turnId } = req.params
@@ -134,13 +135,17 @@ export function registerHttpTurns(app: FastifyInstance, deps: Dependencies) {
     const tenantId = req.user?.account?.tenantId
     if (!conversation || conversation.tenantId && conversation.tenantId !== tenantId)
       return reply.code(404).send({ error: 'conversation_not_found' })
-    if (!valid(req.body) || (turnId && !req.body.answerQuestionId) || (req.body.answerQuestionId && req.body.queueOnly))
+    if (urgent && (conversation.assistantMode !== 'operator' || !await conversationOperatorAllowed(db, userId, conversation)))
+      return reply.code(403).send({ error: 'operator_access_denied' })
+    if (!valid(req.body) || (req.body.answerQuestionId && req.body.queueOnly) ||
+        (urgent ? !turnId || Object.keys(req.body).length !== 1 : turnId && !req.body.answerQuestionId))
       return reply.code(400).send({ error: 'invalid_turn' })
 
     const key = req.headers['idempotency-key']
     if (typeof key !== 'string' || key.includes(',') || !/^[!-~]{1,200}$/.test(key))
       return reply.code(400).send({ error: 'invalid_idempotency_key' })
     const keyHash = hash(key)
+    let interruption: ReturnType<typeof turns.interruptOperator>
     async function admit() {
       const { text, attachments = [], execTarget, answerQuestionId, queueOnly = false } = req.body
       const bodyHash = hash(JSON.stringify({ turnId, text, attachments, execTarget, answerQuestionId, queueOnly }))
@@ -185,7 +190,20 @@ export function registerHttpTurns(app: FastifyInstance, deps: Dependencies) {
         files.push({ uploadId, path, name, mimeType, size, agentId, storage,
           ...(storage && { origin: 'attached', thumbnailAvailable: storage.thumbnailAvailable }) })
       }
-      const receipt = { conversationId, messageId: randomUUID(), turnId: randomUUID() }
+      if (urgent && turnId) {
+        try {
+          interruption = turns.interruptOperator(userId, conversationId, turnId)
+        } catch (err) {
+          req.log.error({ err, conversationId, turnId }, 'Operator interruption failed')
+          return reply.code(500).send({ error: 'turn_interrupt_failed' })
+        }
+        if (!interruption) {
+          if (!await db.chat.storedTurn(userId, conversationId, turnId))
+            return reply.code(404).send({ error: 'turn_not_found' })
+          return reply.code(409).send({ error: 'turn_not_active' })
+        }
+      }
+      const receipt = { conversationId, messageId: randomUUID(), turnId: interruption?.resumeTurn.turnId ?? randomUUID() }
       const message = await db.chat.reserveHttpTurn(userId, receipt, keyHash, bodyHash, text,
         new Date().toTimeString().slice(0, 5), execTarget, files.length ? files : undefined)
       if (!message) {
@@ -203,6 +221,7 @@ export function registerHttpTurns(app: FastifyInstance, deps: Dependencies) {
         const execution = turns.start({
           userId, conversationId, messageId: receipt.messageId, reservedTurnId: receipt.turnId,
           segments: [{ speakerId: 1, text }], attachments, execTarget, answerQuestionId, queueOnly,
+          ...(interruption && { fromQueue: true, resumeTurn: interruption.resumeTurn, execTarget: interruption.execTarget }),
           billingSession: deps.session(req),
           async onStartAccepted() {
             try {
@@ -238,10 +257,16 @@ export function registerHttpTurns(app: FastifyInstance, deps: Dependencies) {
       if (rejection) return reply.code(failureStatus(rejection)).send({ ...receipt, ...rejection })
       return reply.code(202).send(receipt)
     }
-    return serialize(JSON.stringify([userId, conversationId, key]), () =>
-      req.body.answerQuestionId ? serialize(JSON.stringify([userId, conversationId]), admit) : admit())
+    return serialize(JSON.stringify([userId, conversationId, key]), async () => {
+      try {
+        return await (req.body.answerQuestionId ? serialize(JSON.stringify([userId, conversationId]), admit) : admit())
+      } finally {
+        interruption?.release()
+      }
+    })
   }
 
   app.post<Submission>(REST.conversationTurns(':id').replace('%3Aid', ':id'), submit)
+  app.post<Submission>(REST.urgentConversationTurn(':id', ':turnId').replaceAll('%3A', ':'), (req, reply) => submit(req, reply, true))
   app.post<Submission>(REST.answerConversationTurn(':id', ':turnId').replaceAll('%3A', ':'), submit)
 }
