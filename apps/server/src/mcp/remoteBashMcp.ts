@@ -573,9 +573,14 @@ export function registerRemoteBashMcp(
               const timeoutMs = Math.min(timeout_ms ?? DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS)
               // Kanban supplies ownership; policy/file-read checks above still inspect the original command.
               const processRoot = cwd && req.query.run && target.agentId === agentId ? processTaskRoot(cwd) : null
-              const limit = scope?.taskId && scope.conversationId === conversationId
-                ? await context?.vitestLimit?.(target.agentId) : undefined
-              const script = withVitestLimit(command, limit)
+              let script = command
+              if (scope?.taskId && scope.conversationId === conversationId) {
+                try {
+                  script = withVitestLimit(command, await context?.vitestLimit?.(target.agentId))
+                } catch {
+                  // A budget lookup failure must not block the original command.
+                }
+              }
               const shellCommand = planCopy
                 ? planShellCommand(script, cwd!)
                 : processRoot

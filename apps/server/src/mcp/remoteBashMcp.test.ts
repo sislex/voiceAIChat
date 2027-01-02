@@ -359,6 +359,9 @@ it.skipIf(process.platform === 'win32')('limits Vitest only for task chats on th
     expect(await run('task')).toBe('4 1 4 1')
     writeFileSync(join(cwd, 'vitest.config.ts'), 'export default { test: { maxWorkers: 2 } }')
     expect(await run('task')).toBe('2 1 2 1')
+    vitestLimit.mockRejectedValueOnce(new Error('Kanban unavailable'))
+    expect(await run('task', 'pwd')).toBe(cwd)
+    expect(dispatched).toBe(`cd -- '${cwd}' && pwd`)
     for (const limit of [undefined, 0, -1, 1.5]) {
       vitestLimit.mockResolvedValueOnce(limit)
       await run('task', 'pwd')
