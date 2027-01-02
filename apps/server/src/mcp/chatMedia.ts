@@ -44,9 +44,10 @@ export async function chatMedia(ports: Ports, scope: Scope, input: z.input<typeo
     const maxSeconds = setting(process.env.VC_CHAT_MEDIA_MAX_SECONDS, 3600)
     if ((scope.reads ?? 0) >= CHAT_FILE_READS) throw Error('turn_file_limit')
     scope.reads = (scope.reads ?? 0) + 1
+    if (job.action === 'transcribe') await allow(ports, scope, 'voice.stt')
+    signal.throwIfAborted()
     const bytes = await readChatBytes(ports, scope, job.path, maxSize * MiB, 'Лимит размера медиа — ' + maxSize + ' МиБ.')
     signal.throwIfAborted()
-    if (job.action === 'transcribe') await allow(ports, scope, 'voice.stt')
     dir = await mkdtemp(join(tmpdir(), 'chat-media-'))
     const path = join(dir, 'input')
     await writeFile(path, bytes, { signal })
@@ -61,7 +62,7 @@ export async function chatMedia(ports: Ports, scope: Scope, input: z.input<typeo
       }
     }
     const info: { streams: Stream[]; format: { duration?: string } } = JSON.parse((await run('ffprobe',
-      [...source, '-show_entries', 'format=duration:stream=index,codec_type,codec_name,width,height,duration:stream_disposition=attached_pic', '-of', 'json'])).toString())
+      ['-max_pixels', '16777216', ...source, '-show_entries', 'format=duration:stream=index,codec_type,codec_name,width,height,duration:stream_disposition=attached_pic', '-of', 'json'])).toString())
     const duration = Math.max(...[info.format.duration, ...info.streams.map(s => s.duration)].map(Number).filter(Number.isFinite))
     if (!(duration > 0)) throw Error('Не удалось определить длительность медиа.')
     if (duration > maxSeconds) throw Error('Лимит длительности медиа — ' + maxSeconds + ' с.')

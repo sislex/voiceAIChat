@@ -56,16 +56,19 @@ export async function recognize(speech: SpeechPorts, pcm: Buffer, language: stri
   const first = runner?.url && runner.token ? await sources(runner, pcm, language, signal).catch(() => undefined) : undefined
   signal.throwIfAborted()
   if (first?.length && !speakers) return first
-  const client = speech.stt?.()
-  if (!client) return first
   try {
+    const client = speech.stt?.()
+    if (!client) return first
     let cues: Cue[] = []
     const text = await transcribe(client, await speech.sttModel?.() ?? 'small', language,
       new Int16Array(pcm.buffer, pcm.byteOffset, pcm.length / 2), speech.transcribeTimeoutMs ?? 60_000,
       { signal, speakers, segments: items => { cues = items ?? [] } })
     if (cues.length) return cues
     return text ? [{ startMs: 0, endMs: pcm.length / 32, text }] : first ?? []
-  } catch { return first }
+  } catch {
+    signal.throwIfAborted()
+    return first
+  }
 }
 
 function timestamp(ms: number, srt: boolean) {

@@ -15,7 +15,7 @@ import type { SttClient, SttClientEvent } from '../stt/client.js'
 import { registerHistoryMcp, historyTurnBroker, createHistoryTurnBroker } from '../mcp/historyMcp.js'
 import sharp from 'sharp'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chatMedia } from '../mcp/chatMedia.js'
@@ -115,7 +115,7 @@ it.skipIf(missingMedia).each(['mp4', 'webm', 'silent'])('processes scoped %s med
     if (frame.type !== 'image') throw Error('missing frame')
     expect(await sharp(Buffer.from(frame.data, 'base64')).metadata()).toMatchObject({ width: 800, height: 400 })
     const speech = { action: 'transcribe' as const, path }
-    const fallback = await chatMedia(ports, scope, speech, signal)
+    const fallback = await chatMedia({ ...ports, speech: { stt: () => { throw Error('offline') } } }, scope, speech, signal)
     expect(fallback.content[0]).toMatchObject({ text: expect.stringContaining(mode === 'silent' ? 'нет звуковой' : 'недоступно') })
     expect(fallback.content.some(block => block.type === 'image')).toBe(true)
     if (mode !== 'mp4') return
@@ -132,10 +132,30 @@ it.skipIf(missingMedia).each(['mp4', 'webm', 'silent'])('processes scoped %s med
     await expect(chatMedia(ports, scope, look, signal)).rejects.toThrow('занята')
     controller.abort()
     await expect(active).rejects.toThrow()
+    // Abort after decoding, while the recognizer owns the PCM and the input is still on disk.
+    vi.stubEnv('TMPDIR', dir)
+    const stop = new AbortController()
+    const cancel = vi.fn()
+    const pending = { start: () => ({ write: vi.fn(), end: () => stop.abort(), cancel }) } as unknown as SttClient
+    await expect(chatMedia({ ...ports, speech: { stt: () => pending } }, scope,
+      { ...speech, save: 'txt' }, stop.signal)).rejects.toMatchObject({ name: 'AbortError' })
+    expect(cancel).toHaveBeenCalledOnce()
+    expect(await readdir(dir)).toEqual([name])
+    expect(output.files).toHaveLength(0)
+    vi.unstubAllEnvs()
     for (const format of ['mp3', 'm4a', 'wav', 'video'] as const) {
       await chatMedia(ports, scope, { action: 'convert', path, format, from: 0.25, to: 0.75 }, signal)
     }
     expect(output.files.map(file => file.name)).toEqual(['clip.mp3','clip.m4a','clip.wav','clip.mp4'])
+    for (const file of output.files.slice(0, 3)) {
+      const probe = await chatMedia(ports, scope, { action: 'look', path: file.path }, signal)
+      const block = probe.content[0]
+      if (block.type !== 'text') throw Error('missing metadata')
+      const meta = JSON.parse(block.text)
+      expect(meta.video).toBeNull()
+      expect(meta.audio.codec_type).toBe('audio')
+      expect(meta.duration).toBeCloseTo(0.5, 1)
+    }
     const silent = await chatMedia(ports, scope, { ...speech, path: path.replace('attachments/sample', 'artifacts/clip') }, signal)
     expect(silent.content[0]).toMatchObject({ text: expect.stringContaining('нет звуковой') })
     const start = vi.fn((_, event: (e: SttClientEvent) => void) => ({
