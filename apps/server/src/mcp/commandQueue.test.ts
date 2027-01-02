@@ -3,14 +3,14 @@ import { expect, it, vi } from 'vitest'
 import type { QueueAction, QueueContext, QueueRequest } from '@sislexa/agent-contracts'
 import { AgentRegistry } from '../agents/registry.js'
 import { registerRemoteBashMcp } from './remoteBashMcp.js'
-import { cancelRunJobs, queueKind, runContext } from './commandQueue.js'
+import { cancelRunJobs, queueClient, queueKind, runContext } from './commandQueue.js'
 
 it('classifies scripts and direct binaries without queuing ordinary shell work', () => {
-  for (const command of ['npm run gate:fast', 'npm test', 'npx vitest run', 'pnpm exec tsc', 'npm run -w web build', 'cd dir && ./node_modules/.bin/vitest'])
+  for (const command of ['npm run gate:fast', 'npm test', 'yarn workspace web run build', 'npm run "test:unit"', 'CI="a b" npx tsc', 'npx vitest run', 'pnpm exec tsc', 'npm run -w web build', 'cd dir && ./node_modules/.bin/vitest'])
     expect(queueKind(command)).toBe('heavy')
   for (const command of ['npm run perf', 'pnpm bench', 'npm run test:performance', 'vitest bench', 'npm run gate && npm run bench'])
     expect(queueKind(command)).toBe('exclusive')
-  for (const command of ['git status', 'echo test', 'ls build']) expect(queueKind(command)).toBeUndefined()
+  for (const command of ['git status', 'echo test', 'ls build', 'test -f package.json']) expect(queueKind(command)).toBeUndefined()
 })
 
 it('correlates responses by machine, rejects disconnects and never replays requests', async () => {
@@ -78,6 +78,33 @@ it('uses the agent job across MCP servers, with a separate wait budget and no ex
   await call('queue_run', { command: 'echo ok', exclusive: true })
   expect(queue).toHaveBeenCalledWith('m5', runContext('r'), expect.objectContaining({ action: 'run', job: expect.objectContaining({ exclusive: true }) }))
   expect(exec).not.toHaveBeenCalled()
+})
+
+it('does not submit after cancellation and closes the cancellation race during submission', async () => {
+  const registry = new AgentRegistry()
+  const queue = vi.spyOn(registry, 'queue').mockResolvedValue({ ...active, state: 'cancelled' })
+  const client = queueClient(registry, 'm5', runContext('r'), 100, s => s)
+  const job = { command: 'npm test', cwd: '/repo', timeoutMs: 1000 }
+  const cancelled = vi.fn(async () => true)
+  expect((await client.run(job, 0, cancelled)).isError).toBe(true)
+  expect(queue).not.toHaveBeenCalled()
+  cancelled.mockResolvedValueOnce(false)
+  await client.run(job, 0, cancelled)
+  expect(queue.mock.calls.map(call => call[2])).toEqual([
+    { action: 'run', job }, { action: 'cancel', jobId: 'job' }
+  ])
+})
+
+it('keeps the byte cursor usable when Core limits a completed Unicode log', async () => {
+  const registry = new AgentRegistry()
+  vi.spyOn(registry, 'queue').mockResolvedValueOnce({
+    data: 'я🚀ok', position: 0, next: 8, truncated: false, done: true
+  }).mockResolvedValueOnce({ data: 'ok', position: 6, next: 8, truncated: false, done: true })
+  const client = queueClient(registry, 'm5', runContext('r'), 2, s => s)
+  const page = async (position: number) => JSON.parse((await client.inspect('output', 'job', position)).content[0].text)
+  const first = await page(0)
+  expect(first).toMatchObject({ data: 'я🚀', next: 6, done: false })
+  expect(await page(first.next)).toMatchObject({ data: 'ok', next: 8, done: true })
 })
 
 it('cancels only active jobs in the cancelled run on capable agents', async () => {

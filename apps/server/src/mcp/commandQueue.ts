@@ -6,14 +6,17 @@ import type { MachinesService } from '../machines/service.js'
 export function queueKind(command: string) {
   let heavy = false
   for (const part of command.split(/[;&|\n]+/)) {
-    const words = part.trim().split(/\s+/)
+    const words = part.match(/(?:[^\s'"]+|'[^']*'|"[^"]*")+/g)?.map(word => word.replace(/^(['"])(.*)\1$/, '$2')) ?? []
     while (/^(?:env|time|[A-Za-z_]\w*=.*)$/.test(words[0])) words.shift()
     const executable = () => words.shift()?.split(/[\\/]/).pop()?.replace(/\.cmd$/, '')
     let name = executable()
+    if (name === 'test' && /^-[a-zA-Z]$/.test(words[0])) continue // Shell predicate, e.g. test -f package.json
     if (name && /^(npm|npx|pnpm|yarn|bun|bunx)$/.test(name)) {
       while (words.length && /^(?:-|run$|run-script$|exec$|dlx$)/.test(words[0])) {
         if (/^(?:-w|--workspace|--prefix|-C|--filter)$/.test(words.shift()!)) words.shift()
       }
+      if (words[0] === 'workspace') words.splice(0, 2)
+      if (words[0] === 'run') words.shift()
       name = executable()
     }
     if (!name) continue
@@ -61,12 +64,17 @@ export function queueClient(machines: MachinesService, id: string, context: Queu
   async function inspect(action: 'status' | 'cancel' | 'output', jobId: string, position?: number) {
     if (action !== 'output') return report(status.parse(await send({ action, jobId })))
     const page = output.parse(await send({ action, jobId, position }))
-    const data = page.data.slice(0, limit)
-    const next = data.length === page.data.length ? page.next : page.position + Buffer.byteLength(data)
-    return reply(JSON.stringify({ ...page, data: mask(data), next }))
+    // The agent's cursor counts bytes. Keep UTF-16 surrogate pairs together.
+    let end = limit
+    if (page.data.length > end && /[\uD800-\uDBFF]/.test(page.data[end - 1])) end++
+    const data = page.data.slice(0, end)
+    const more = data.length < page.data.length
+    const next = more ? page.position + Buffer.byteLength(data) : page.next
+    return reply(JSON.stringify({ ...page, data: mask(data), next, done: page.done && !more }))
   }
   async function run(job: QueueRun, waitMs: number, cancelled?: () => Promise<boolean>) {
     const deadline = Date.now() + waitMs
+    if (await cancelled?.()) return reply('Ран отменён. Команда не запущена.', true)
     const { jobId } = identity.parse(await send({ action: 'run', job }))
     try {
       // A cancellation frame can race submission, including across a Core restart.
