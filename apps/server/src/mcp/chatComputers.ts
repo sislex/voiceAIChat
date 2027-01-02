@@ -65,7 +65,10 @@ export async function listComputers(ports: Ports, scope: Scope, name?: string) {
 
 export async function machineWith(ports: Ports, scope: Scope, sense: Sense, name?: string) {
   const { agents, selected } = await inventory(ports, scope)
-  const agent = choose(agents, ports.batchAgentId ?? selected, name)
+  const ready = (a: AgentRecord) => ports.registry.isOnline(a.id) && grants(a, scope.userId)[sense]
+  // Nothing named or chosen yet: the only computer able to do this is the obvious one.
+  const suitable = name || ports.batchAgentId || selected ? [] : agents.filter(ready)
+  const agent = suitable.length === 1 ? suitable[0] : choose(agents, ports.batchAgentId ?? selected, name)
   if (!ports.batchAgentId) await remember(ports, scope, agent, selected)
   if (!ports.registry.isOnline(agent.id)) throw new Error(`Компьютер «${agent.name}» сейчас не на связи. Проверьте, что он включён и агент Sislexa запущен.`)
   if (!grants(agent, scope.userId)[sense]) {

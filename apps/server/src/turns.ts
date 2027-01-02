@@ -1733,7 +1733,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
     }
     applyRequiredOnly(disabledContext, requiredContext, settings.chatInstructions)
     applyComputerMode(disabledContext, requiredContext)
-    const computer = chatFilesEnabled && conv?.assistantMode === 'chat' && needsComputerTools(disabledContext, conversationPrompt)
+    const computer = chatFilesEnabled && conv?.assistantMode === 'chat' && needsComputerTools(disabledContext, conversationPrompt,
+      req.segments.map(segment => segment.text).join('\n'),
+      !!(await deps.db.chat.computerContext(userId, conversationId))?.computer_agent_id)
     applyWebMode(disabledContext, disabledContext.has(REQUIRED_ONLY_CONTEXT_ID) && !requiredContext.has(WEB_INSTRUCTION_CONTEXT_ID))
     const textOnlyTurn = !workspaceMode || !!deps.chatTextOnly || Boolean(req.delegation && !deps.delegation!.referenceTicket(req.delegation))
     // Build Core instructions independently of the conversation for tool-free turns.

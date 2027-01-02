@@ -49,7 +49,7 @@ describe('Chat computers', () => {
     expect((await listComputers(ports, scope, 'Own')).map(a => a.name)).toEqual(['Own'])
   })
 
-  it('asks before filtering offline machines, remembers by ID across tools and isolates chats', async () => {
+  it('takes the only suitable computer, asks when several fit, remembers by ID across tools and isolates chats', async () => {
     const { ports, scope, add, offline } = await setup()
     const a = await add('Mac')
     expect((await machineWith(ports, scope, 'screen')).id).toBe(a)
@@ -57,7 +57,12 @@ describe('Chat computers', () => {
     offline.add(b)
     expect((await machineWith(ports, { ...scope }, 'speaker')).id).toBe(a)
     const other = await ports.db.chat.createConversation('alice')
-    await expect(machineWith(ports, { ...scope, conversationId: other.id }, 'screen')).rejects.toThrow('Спроси')
+    // The only computer that can do it is taken without a question; two suitable ones need a choice.
+    expect((await machineWith(ports, { ...scope, conversationId: other.id }, 'screen')).id).toBe(a)
+    offline.clear()
+    const third = await ports.db.chat.createConversation('alice')
+    await expect(machineWith(ports, { ...scope, conversationId: third.id }, 'screen')).rejects.toThrow('Спроси')
+    offline.add(b)
     await expect(machineWith(ports, scope, 'camera', 'pc')).rejects.toThrow('не на связи')
     offline.clear()
     expect((await machineWith(ports, scope, 'microphone')).id).toBe(b)
@@ -99,6 +104,8 @@ describe('Chat computers', () => {
     })
     start('Сколько будет два плюс два?')
     expect(JSON.stringify(await call())).not.toContain('machine_')
+    for (const text of ['Открой TextEdit и напечатай привет', 'Сделай снимок рабочего стола']) expect(needsComputerTools(new Set(), '', text)).toBe(true)
+    expect(needsComputerTools(new Set(), 'да, продолжай', '', true)).toBe(true)
     start('Посмотри через камеру на всех компьютерах')
     const { tools } = await call()
     for (const name of ['machine_list', 'machine_look', 'machine_act', 'machine_listen', 'machine_say', 'machine_camera_record']) {
