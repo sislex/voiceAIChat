@@ -132,6 +132,39 @@ it('checks authority, quota, paths and combined turn limits before publishing ou
   expect((await layout.list('owner', id)).entries.every(entry => entry.labels?.includes('generated'))).toBe(true)
 })
 
+it('crops, rotates clockwise, resizes and converts a copy without drawing', async () => {
+  await db.identity.createUser('owner', '', 'admin')
+  const { id } = await db.chat.createConversation('owner', 'Pixels')
+  conversations.set(id, { title: 'Pixels' })
+  const photo = await sharp(Buffer.from([0,0,0, 255,0,0, 0,255,0]), { raw: { width: 3, height: 1, channels: 3 } }).png().toBuffer()
+  const stored = await layout.write('owner', id, 'pixels.png', photo, { mimeType: 'image/png' }, 'attached')
+  const source = 'storage:' + stored.ref.spaceId + '/' + stored.ref.path
+  const ports = { db, storage: layout.service }
+  const context = { userId: 'owner', conversationId: id }
+  const output: ChatOutput = { files: [], generate: vi.fn() }
+  const crop = { left: 1, top: 0, width: 2, height: 1 }
+  await writeChatFile(ports, context, output, { source, transform: { crop, rotate: 90 } }, () => true)
+  const read = async (path: string) => Buffer.from(await readChatImageBytes(ports, context, path, 1024 * 1024), 'base64')
+  const rotated = await read(output.files[0].path)
+  expect(await sharp(rotated).metadata()).toMatchObject({ width: 1, height: 2 })
+  expect([...await sharp(rotated).raw().toBuffer()]).toEqual([255,0,0, 0,255,0])
+  await writeChatFile(ports, context, output, { source, transform: { width: 30, format: 'webp' } }, () => true)
+  expect(await sharp(await read(output.files[1].path)).metadata()).toMatchObject({ width: 30, height: 10, format: 'webp' })
+  expect(await read(source)).toEqual(photo)
+  // A phone photo: pixels are stored sideways with an EXIF orientation; the user sees red on the left, blue on the right.
+  const seen = await sharp({ create: { width: 400, height: 200, channels: 3, background: '#f00' } })
+    .composite([{ input: { create: { width: 200, height: 200, channels: 3, background: '#00f' } }, left: 200, top: 0 }]).png().toBuffer()
+  const phone = await sharp(seen).rotate(270).withMetadata({ orientation: 6 }).jpeg({ quality: 100 }).toBuffer()
+  const phoneRef = (await layout.write('owner', id, 'phone.jpg', phone, { mimeType: 'image/jpeg' }, 'attached')).ref
+  await writeChatFile(ports, context, output, { source: 'storage:' + phoneRef.spaceId + '/' + phoneRef.path,
+    transform: { crop: { left: 100, top: 0, width: 200, height: 100 }, rotate: 90, width: 50 } }, () => true)
+  const { data, info } = await sharp(await read(output.files[2].path)).removeAlpha().raw().toBuffer({ resolveWithObject: true })
+  expect([info.width, info.height]).toEqual([50, 100])
+  const at = (y: number) => [...data.subarray((y * 50 + 25) * 3, (y * 50 + 25) * 3 + 3)].map(value => value > 128)
+  expect([at(10), at(90)]).toEqual([[true, false, false], [false, false, true]])
+  expect(output.generate).not.toHaveBeenCalled()
+})
+
 it('gives the drawing tool a conversation picture as the source of a change', async () => {
   await db.identity.createUser('owner', '', 'admin')
   const { id } = await db.chat.createConversation('owner', 'Photo')
@@ -172,6 +205,10 @@ it('creates files on an empty minimal Chat turn and restores the answer from SQL
     claude: { send(request, handlers) {
       if (request.historyMcpUrl) {
         expect(request.prompt).toContain('chat_image_generate')
+        const instructions = (request.systemPrompt ?? '') + request.prompt
+        for (const hint of ['Описывай только видимое', 'Для сравнения', 'Таблицы', 'не угадывай', 'region', 'zoom', 'transform']) {
+          expect(instructions).toContain(hint)
+        }
         grant = new URL(request.historyMcpUrl).searchParams.get('turn')!
         done = () => { void handlers.onDone('') }
       } else {

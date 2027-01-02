@@ -60,6 +60,7 @@ CREATE TABLE IF NOT EXISTS conversations (
   shared_mode_id    TEXT,
   processing        TEXT NOT NULL DEFAULT 'normal',
   machine_stand_json TEXT,
+  computer_agent_id TEXT,
   disabled_context_json TEXT NOT NULL DEFAULT '[]',
   project_id        TEXT,
   preview_url       TEXT,

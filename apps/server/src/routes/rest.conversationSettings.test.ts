@@ -5,14 +5,25 @@ import { setupRestHarness } from './restHarness.js'
 import type { VoiceChatDb } from '../db/database.js'
 import type { AgentRegistry } from '../agents/registry.js'
 
-const harness = setupRestHarness()
-const { inj, U } = harness
-let db: VoiceChatDb
-let agentRegistry: AgentRegistry
-beforeEach(() => { ({ db, agentRegistry } = harness) })
-
-describe('Web context', () => {
+describe('Built-in Chat modes', () => {
   const web = setupRestHarness({ env: { VC_WEB_URL: 'https://web.invalid', VC_WEB_TURN_SECRET: 'test-secret' } })
+  it('selects Pictures alone or as part of Chat and previews the instruction', async () => {
+    const created = (await web.inj({ method: 'POST', url: '/api/conversations', payload: { title: 'Pictures' } })).json()
+    const url = '/api/conversations/' + created.id + '/context-configuration'
+    for (const [payload, image, internet] of [
+      [{ requiredOnly: true, image: true }, true, false],
+      [{ requiredOnly: true, web: true }, false, true],
+      [{ requiredOnly: true }, false, false],
+      [{ assistantMode: 'chat' }, true, true],
+      [{ assistantMode: 'chat', disabled: ['instruction-image'] }, false, true]
+    ] as const) {
+      const response = await web.inj({ method: 'POST', url, payload })
+      expect(response.statusCode).toBe(200)
+      const preview = response.json().promptPreview.text
+      expect(preview.includes('Нечитаемое не угадывай')).toBe(image)
+      expect(preview.includes('web_fetch скачивает страницы')).toBe(internet)
+    }
+  })
   it('keeps Web available and toggleable after applying Required', async () => {
     const created = (await web.inj({ method: 'POST', url: '/api/conversations', payload: { title: 'Web' } })).json()
     const base = '/api/conversations/' + created.id
@@ -23,6 +34,18 @@ describe('Web context', () => {
       const items = response.json().groups.flatMap((group: { items: unknown[] }) => group.items)
       expect(items).toContainEqual(expect.objectContaining({ id: 'mcp-web', toggleable: true, enabled, includedInNextTurn: enabled }))
     }
+  })
+  it('includes the computer instruction in Chat and Computer only', async () => {
+    const created = (await web.inj({ method: 'POST', url: '/api/conversations', payload: { title: 'Computer' } })).json()
+    const apply = async (payload: Record<string, unknown>) => {
+      const response = await web.inj({ method: 'POST', url: '/api/conversations/' + created.id + '/context-configuration', payload })
+      expect(response.statusCode).toBe(200)
+      return response.json().promptPreview.text.includes('machine_list показывает')
+    }
+    expect(await apply({ assistantMode: 'chat' })).toBe(true)
+    expect(await apply({ requiredOnly: true })).toBe(false)
+    expect(await apply({ requiredOnly: true, computer: true })).toBe(true)
+    expect(await apply({ assistantMode: 'chat', disabled: ['instruction-computer'] })).toBe(false)
   })
   it('includes the web instruction in Chat and in «Веб», and leaves it out of Required', async () => {
     const created = (await web.inj({ method: 'POST', url: '/api/conversations', payload: { title: 'Web mode' } })).json()
@@ -41,6 +64,12 @@ describe('Web context', () => {
 })
 
 describe('REST: conversation Settings', () => {
+  const harness = setupRestHarness()
+  const { inj, U } = harness
+  let db: VoiceChatDb
+  let agentRegistry: AgentRegistry
+  beforeEach(() => { ({ db, agentRegistry } = harness) })
+
   it('список моделей содержит все поддерживаемые', async () => {
     const res = await inj({ method: 'GET', url: '/api/stt/models' })
     const models = res.json() as Array<{ model: string; present: boolean; sizeBytes: number }>

@@ -342,6 +342,34 @@ it('sends the original task command to a win32 target without looking up a Vites
   }
 })
 
+it.skipIf(process.platform === 'win32')('limits Vitest for Kanban runs, which have no chat scope', async () => {
+  const db = new VoiceChatDb(':memory:')
+  const app = Fastify()
+  const vitestLimit = vi.fn(async (_machine: string): Promise<number | undefined> => 6)
+  const dispatched: string[] = []
+  const registry = {
+    platformOf: () => 'darwin',
+    exec: async (_id: string, command: string) => { dispatched.push(command); return { exitCode: 0, timedOut: false, output: '' } }
+  }
+  try {
+    registerRemoteBashMcp(app, registry as unknown as AgentRegistry, SECRET, undefined, undefined,
+      undefined, undefined, undefined, undefined, undefined, { db, vitestLimit, scope: () => undefined })
+    await app.ready()
+    const cwd = '/Users/m5/.sislexa/storage/projects/p/tasks/t/environments/test/temporary/repository/SISL-1'
+    const call = (query: string) => rpc(app, { jsonrpc: '2.0', id: 2, method: 'tools/call',
+      params: { name: 'bash', arguments: { command: 'npm run gate:fast' } } }, `?k=${SECRET}&agent=m5&cwd=${encodeURIComponent(cwd)}${query}`)
+    await call('&run=r1&stage=s1')
+    expect(vitestLimit).toHaveBeenCalledWith('m5')
+    expect(JSON.stringify(dispatched)).toContain('VITEST_MAX_FORKS')
+    vitestLimit.mockClear()
+    await call('')
+    expect(vitestLimit).not.toHaveBeenCalled()
+  } finally {
+    await app.close()
+    await db.close()
+  }
+})
+
 it.skipIf(process.platform === 'win32')('limits Vitest only for task chats on the selected machine', async () => {
   const db = new VoiceChatDb(':memory:')
   const app = Fastify()

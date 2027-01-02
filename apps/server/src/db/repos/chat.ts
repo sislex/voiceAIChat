@@ -16,7 +16,7 @@ import type { ProcessingMode, StudioUsageQuery, TurnStage, TurnStagesResponse, T
 // Домен «chat»: таблицы conversations, messages, messages_fts, fts_state, speakers, conversation_context_events, conversation_draft_requests, conversation_turn_queue, conversation_turn_control, conversation_workspaces.
 // Файл получен разрезанием бывшего VoiceChatDb (apps/server/src/db/database.ts) по владению таблицами;
 // карта владения — ./ownership.ts, правила — docs/plans/db-repositories.md.
-import { type CodexThreadUsage, type Conversation, type ConversationScope, type ContextChangeEvent, type ConversationStatus, DEFAULT_CONVERSATION_STATUS, type DesktopMigrationBundle, type DesktopMigrationResult, type LlmProvider, type Message, type MessageAttachment, type MessageRole, type MessageSearchHit, type MessageSearchResult, type QueuedTurn, type QueueTurnPayload, type PermissionMode, type ReasoningEffort, type TurnMeta, type UsageBucket, type UsageByModel, type UsageByConversation, type UsageReport, type UsageTotals, type UsageUnit, type WorkspaceView, type ConversationGroup, codexThreadUsageOf, codexTurnUsage, isContextToggleable, REQUIRED_ONLY_CONTEXT_ID, WEB_MODE_CONTEXT_ID, SHADOW_DISPATCHER_ID } from '@voicechat/shared'
+import { type CodexThreadUsage, type Conversation, type ConversationScope, type ContextChangeEvent, type ConversationStatus, DEFAULT_CONVERSATION_STATUS, type DesktopMigrationBundle, type DesktopMigrationResult, type LlmProvider, type Message, type MessageAttachment, type MessageRole, type MessageSearchHit, type MessageSearchResult, type QueuedTurn, type QueueTurnPayload, type PermissionMode, type ReasoningEffort, type TurnMeta, type UsageBucket, type UsageByModel, type UsageByConversation, type UsageReport, type UsageTotals, type UsageUnit, type WorkspaceView, type ConversationGroup, codexThreadUsageOf, codexTurnUsage, isContextToggleable, REQUIRED_ONLY_CONTEXT_ID, WEB_MODE_CONTEXT_ID, IMAGE_MODE_CONTEXT_ID, COMPUTER_MODE_CONTEXT_ID, SHADOW_DISPATCHER_ID } from '@voicechat/shared'
 import { stripServiceData, type TurnRequestInfo } from '@voicechat/shared'
 import { MAKE_KIND } from '@voicechat/make-contracts/make'
 import { MESSAGES_FTS_SQL } from '../schema.js'
@@ -1580,13 +1580,13 @@ export class ChatRepo extends BaseRepo {
       ? 'make'
       : assistantKind === 'console-reader'
         ? 'console'
-        : defaultMode === 'mode:chat' || defaultMode === 'mode:required' || defaultMode === 'mode:web' || preset?.assistantMode === 'chat'
+        : defaultMode === 'mode:chat' || defaultMode === 'mode:required' || defaultMode === 'mode:web' || defaultMode === 'mode:image' || defaultMode === 'mode:computer' || preset?.assistantMode === 'chat'
           ? 'chat'
           : 'workspace'
     const builtin = settings.contextPresets.find(entry => entry.id === 'builtin:' + assistantMode && entry.assistantMode === assistantMode)
     const source = specializedMode ? builtin ?? preset : preset ?? builtin
-    const disabledContext = (defaultMode === 'mode:required' || defaultMode === 'mode:web') && !specializedMode
-      ? [REQUIRED_ONLY_CONTEXT_ID, ...(defaultMode === 'mode:web' ? [WEB_MODE_CONTEXT_ID] : [])]
+    const disabledContext = (defaultMode === 'mode:required' || defaultMode === 'mode:web' || defaultMode === 'mode:image' || defaultMode === 'mode:computer') && !specializedMode
+      ? [REQUIRED_ONLY_CONTEXT_ID, ...(defaultMode === 'mode:web' ? [WEB_MODE_CONTEXT_ID] : defaultMode === 'mode:image' ? [IMAGE_MODE_CONTEXT_ID] : defaultMode === 'mode:computer' ? [COMPUTER_MODE_CONTEXT_ID] : [])]
       : source ? source.disabled.filter(id => isContextToggleable(id) && !settings.requiredContextItems?.includes(id)) : []
     const processing = scope === 'make' || scope === 'chat' ? this.defaultProcessing : 'normal'
     await this.sql.run(`UPDATE conversations SET disabled_context_json = ?, assistant_mode = ?, reasoning_effort = ?, deep_thinking = ?, processing = ? WHERE id = ? AND user_id = ?`, [JSON.stringify(disabledContext), assistantMode, settings.reasoningEffort, settings.deepThinking ? 1 : 0, processing, id, userId])
@@ -1843,6 +1843,16 @@ export class ChatRepo extends BaseRepo {
    * догружается секция «Более старые» порциями. Без окна отдаётся всё: этим
    * пользуются мосты и тесты.
    */
+  // Device selection must never redirect workspace commands or change the project default.
+  async computerContext(userId: string, id: string) {
+    return this.sql.get<{ project_id: string | null; computer_agent_id: string | null }>(
+      'SELECT project_id, computer_agent_id FROM conversations WHERE user_id = ? AND id = ?', [userId, id])
+  }
+
+  async selectComputer(userId: string, id: string, agentId: string) {
+    await this.sql.run('UPDATE conversations SET computer_agent_id = ? WHERE user_id = ? AND id = ?', [agentId, userId, id])
+  }
+
   async machineStand(userId: string, id: string): Promise<MachineStandBinding | null> {
     const row = await this.sql.get<{ machine_stand_json: string | null }>(
       'SELECT machine_stand_json FROM conversations WHERE id = ? AND user_id = ?', [id, userId])

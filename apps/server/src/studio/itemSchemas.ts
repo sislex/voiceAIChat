@@ -1,8 +1,10 @@
 import { z } from 'zod'
+import { chatReadInput, chatDrawInput } from '../fileStorage/chatImageSchemas.js'
 import { STAND_ACTIONS } from '@voicechat/shared'
 import { mediaInputs } from '../agents/remoteMedia.js'
 import { screenInputs } from '../agents/remoteScreen.js'
 import { machineActInput } from '../mcp/machineAct.js'
+import { machineListInput } from '../mcp/chatComputers.js'
 import { machineLookInput } from '../mcp/machineLook.js'
 import { machineVideoInput } from '../mcp/machineVideo.js'
 import { machineListenInput, machineSayInput } from '../mcp/machineSound.js'
@@ -31,14 +33,15 @@ const shapes: Record<string, z.ZodRawShape> = {
   studio_read: {},
   studio_submit: {report:z.string().trim().min(1).max(12000)},
   chat_files_write: { name: z.string().min(1).max(200), mimeType: z.string().max(128), text: z.string().optional(), base64: z.string().optional() },
-  chat_image_generate: { prompt: z.string().trim().min(1).max(8000), size: z.string().max(12).optional(), source: z.string().max(1200).optional() },
+  chat_image_generate: chatDrawInput,
+  machine_list: machineListInput,
   machine_look: machineLookInput,
   machine_act: machineActInput,
   machine_camera_record: machineVideoInput,
   machine_listen: machineListenInput,
   machine_say: machineSayInput,
   chat_files_list: { offset: z.number().int().min(0).default(0) },
-  chat_files_read: { path: z.string().max(1200), offset: z.number().int().min(0).default(0) },
+  chat_files_read: chatReadInput,
   history_search: { query: z.string().min(1), limit: z.number().int().min(1).max(20).default(10) },
   history_get: { messageId: z.string().min(1), around: z.number().int().min(0).max(5).default(2) },
   write: { path: z.string(), content: z.string(), ...machineParam },
