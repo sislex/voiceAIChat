@@ -206,7 +206,7 @@ it.each(['available', 'missing', 'failed', 'silent', 'no-ffmpeg'])('attaches cam
   registerHistoryMcp(app, { db, machines, storage: layout.service, secret: 'secret',
     speech: mode === 'missing' ? undefined : { stt: () => ({ start }) as unknown as SttClient, transcribeTimeoutMs: 50 } })
   const output: ChatOutput = { files: [], generate: vi.fn() }
-  historyTurnBroker.register(id, { userId: 'owner', conversationId: id, filesOnly: true, output })
+  historyTurnBroker.register(id, { userId: 'owner', conversationId: id, filesOnly: true, cameraRecord: { text: 'Запиши видео', selected: null }, output })
   try {
     const response = await app.inject({
       method: 'POST', url: '/mcp/history?k=secret&turn=' + id,

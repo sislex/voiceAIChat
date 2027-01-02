@@ -63,12 +63,22 @@ export async function listComputers(ports: Ports, scope: Scope, name?: string) {
   }))
 }
 
-export async function machineWith(ports: Ports, scope: Scope, sense: Sense, name?: string) {
+export type CameraRequest = { text: string; selected: string | null }
+
+export async function machineWith(ports: Ports, scope: Scope, sense: Sense, name?: string, recording?: CameraRequest) {
   const { agents, selected } = await inventory(ports, scope)
+  // machine_list may have changed the selection since this request arrived.
+  const selection = recording ? recording.selected : selected
   const ready = (a: AgentRecord) => ports.registry.isOnline(a.id) && grants(a, scope.userId)[sense]
   // Nothing named or chosen yet: the only computer able to do this is the obvious one.
-  const suitable = name || ports.batchAgentId || selected ? [] : agents.filter(ready)
-  const agent = suitable.length === 1 ? suitable[0] : choose(agents, ports.batchAgentId ?? selected, name)
+  const suitable = recording || name || ports.batchAgentId || selected ? [] : agents.filter(ready)
+  const agent = suitable.length === 1 ? suitable[0] : choose(agents, ports.batchAgentId ?? selection, name)
+  if (recording && name && agents.length > 1 && agent.id !== selection) {
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    if (!new RegExp('(?:^|[^\\p{L}\\p{N}_])' + escaped + '(?:$|[^\\p{L}\\p{N}_])', 'iu').test(recording.text)) {
+      throw new Error('Спроси пользователя, какой компьютер использовать для записи.')
+    }
+  }
   if (!ports.batchAgentId) await remember(ports, scope, agent, selected)
   if (!ports.registry.isOnline(agent.id)) throw new Error(`Компьютер «${agent.name}» сейчас не на связи. Проверьте, что он включён и агент Sislexa запущен.`)
   if (!grants(agent, scope.userId)[sense]) {

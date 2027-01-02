@@ -86,7 +86,7 @@ import type { KbUsageTracker } from './kb/usage.js'
 import { WEB_RULE, type WebGrantFactory } from './mcp/webMcp.js'
 import { VIDEO_INSTRUCTION_CONTEXT_ID, VIDEO_MODE_CONTEXT_ID } from '@voicechat/shared'
 import { asksForMedia, withVideoMode } from './prompt/videoMode.js'
-import { needsComputerTools, withComputerMode } from './prompt/computerMode.js'
+import { asksForCameraRecording, needsComputerTools, withComputerMode } from './prompt/computerMode.js'
 import { applyChatModes, withChatModes } from './prompt/webMode.js'
 import { ACCOUNTING_PENDING_MESSAGE, type ChatAccounting } from './billing/chatAccounting.js'
 import type { LlmBillingSession } from '@voicechat/shared'
@@ -933,8 +933,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
     const attemptEvents = new AttemptEvents()
     const contextCalls = new ContextCalls()
     let historyCapture: ReturnType<typeof deps.db.chat.snapshotHistory> | undefined
+    let recent: { id: string; role: import('@voicechat/shared').MessageRole; text: string }[] = []
     const historyAtStart = async () => {
-      historyCapture ??= deps.db.chat.snapshotHistory(userId, conversationId)
+      historyCapture ??= deps.db.chat.snapshotHistory(userId, conversationId, rows => { recent = rows })
       return historyCapture
     }
     let workspace: (() => ReturnType<typeof inventory>) | undefined
@@ -1533,7 +1534,25 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
     const directCode = conv?.assistantKind === 'make' && (settings.directCodeChange !== false || !!req.labDirect) && process.env.VC_DIRECT_CODE_CHANGE !== '0'
     // Checks of a few places on pages share one browser and go one after another: one check of all of them is a plan's equal and cheaper.
     const fewPages = (item: NonNullable<typeof chose>) => item.data.includes('open_page') && item.data.every(kind => kind === 'open_page' || kind === 'stand') && (item.parts?.length ?? 0) <= PAGE_CHECK_POINTS
-    const choice = chose?.path === 'plan' && (chose.format === 'code_change' && directCode || fewPages(chose)) && !namesPlan(dispatchText) ? { ...chose, path: 'worker' as const } : chose
+    const cameraChat = chatFilesEnabled && conv?.assistantMode === 'chat'
+    let cameraRequest = cameraChat && asksForCameraRecording(dispatchText)
+    // A name alone is meaningful only immediately after a machine clarification.
+    let cameraReply = false
+    if (cameraChat && !cameraRequest && req.messageId && dispatchText.length <= 204) {
+      await historyAtStart()
+      const [previous, question, current] = recent
+      if (current?.id === req.messageId && previous.role !== 'ai' && question.role === 'ai'
+        && asksForCameraRecording(previous.text) && /(?:како|выбер|уточни|which).*(?:компьютер|машин|камер|computer|machine)/iu.test(question.text)) {
+        const name = dispatchText.trim().replace(/^на /iu, '')
+        const context = await deps.db.chat.computerContext(userId, conversationId)
+        cameraReply = !!context && (await deps.db.machines.listUsableAgents(userId, context.project_id))
+          .some(agent => agent.name.trim().toLowerCase() === name.toLowerCase())
+        cameraRequest = cameraReply
+      }
+    }
+    // Plan stages have file media tools only. Recording requires the live Chat worker.
+    const choice = chose && cameraRequest ? { ...chose, path: 'worker' as const }
+      : chose?.path === 'plan' && (chose.format === 'code_change' && directCode || fewPages(chose)) && !namesPlan(dispatchText) ? { ...chose, path: 'worker' as const } : chose
     if (budget.stopped) throw new TurnStartTimeout('cancelled')
     // Records the same choice for the other modes. The turn does not wait for it and does not use it.
     if (dispatchTarget && !dispatching) void shadowDispatch({ userId, budget, stages, target: dispatchTarget }, dispatchInput)
@@ -1546,11 +1565,12 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
       turnSharedMode = variables.template(turnMode(conv, picked, builtins))
       dispatchCapabilitiesOf = turnSharedMode?.capabilities
     }
-    const mediaRequest = (chatFilesEnabled || workspaceMode) && conv?.assistantKind !== 'make' && asksForMedia(dispatchText)
+    const mediaRequest = cameraRequest || (chatFilesEnabled || workspaceMode) && conv?.assistantKind !== 'make' && asksForMedia(dispatchText)
     const directAnswer = !mediaRequest && choice?.path === 'answer' && !choice.unsure ? choice.answer : undefined
     // The words of the question lead the search as well: the dispatcher only adds what the old message may say.
     const finding = choice && !directAnswer && choice.path !== 'plan' && choice.history === 'search' ? { ...choice, find: dispatchText.slice(0, 300) + ' ' + choice.find } : undefined
-    const chosen = choice && !directAnswer && choice.path !== 'plan' ? chooseHistory(before, finding ?? choice) : undefined
+    const chosen = cameraReply ? recent.slice(0, 2)
+      : choice && !directAnswer && choice.path !== 'plan' ? chooseHistory(before, finding ?? choice) : undefined
     const limits = choice ? userLimits(before) : []
     const dispatch: TurnDispatch | undefined = choice ? { path: directAnswer ? 'answer' : choice.path === 'plan' ? 'plan' : 'worker', ...(turnSharedMode ? { modeName: turnSharedMode.name } : {}),
       skills: (picked && !allowed ? [] : choice.skills).map(id => dispatchCapabilitiesOf?.skills.find(item => item.id === id)?.title ?? id), history: choice.history, messages: chosen?.length ?? 0,
@@ -1760,9 +1780,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
     }
     applyRequiredOnly(disabledContext, requiredContext, settings.chatInstructions)
     applyChatModes(disabledContext, disabledContext.has(REQUIRED_ONLY_CONTEXT_ID), requiredContext)
-    const computer = chatFilesEnabled && conv?.assistantMode === 'chat' && needsComputerTools(disabledContext, conversationPrompt,
-      req.segments.map(segment => segment.text).join('\n'),
-      !!(await deps.db.chat.computerContext(userId, conversationId))?.computer_agent_id)
+    const selectedComputer = cameraChat ? (await deps.db.chat.computerContext(userId, conversationId))?.computer_agent_id ?? null : null
+    const computer = cameraChat && needsComputerTools(disabledContext, conversationPrompt,
+      req.segments.map(segment => segment.text).join('\n'), !!selectedComputer, cameraRequest)
     const textOnlyTurn = !workspaceMode || !!deps.chatTextOnly || Boolean(req.delegation && !deps.delegation!.referenceTicket(req.delegation))
     // Build Core instructions independently of the conversation for tool-free turns.
     const webEnabled = !replay && !req.delegation && !disabledContext.has('mcp-web') && !!(deps.webGrant || deps.modelApiWeb)
@@ -2127,7 +2147,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
       historyToolGrantId = randomUUID()
       historyMcpUrl = `${deps.historyMcpBaseUrl}&turn=${encodeURIComponent(historyToolGrantId)}`
       deps.historyTool!.register(historyToolGrantId, { userId, conversationId,
-        ...(mediaEnabled && { mediaPaths, cancelMedia, output: chatOutput }), ...(chatFilesEnabled ? { filesOnly: true, output: chatOutput, computer }
+        ...(mediaEnabled && { mediaPaths, cancelMedia, output: chatOutput }), ...(chatFilesEnabled ? { filesOnly: true, output: chatOutput, computer,
+          ...(computer && cameraRequest && { cameraRecord: { text: dispatchText, selected: selectedComputer } }) }
         : conv?.assistantMode === 'operator' ? { look: true, output: chatOutput } : {}) })
     }
     // Инструменты веб-превью (mcp__browser__*) — вне ветки `remote`: действия

@@ -5067,8 +5067,9 @@ describe('Studio routing on saved requests', () => {
   })
 
   describe('processing by the dispatcher', () => {
+    const HISTORY_MCP = 'http://local/mcp/history?k=test'
     const isDispatcher = (request: LlmRequest) => !!request.systemPrompt?.startsWith('You are the dispatcher of Sislexa')
-    const talk = async (choice: string | null) => {
+    const talk = async (choice: string | null, tool?: { register: ReturnType<typeof vi.fn>; unregister: ReturnType<typeof vi.fn> }) => {
       const db = await freshDb()
       const { id } = await db.chat.createConversation(U, 'Dispatcher')
       await db.chat.setConversationExecTarget(U, id, null, undefined, undefined, 'codex', 'gpt-6.2-astra')
@@ -5084,7 +5085,10 @@ describe('Studio routing on saved requests', () => {
         }
         return { cancel() {} }
       } }
-      const turns = createTurnManager({ db, claude: client, codex: client, rolesMode: true })
+      if (tool) await db.chat.setConversationAssistantMode(U, id, 'chat')
+      const turns = createTurnManager({ db, claude: client, codex: client, rolesMode: true,
+        ...(tool && { historyTool: tool, historyMcpBaseUrl: HISTORY_MCP,
+          chatFileStorage: { listSpaces: async () => [] } as never }) })
       const ask = async (text: string) => {
         const message = await db.chat.addMessage(U, id, 'u1', text, '10:00')
         await turns.start({ userId: U, conversationId: id, messageId: message.id, segments: [{ speakerId: 1, text }] })
@@ -5096,6 +5100,40 @@ describe('Studio routing on saved requests', () => {
       await db.chat.setConversationProcessing(U, id, 'dispatcher')
       return { db, id, sent, ask }
     }
+
+    it.each(['Запиши с камеры 5 секунд', 'Запиши короткое видео', 'Record a video'])('routes %s to a Chat worker with camera tools even when the dispatcher answers directly', async text => {
+      const tool = { register: vi.fn(), unregister: vi.fn() }
+      const { db, sent, ask } = await talk('{"path":"answer","history":"none","data":[],"reason":"нет камеры","answer":"Не могу"}', tool)
+      try {
+        const answer = await ask(text)
+        expect(answer.meta?.dispatch?.path).toBe('worker')
+        const worker = sent.at(-1)!
+        expect(worker.historyMcpUrl).toContain(HISTORY_MCP)
+        expect(worker.remote).toBeUndefined()
+        expect(worker.prompt + worker.systemPrompt).toContain('mcp__history__machine_camera_record')
+        expect(tool.register.mock.calls.at(-1)?.[1]).toMatchObject({ filesOnly: true, computer: true, cameraRecord: { text, selected: null } })
+      } finally { await db.close() }
+    })
+
+    it('retains the request for a computer name reply, then drops the recording grant', async () => {
+      const tool = { register: vi.fn(), unregister: vi.fn() }
+      const { db, id, sent, ask } = await talk('{"path":"answer","history":"none","data":[],"reason":"ответ","answer":"Ок"}', tool)
+      try {
+        await db.machines.createAgent(U, 'Mac')
+        await db.machines.createAgent(U, 'PC')
+        await db.chat.addMessage(U, id, 'u1', 'Запиши видео', '10:01')
+        await db.chat.addMessage(U, id, 'ai', 'На каком компьютере записать видео?', '10:02')
+        await ask('Mac')
+        expect(sent.at(-1)?.prompt).toContain('Запиши видео')
+        expect(tool.register.mock.calls.at(-1)?.[1].cameraRecord).toEqual({ text: 'Mac', selected: null })
+        await ask('Не записывай видео')
+        expect(tool.register.mock.calls.at(-1)?.[1].cameraRecord).toBeUndefined()
+        await db.chat.replaceConversationDisabledContext(U, id, ['instruction-computer'])
+        await ask('Запиши видео')
+        expect(tool.register.mock.calls.at(-1)?.[1].computer).toBe(false)
+        expect(tool.register.mock.calls.at(-1)?.[1].cameraRecord).toBeUndefined()
+      } finally { await db.close() }
+    })
 
     it('answers a simple request itself with one call', async () => {
       const { db, id, sent, ask } = await talk('{"path":"answer","history":"none","data":[],"reason":"счёт","answer":"4"}')

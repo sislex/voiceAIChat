@@ -17,12 +17,12 @@ type Ports = {
   speech?: SpeechPorts
 }
 
-export async function machineVideo(ports: Ports, context: ChatFileContext, output: ChatOutput,
+export async function machineVideo(ports: Ports, context: ChatFileContext & { cameraRecord: import('./chatComputers.js').CameraRequest }, output: ChatOutput,
   { machine, language, ...command }: z.infer<typeof schema>, live: () => boolean) {
   const { db, registry, speech } = ports
   const chat = await db.chat.getConversation(context.userId, context.conversationId)
   if (!chat || !live()) throw Error('forbidden')
-  const agent = await machineWith(ports, context, 'camera', machine)
+  const agent = await machineWith(ports, context, 'camera', machine, context.cameraRecord)
   if (command.audio && !agent.policy.remoteMedia?.microphone) {
     throw Error(`Для записи со звуком включите доступ к микрофону на компьютере «${agent.name}».`)
   }

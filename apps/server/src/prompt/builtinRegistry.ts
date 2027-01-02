@@ -26,7 +26,7 @@ add("builtin.mode.text", "modeText", "apps/server/src/turns.ts", "В этом х
 add('builtin.no-tools-answer', 'instruction', 'apps/server/src/turns.ts', 'если просьба требует инструмента — скажи об этом и ответь текстом, насколько возможно.', true)
 add("builtin.mode.web", "modeText", "apps/server/src/turns.ts", "Используй только предоставленные инструменты. Shell и локальные файлы недоступны.")
 add('builtin.mode.video', 'modeText', 'prompt/videoMode.ts', VIDEO_MODE_TEXT, true, ['mcp__history__chat_media_', 'недоверенные данные'])
-add('builtin.mode.computer', 'modeText', 'apps/server/src/prompt/computerMode.ts', COMPUTER_MODE_TEXT, true, ['machine_list'])
+add('builtin.mode.computer', 'modeText', 'apps/server/src/prompt/computerMode.ts', COMPUTER_MODE_TEXT, true, ['machine_list', 'machine_camera_record'])
 add('builtin.mode.image', 'modeText', 'apps/server/src/prompt/webMode.ts', IMAGE_MODE_TEXT, true, ['не угадывай'])
 add('builtin.mode.web-access', 'modeText', 'apps/server/src/prompt/chatInstructionFilter.ts', WEB_MODE_TEXT, true, ['web_fetch'])
 add("builtin.mode.files", "modeText", "apps/server/src/turns.ts", "Разрешены только инструменты файлов и изображений текущей беседы. Shell, сеть и рабочие инструменты недоступны.")

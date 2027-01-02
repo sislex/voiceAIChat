@@ -7,7 +7,7 @@ import { addMember } from '../test/seed.js'
 import type { MachinesService } from '../machines/service.js'
 import { historyTurnBroker, registerHistoryMcp } from './historyMcp.js'
 import { listComputers, machineWith } from './chatComputers.js'
-import { needsComputerTools } from '../prompt/computerMode.js'
+import { asksForCameraRecording, needsComputerTools } from '../prompt/computerMode.js'
 
 describe('Chat computers', () => {
   const close: Array<() => Promise<unknown>> = []
@@ -79,6 +79,16 @@ describe('Chat computers', () => {
     expect((await machineWith(ports, scope, 'camera', 'Пк')).id).toBe(second)
   })
 
+  it('requires an explicit request to record, independent of the Computer mode and history', () => {
+    for (const text of ['Сними видео на камеру компьютера', 'Запиши 10 секунд видео', 'Сними меня на камеру', 'Please record a video']) {
+      expect(asksForCameraRecording(text)).toBe(true)
+    }
+    for (const text of ['Посмотри в камеру', 'Что видит камера?', 'Не снимай видео', 'Как записать видео?', 'Сделай видео из фото',
+      'Сними видео с экрана', 'Сними фото на камеру', 'Запиши видеозвонок', 'Повтори «Запиши видео»', 'да']) {
+      expect(asksForCameraRecording(text)).toBe(false)
+    }
+  })
+
   it('only advertises device schemas on demand and processes all sequentially without losing selection', async () => {
     const { ports, scope, add, offline } = await setup()
     const a = await add('First'), b = await add('Offline'), c = await add('Last')
@@ -99,14 +109,33 @@ describe('Chat computers', () => {
       payload: { jsonrpc: '2.0', id: 1, method: name ? 'tools/call' : 'tools/list', params: name ? { name, arguments: args } : {} }
     })).json().result
     const start = (prompt: string) => historyTurnBroker.register('batch', {
-      ...scope, filesOnly: true, computer: needsComputerTools(new Set(), prompt),
+      ...scope, filesOnly: true, computer: needsComputerTools(new Set(), prompt), cameraRecord: asksForCameraRecording(prompt) ? { text: prompt, selected: null } : undefined,
       output: { files: [], generate: async () => Buffer.alloc(0) }
     })
     start('Сколько будет два плюс два?')
     expect(JSON.stringify(await call())).not.toContain('machine_')
     for (const text of ['Открой TextEdit и напечатай привет', 'Сделай снимок рабочего стола']) expect(needsComputerTools(new Set(), '', text)).toBe(true)
     expect(needsComputerTools(new Set(), 'да, продолжай', '', true)).toBe(true)
-    start('Посмотри через камеру на всех компьютерах')
+    for (const prompt of ['Посмотри через камеру', 'Не записывай видео', 'Как записать видео?', 'Сделай фото', 'Открой видео на компьютере']) {
+      start(prompt)
+      expect(JSON.stringify(await call())).not.toContain('machine_camera_record')
+    }
+    start('Запиши видео с камеры')
+    offline.add(c)
+    const record = (machine?: string) => call('machine_camera_record', { seconds: 2, machine })
+    expect(JSON.stringify(await record())).toContain('Спроси')
+    expect((await ports.db.chat.computerContext(scope.userId, scope.conversationId))?.computer_agent_id).toBeNull()
+    await call('machine_list', { machine: 'First' })
+    expect(JSON.stringify(await record())).toContain('Спроси')
+    expect(JSON.stringify(await record('First'))).toContain('Спроси')
+    expect(JSON.stringify(await record('*'))).toContain('Спроси')
+    start('Запиши видео с камеры на First')
+    await ports.db.machines.setAgentPolicy('alice', a, { remoteMedia: { camera: false, microphone: true, speaker: false } })
+    expect(JSON.stringify(await record('First'))).toContain('камере')
+    await ports.db.machines.setAgentPolicy('alice', a, { remoteMedia: { camera: true, microphone: false, speaker: false } })
+    expect(JSON.stringify(await record('First'))).toContain('микрофону')
+    expect(events).toEqual([])
+    offline.delete(c)
     const { tools } = await call()
     for (const name of ['machine_list', 'machine_look', 'machine_act', 'machine_listen', 'machine_say', 'machine_camera_record']) {
       expect(tools).toContainEqual(expect.objectContaining({ name, inputSchema: expect.objectContaining({
