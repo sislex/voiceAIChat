@@ -26,6 +26,7 @@ const results: Record<string, unknown> = {
   'media.play': { ok: true }, 'media.stop': { ok: true }
 }
 let override: object | undefined
+const clip = { mimeType: 'video/webm', data: image.data, durationMs: 1000, width: 640, height: 480 }
 
 beforeEach(async () => {
   override = undefined
@@ -42,7 +43,53 @@ beforeEach(async () => {
         t: 'media.result', requestId: frame.requestId, ...(override ?? { ok: true, result: results[frame.t] })
       } as import('@voicechat/shared').RemoteMediaResponse)
     }
-  })
+  }, undefined, undefined, undefined, undefined, { mediaRecordVideo: true })
+})
+
+it('checks camera and optional microphone, validates and journals binary video', async () => {
+  const video = (args = {}, user?: string) => action('recordVideo', { seconds: 1, ...args }, user)
+  await policy({ ...MEDIA_OFF, microphone: true })
+  expect((await video({ audio: false })).statusCode).toBe(403)
+  await policy({ ...MEDIA_OFF, camera: true })
+  expect((await video()).statusCode).toBe(403)
+  expect((await video({ audio: true })).statusCode).toBe(403)
+  expect((await video({ audio: false }, 'other')).statusCode).toBe(403)
+  expect(frames.some(frame => frame.requestId)).toBe(false)
+  override = { ok: true, result: clip }
+  const silent = await video({ audio: false })
+  expect(silent.headers['content-type']).toBe('video/webm')
+  expect(silent.rawPayload).toEqual(Buffer.from('sample'))
+  expect(frames.at(-1)).toMatchObject({ t: 'media.recordVideo', audio: false })
+  await policy(all)
+  for (const bad of [{ seconds: 31 }, { seconds: 0 }, { audio: 0 }, { maxWidth: 1281 }, { maxHeight: 721 }]) {
+    expect((await video(bad)).statusCode).toBe(400)
+  }
+  override = { ok: true, result: { ...clip, mimeType: 'video/mp4', warning: 'camera_unchanged_frames' } }
+  const response = await video({ seconds: 30 }, 'admin')
+  expect(response.headers['content-type']).toBe('video/mp4')
+  expect(frames.at(-1)).toMatchObject({ t: 'media.recordVideo', seconds: 30, audio: true })
+  override = { ok: true, result: image }
+  expect((await video()).statusCode).toBe(502)
+  const log = await h.db.machines.listMachineCommands(id)
+  expect(log).toContainEqual(expect.objectContaining({ command: 'media.recordVideo', userId: 'admin', exitCode: 0, outputExcerpt: 'camera_unchanged_frames' }))
+  expect(JSON.stringify(log)).not.toContain(image.data)
+})
+
+it('revokes pending video with sound and never dispatches video to legacy agents', async () => {
+  await policy(all)
+  h.agentRegistry.unregister(id)
+  const send = vi.fn()
+  const current = (await h.db.machines.machinePolicy(id))!.policy
+  h.agentRegistry.register(id, 'Test', { send, close() {} }, current, undefined, undefined, undefined, { mediaRecordVideo: true })
+  const pending = h.agentRegistry.remoteMedia(id, { t: 'media.recordVideo', seconds: 2 })
+  const rejected = expect(pending).rejects.toThrow('media_forbidden')
+  await policy({ ...all, microphone: false })
+  await rejected
+  h.agentRegistry.unregister(id)
+  h.agentRegistry.register(id, 'Test', { send, close() {} }, current)
+  send.mockClear()
+  expect((await action('recordVideo', { audio: false, seconds: 2 })).json().code).toBe('video_unsupported')
+  expect(send).not.toHaveBeenCalled()
 })
 
 it('requires explicit per-device grants and limits policy edits to owner and admin', async () => {

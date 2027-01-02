@@ -258,14 +258,19 @@ export class AgentRegistry {
   private readonly pendingMedia = new Map<string, {
     agentId: string
     command: RemoteMediaCommand['t']
+    audio?: boolean
     finish(result?: RemoteMediaResult, error?: string | MediaFailure): void
   }>()
 
   remoteMedia(agentId: string, command: RemoteMediaCommand): Promise<RemoteMediaResult> {
     const agent = this.online.get(agentId)
     if (!agent) return Promise.reject(new Error('agent_offline'))
-    if (!allowsRemoteMedia(agent.policy.remoteMedia, command.t)) {
+    const audio = command.t === 'media.recordVideo' ? command.audio : undefined
+    if (!allowsRemoteMedia(agent.policy.remoteMedia, command.t, audio)) {
       return Promise.reject(new Error('media_forbidden'))
+    }
+    if (command.t === 'media.recordVideo' && agent.capabilities?.mediaRecordVideo !== true) {
+      return Promise.reject(new Error('video_unsupported'))
     }
     const requestId = this.newId()
     return new Promise((resolve, reject) => {
@@ -276,7 +281,7 @@ export class AgentRegistry {
         else reject(error instanceof MediaFailure ? error : new Error(error ?? 'media_failed'))
       }
       const timer = setTimeout(() => finish(undefined, 'media_timeout'), 60_000)
-      this.pendingMedia.set(requestId, { agentId, command: command.t, finish })
+      this.pendingMedia.set(requestId, { agentId, command: command.t, audio, finish })
       try {
         agent.socket.send(JSON.stringify({ ...command, requestId }))
       } catch {
@@ -649,7 +654,7 @@ export class AgentRegistry {
       }
     }
     for (const p of this.pendingMedia.values()) {
-      if (p.agentId === agentId && !allowsRemoteMedia(policy.remoteMedia, p.command)) {
+      if (p.agentId === agentId && !allowsRemoteMedia(policy.remoteMedia, p.command, p.audio)) {
         p.finish(undefined, 'media_forbidden')
       }
     }

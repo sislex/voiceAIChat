@@ -34,7 +34,7 @@ RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 FROM runtime-base AS server-runtime
 # The knowledge base indexes module repositories with a shallow sparse git fetch.
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends git \
+  && apt-get install -y --no-install-recommends git ffmpeg \
   && rm -rf /var/lib/apt/lists/*
 ARG VC_APPLICATION_METADATA=null
 ARG VC_APPLICATION_VERSION

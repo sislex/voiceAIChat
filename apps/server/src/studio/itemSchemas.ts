@@ -4,6 +4,7 @@ import { mediaInputs } from '../agents/remoteMedia.js'
 import { screenInputs } from '../agents/remoteScreen.js'
 import { machineActInput } from '../mcp/machineAct.js'
 import { machineLookInput } from '../mcp/machineLook.js'
+import { machineVideoInput } from '../mcp/machineVideo.js'
 import { machineListenInput, machineSayInput } from '../mcp/machineSound.js'
 
 // Registration defaults for offline inspection. A turn's tools/list takes
@@ -33,6 +34,7 @@ const shapes: Record<string, z.ZodRawShape> = {
   chat_image_generate: { prompt: z.string().trim().min(1).max(8000), size: z.string().max(12).optional(), source: z.string().max(1200).optional() },
   machine_look: machineLookInput,
   machine_act: machineActInput,
+  machine_camera_record: machineVideoInput,
   machine_listen: machineListenInput,
   machine_say: machineSayInput,
   chat_files_list: { offset: z.number().int().min(0).default(0) },

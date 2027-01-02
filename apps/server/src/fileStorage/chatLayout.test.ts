@@ -9,7 +9,10 @@ import { StorageServiceError } from '../../../../packages/file-storage/src/error
 import { ChatLayout } from './chatLayout.js'
 import { chatFileTarget, readChatImageBytes, writeChatFile, listChatFiles, readChatFile, type ChatOutput } from './chatRead.js'
 import { createTurnManager } from '../turns.js'
-import { createHistoryTurnBroker } from '../mcp/historyMcp.js'
+import * as preview from '../mcp/videoPreview.js'
+import type { MachinesService } from '../machines/service.js'
+import type { SttClient, SttClientEvent } from '../stt/client.js'
+import { registerHistoryMcp, historyTurnBroker, createHistoryTurnBroker } from '../mcp/historyMcp.js'
 import sharp from 'sharp'
 
 let db: VoiceChatDb, raw: FileStorageService, layout: ChatLayout
@@ -35,6 +38,51 @@ beforeEach(async () => {
 afterEach(async () => { await db.close() })
 const write = (id: string, name = 'note.txt') => layout.write('owner', id, name, Buffer.from(id), { mimeType: 'text/plain' }, 'attached')
 const text = async (space: string, path: string) => Buffer.from((await layout.service.readFile('owner', space, path)).bytes).toString()
+
+it.each(['available', 'missing', 'failed', 'silent'])('attaches camera video and returns frames with STT %s', async mode => {
+  await db.identity.createUser('owner', '', 'admin')
+  const { id } = await db.chat.createConversation('owner', 'Camera')
+  conversations.set(id, { title: 'Camera' })
+  const agent = await db.machines.createAgent('owner', 'Laptop')
+  await db.machines.setAgentPolicy('owner', agent.id, { remoteMedia: { camera: true, microphone: true, speaker: false } })
+  const data = Buffer.from('original-video').toString('base64')
+  const remoteMedia = vi.fn(async () => ({ mimeType: 'video/webm', width: 320, height: 240, durationMs: 2000, data }))
+  const machines = { isOnline: () => true, capabilitiesOf: () => ({ mediaRecordVideo: true }), remoteMedia } as unknown as MachinesService
+  const frames = Array.from({ length: 7 }, (_, i) => Buffer.from([i]))
+  const decode = vi.spyOn(preview, 'videoPreview').mockImplementation(async (_, audio) =>
+    ({ frames, pcm: audio ? new Int16Array([42]) : undefined }))
+  const write = vi.fn()
+  const start = vi.fn((_, event: (e: SttClientEvent) => void) => ({
+    write, cancel: vi.fn(), end: () => {
+      if (mode === 'failed') throw Error('private')
+      event({ t: 'final', text: 'Привет' } as SttClientEvent)
+      event({ t: 'completed' } as SttClientEvent)
+    }
+  }))
+  const app = Fastify()
+  registerHistoryMcp(app, { db, machines, storage: layout.service, secret: 'secret',
+    speech: mode === 'missing' ? undefined : { stt: () => ({ start }) as unknown as SttClient, transcribeTimeoutMs: 50 } })
+  const output: ChatOutput = { files: [], generate: vi.fn() }
+  historyTurnBroker.register(id, { userId: 'owner', conversationId: id, filesOnly: true, output })
+  try {
+    const response = await app.inject({
+      method: 'POST', url: '/mcp/history?k=secret&turn=' + id,
+      headers: { accept: 'application/json, text/event-stream' },
+      payload: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: {
+        name: 'machine_camera_record', arguments: { seconds: 2, ...(mode === 'silent' ? { audio: false } : {}) }
+      } }
+    })
+    const { content } = response.json().result
+    expect(content[0].text).toContain(mode === 'available' ? 'Привет' : mode === 'silent' ? 'без звука' : 'Распознавание речи недоступно')
+    expect(content.slice(1)).toEqual(frames.slice(0, 6).map(frame => ({ type: 'image', mimeType: 'image/jpeg', data: frame.toString('base64') })))
+    expect(response.body).not.toContain(data)
+    if (mode === 'available') expect(write).toHaveBeenCalledWith(new Int16Array([42]))
+    if (mode === 'silent') expect(start).not.toHaveBeenCalled()
+    expect(output.files).toMatchObject([{ name: 'camera.webm', mimeType: 'video/webm', origin: 'generated' }])
+    expect(await text('conversation:' + id, 'artifacts/camera.webm')).toBe('original-video')
+    expect(await db.machines.listMachineCommands(agent.id)).toMatchObject([{ source: 'chat', conversationId: id, command: 'media.recordVideo', exitCode: 0 }])
+  } finally { decode.mockRestore(); historyTurnBroker.unregister(id); await app.close() }
+})
 
 it('preserves incoming uploads and generated output in the same conversation listing', async () => {
   const space = 'conversation:a'
