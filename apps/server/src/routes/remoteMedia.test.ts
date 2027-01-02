@@ -75,6 +75,20 @@ it('checks camera and optional microphone, validates and journals binary video',
   expect(JSON.stringify(log)).not.toContain(image.data)
 })
 
+it('journals only the field and issue code for an MP4 result with codec parameters', async () => {
+  await policy(all)
+  const mimeType = 'video/mp4;codecs="avc1.640028,mp4a.40.2"'
+  override = { ok: true, result: { ...clip, mimeType } }
+  const response = await action('recordVideo', { seconds: 1 })
+  expect(response.statusCode).toBe(502)
+  expect(response.json()).toEqual({ error: 'media_failed', code: 'media_failed' })
+  const log = await h.db.machines.listMachineCommands(id)
+  expect(log.find(row => row.command === 'media.recordVideo')?.error)
+    .toBe('media_failed field=mimeType issue=invalid_value')
+  expect(JSON.stringify(log)).not.toContain('avc1')
+  expect(JSON.stringify(log)).not.toContain(clip.data)
+})
+
 it('revokes pending video with sound and never dispatches video to legacy agents', async () => {
   await policy(all)
   h.agentRegistry.unregister(id)

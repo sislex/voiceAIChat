@@ -59,6 +59,7 @@ export async function executeMedia(db: VoiceChatDb, registry: MachinesService, a
   id: string, method: RemoteMediaMethod, body: unknown): Promise<RemoteMediaResult> {
   const started = Date.now()
   let error: string | null = null
+  let validationError: string | undefined
   let warning: string | undefined
   try {
     const policy = await mediaPolicy(db, actor, id)
@@ -72,7 +73,12 @@ export async function executeMedia(db: VoiceChatDb, registry: MachinesService, a
       if (registry.capabilitiesOf(id)?.mediaRecordVideo !== true) throw new Error('video_unsupported')
     }
     const result = outputs[method].safeParse(await registry.remoteMedia(id, command))
-    if (!result.success) throw new Error('media_failed')
+    if (!result.success) {
+      // Output paths contain fixed schema keys and array indices. Messages may include private values.
+      const issue = result.error.issues[0]
+      validationError = `media_failed field=${issue.path.join('.') || 'result'} issue=${issue.code}`
+      throw new Error('media_failed')
+    }
     if ('warning' in result.data) warning = result.data.warning
     return result.data
   } catch (e) {
@@ -84,6 +90,6 @@ export async function executeMedia(db: VoiceChatDb, registry: MachinesService, a
     }
     throw new Error(error)
   } finally {
-    await auditMachineAction(db, actor, id, method, started, error, warning)
+    await auditMachineAction(db, actor, id, method, started, validationError ?? error, warning)
   }
 }
