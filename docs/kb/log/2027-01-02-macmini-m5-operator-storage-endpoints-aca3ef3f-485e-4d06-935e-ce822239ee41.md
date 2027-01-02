@@ -14,7 +14,8 @@ agent verifies the Compose diff and the running Core and Caddy environments.
 
 ## Verification
 
-Operator MCP tests cover refusal, access and one-time approval. Run
+Operator MCP and REST tests cover refusal, access and one-time approval.
+The REST suite also covers missing conversations and code recovery. Run
 `python3 -B scripts/operator/test_prod_ops.py` for both directions,
 configuration drift, local startup failure and rollback with a fake Docker CLI.
 

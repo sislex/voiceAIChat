@@ -26,7 +26,7 @@ export function registerOperatorApi(app: FastifyInstance, deps: OperatorDeps): v
     const collector = { registerTool(name: string, config: { description?: string; inputSchema?: Record<string, z.ZodTypeAny> }, handler: Tool['handler']) {
       tools.set(name, { description: config.description ?? '', inputSchema: config.inputSchema ?? {}, handler })
     } } as unknown as McpServer
-    // API calls normally skip confirmation. Machine media changes always require owner consent.
+    // API calls normally skip confirmation. Machine media and production storage changes always require owner consent.
     registerOperatorTools(collector, deps, { userId, projectId, conversationId, confirmations: false })
     return tools
   }

@@ -294,6 +294,7 @@ export function operatorGuard(deps: OperatorDeps, actor: { userId: string; proje
       }
       const storageSwitch = tool === 'prod_storage_switch'
       if (storageSwitch) {
+        if (!actor.conversationId) return reply({ error: 'operator_conversation_required' }, true)
         const user = await deps.db.identity.getUser(actor.userId)
         if (user?.role !== 'admin' || user.blocked || !await deps.db.projects.isProjectOwner(actor.userId, actor.projectId))
           return reply({ error: 'project_owner_required' }, true)

@@ -60,6 +60,28 @@ describe('operator machine tools over the REST transport', () => {
     expect((await call('operator_machine_exec', { command: '' })).statusCode).toBe(400)
   })
 
+  it('requires the project owner to approve the storage target in an operator conversation over REST', async () => {
+    const tool = 'prod_storage_switch'
+    const args = { target: 'm6' }
+    const change = async (extra = {}) => (await call(tool, { ...args, ...extra }, { conversationId })).json().result
+    const say = (text: string) => db.chat.addMessage('root', conversationId, 'u1', text, '10:00')
+    expect((await call(tool, args, { conversationId }, 'bob')).statusCode).toBe(403)
+    expect((await call(tool, args)).json().result.error).toBe('operator_conversation_required')
+    expect((await call(tool, { target: 'other' }, { conversationId })).statusCode).toBe(400)
+    await say('Переключи хранилище на m6')
+    const { summary, confirmationCode } = await change()
+    expect(confirmationCode).toBeTruthy()
+    await say('нет')
+    expect(await change({ confirmationCode })).toMatchObject({ awaiting_user: true })
+    await say('Подтверждаю: ' + summary)
+    expect(await change()).toMatchObject({ confirmationCode, awaiting_user: false })
+    expect(exec).not.toHaveBeenCalled()
+    exec.mockResolvedValueOnce({ exitCode: 0, timedOut: false, output: '{"verified":true,"target":"m6"}' })
+    expect(await change({ confirmationCode })).toMatchObject({ verified: true, target: 'm6' })
+    expect(await change({ confirmationCode })).toMatchObject({ confirmation_required: true })
+    expect(exec).toHaveBeenCalledTimes(1)
+  })
+
   it('requires operator access, a conversation, a complete policy and personal ownership', async () => {
     const tool = 'operator_machine_media'
     const args = { agentId: own, camera: true, microphone: false, speaker: false }
