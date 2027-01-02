@@ -1345,7 +1345,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
       otherModes = conv?.sharedModeId ? [] : modes.filter(mode => !mode.archived && mode.id !== SISLEXA_OPERATOR_MODE_ID && mode.assistantMode !== 'operator'
         && mode.assistantMode === (conv?.assistantMode ?? 'workspace') && sharedModeAvailable(mode, viewer))
       return variables.mask({
-        request: dispatchText, recent: before.slice(-4), messages: before.length, attachments: req.attachments?.length ?? 0, limits: userLimits(before),
+        make: conv?.assistantKind === 'make', request: dispatchText, recent: before.slice(-4), messages: before.length, attachments: req.attachments?.length ?? 0, limits: userLimits(before),
         style: ownWishes,
         mode: turnSharedMode ? { name: turnSharedMode.name, capabilities: dispatchCapabilitiesOf } : undefined, modePinned: !!conv?.sharedModeId,
         modes: otherModes.map(({ id, name, description, capabilities }) => ({ id, name, description, capabilities }))
@@ -3188,6 +3188,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
           onSpend: spent => { addSpend(usage, spent); common.onSpend({ ...usage }) },
           mode: dispatcher && dispatchCapabilitiesOf ? { capabilities: dispatchCapabilitiesOf, dispatcher, allowed: usable } : undefined, ...more })
         const hints: string[] = []
+        if (makeChat && dispatched && choice?.format === 'code_change') {
+          hints.push('Если пользователь сообщает о неверной работе страницы или данных проекта беседы, исправь дефект и проверь результат. Соблюдай ограничения пользователя. На вопрос о смысле или назначении, просьбу лишь объяснить, проверить без правок или составить план отвечай без изменений.')
+        }
         let pageTool: StageToolHandle | undefined
         if (planBrowser) {
           pageTool = tool('check', pageCheckStage(openPage && variables.mask(openPage), variables.mask(limits)),

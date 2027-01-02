@@ -2396,7 +2396,8 @@ describe('turns: MCP-инструменты базы знаний и режим�
             : system.includes('описываешь снимки экрана') ? '{"clear":true,"text":"Кнопка «Новый чат»"}'
             : system.includes('можно ли выполнить просьбу') ? answers.gate
             : req.prompt.includes('Выбери, что нужно посмотреть') ? '{"files":["src/a.ts"],"patterns":["a"]}'
-            : req.prompt.includes('Назови все места') ? '{"summary":"a","places":[{"path":"src/a.ts","from":1,"to":2}],"texts":[]}'
+            : system.startsWith('Ты отвечаешь на вопрос пользователя о коде') ? 'Описание поля.'
+            : req.prompt.includes('Назови места,') || req.prompt.includes('Назови все места') ? '{"summary":"a","places":[{"path":"src/a.ts","from":1,"to":2}],"texts":[]}'
             : req.prompt.includes('строгий рецензент') ? 'ГОТОВО'
             : '@@@ src/a.ts\n<<<<<<< НАЙТИ\nx\n=======\ny\n>>>>>>>\nИТОГ: Кнопка синяя.\nСТРАНИЦА: нет', usage)
         })()
@@ -2422,6 +2423,52 @@ describe('turns: MCP-инструменты базы знаний и режим�
     }
     const change = '{"kind":"change","stand":2,"context":"","check":false,"same":false}'
     afterEach(() => { vi.unstubAllGlobals() })
+
+    const explanation = JSON.stringify({ path: 'worker', history: 'none', data: ['project_code'], format: 'explanation' })
+
+    it.each([
+      'На странице доставки не работает выбор даты',
+      'Кнопка оплаты не нажимается',
+      'После сохранения пропадают строки каталога',
+      'В таблице дублируются записи',
+      'Фильтр сбрасывается при переходе назад',
+      'В карточке заказа неверная сумма'
+    ])('routes a Make defect to the editor despite an explanation choice: %s', async text => {
+      const run = await make({ gate: change, dispatch: explanation })
+      await run.db.chat.setConversationProcessing(U, run.conv.id, 'dispatcher')
+      await run.ask(text)
+      expect(run.code.mock.calls.map(call => call[2].op)).toContain('apply')
+    })
+
+    it.each([
+      'Что означает поле доставки?',
+      'Для чего нужна кнопка оплаты',
+      'Только объясни, почему пропадают строки каталога',
+      'В таблице дублируются записи. Проверь без правок',
+      'Фильтр сбрасывается. Составь план исправления',
+      'В карточке заказа неверная сумма. Ничего не меняй',
+      'Как работает фильтр, если страница не открывается?'
+    ])('keeps a Make question out of the editor: %s', async text => {
+      const run = await make({ gate: change, dispatch: explanation })
+      await run.db.chat.setConversationProcessing(U, run.conv.id, 'dispatcher')
+      expect((await run.ask(text)).text).toBe('Описание поля.')
+      expect(run.code.mock.calls.map(call => call[2].op)).not.toContain('apply')
+    })
+
+    it('keeps Make tools available for a defect in a rehearsed workshop', async () => {
+      const run = await make({ gate: change, dispatch: explanation })
+      await run.db.chat.setConversationProcessing(U, run.conv.id, 'dispatcher')
+      await run.db.chat.setConversationAssistantMode(U, run.conv.id, 'make', null)
+      const sandbox = await LabEffects.create(run.conv.id, true, false)
+      sandbox.workshop = true
+      try {
+        await run.ask('В таблице дублируются записи', { labRun: true })
+        expect(run.main[0]?.makeMcpUrl).toBeTruthy()
+        expect(run.main[0]?.readOnlyRemote).toBe(false)
+        expect(run.main[0]?.prompt).toContain('исправь дефект')
+        expect(run.code).not.toHaveBeenCalled()
+      } finally { await sandbox.close(0, async () => {}) }
+    })
 
     it('repeats the change in a laboratory copy under the number of the original stand', async () => {
       const run = await make({ gate: change.replace('"stand":2', '"stand":6') }, { directCodeChange: false })
