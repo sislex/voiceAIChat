@@ -19,7 +19,7 @@ const input = z.union([
 const confirm = 'Отправить этот запрос один раз'
 const invalid = 'Проверьте параметры web_request. Для дочитывания передавайте только responseId, offset и limit.'
 const missing = 'Ключи и учётные данные разрешены только из сообщения пользователя.'
-const sensitive = /authorization|(^|[-_])auth($|[-_])|cookie|token|key|secret|password|passwd|signature|session|credential|^sig$/i
+const sensitive = /authorization|(^|[-_])auth($|[-_])|cookie|token|key|secret|password|passwd|signature|session|credential|^sig$|^x-auth|^bearer$|^access[-_]?code$/i
 const forbidden = /^(host|connection|transfer-encoding|content-length|upgrade|proxy-.*|.*method[-_]override|x-http-method|x-method)$/i
 const digest = (text: string) => createHash('sha256').update(text).digest('hex')
 
@@ -31,8 +31,9 @@ function supplied(text: string, value: string) {
 
 function previewFor(text: string, address: string, headers: Record<string, string>, body?: string) {
   const mask = (name: string, value: string) => {
-    if (!sensitive.test(name) && !/^(Bearer|Basic|Token) +/i.test(value)) return value
-    const secret = value.replace(/^(Bearer|Basic|Token) +/i, '')
+    const scheme = /^\s*(Bearer|Basic|Token)\s+/i
+    if (!sensitive.test(name) && !scheme.test(value)) return value
+    const secret = value.replace(scheme, '').trim()
     if (!supplied(text, secret)) throw Error('Missing credential')
     return '***'
   }
@@ -40,23 +41,31 @@ function previewFor(text: string, address: string, headers: Record<string, strin
   // Preserve the exact encoding and ordering of non-secret fields.
   const redactParams = (raw: string) => raw.split('&').map(pair => {
     const [field] = new URLSearchParams(pair)
-    if (!field || !sensitive.test(field[0])) return pair
-    return pair.split('=')[0] + '=' + mask(...field)
+    if (!field || mask(...field) === field[1]) return pair
+    return pair.split('=')[0] + '=***'
   }).join('&')
   const url = address.replace(/\?(.+)$/, (_, query) => '?' + redactParams(query))
   if (body) {
     try {
-      let changed = false
-      const data = JSON.parse(body, (name, value) => {
-        if (!sensitive.test(name)) return value
-        if (typeof value !== 'string') throw Error('Invalid credential')
-        changed = true
-        return mask(name, value)
+      const raw = body
+      JSON.parse(raw)
+      // Scan string tokens only after validation. Re-serializing parsed objects would
+      // hide duplicate fields and round large numbers in the consent preview.
+      let field = ''
+      body = body.replace(/"(?:[^"\\]|\\.)*"(\s*:\s*)?/g, (token, colon, index) => {
+        if (colon) {
+          field = JSON.parse(token.slice(0, -colon.length))
+          if (sensitive.test(field) && raw[index + token.length] !== '"') throw Error('Invalid credential')
+          return token
+        }
+        const value: string = JSON.parse(token)
+        const masked = mask(field, value)
+        field = ''
+        return masked === value ? token : '"***"'
       })
-      if (changed) body = JSON.stringify(data)
     } catch (error) {
-      if (!(error instanceof SyntaxError)) throw error
-      body = redactParams(body)
+      if (!(error instanceof SyntaxError) || /^\s*[\[{]/.test(body)) throw error
+      body = mask('', body) === body ? redactParams(body) : '***'
     }
   }
   return { url, headers: masked, body: body ?? null }

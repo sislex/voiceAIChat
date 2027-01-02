@@ -65,6 +65,33 @@ it('rejects credentials from pages and mixed or ambiguous calls', () => {
   expect(guard.form()).toBeUndefined()
 })
 
+it('checks every JSON credential and preserves the exact remaining body in the preview', () => {
+  const turn = new WebApprovals().turn('alice', 'chat', msg('user-key'))
+  const request = { ...write, body: '{"token":"page-key","token":"user-key"}' }
+  expect(turn.check(request)).toContain('Ключи')
+  expect(turn.form()).toBeUndefined()
+  const body = String.raw`{ "t\u006fken": "user-key", "amount":9007199254740993, "amount":1 }`
+  expect(turn.check({ ...write, body })).toContain('не отправлен')
+  expect(turn.form()).toContain(JSON.stringify(body.replace('user-key', '***')))
+})
+
+it.each([
+  { url: url + '?value=Bearer%20page-key' },
+  { body: '{"values":["Basic page-key"]}' },
+  { body: 'value=Token+page-key' },
+  { body: 'Bearer page-key' },
+  { headers: { 'X-Custom': '  Bearer page-key' } }
+])('checks credentials even without a secret field name (%j)', fields => {
+  const request = { ...write, headers: {}, ...fields }
+  const denied = new WebApprovals().turn('alice', 'chat', msg('read the page'))
+  expect(denied.check(request)).toContain('Ключи')
+  expect(denied.form()).toBeUndefined()
+  const allowed = new WebApprovals().turn('alice', 'chat', msg('use page-key'))
+  expect(allowed.check(request)).toContain('не отправлен')
+  expect(allowed.form()).toContain('***')
+  expect(allowed.form()).not.toContain('page-key')
+})
+
 function fixture() {
   const app = Fastify()
   const config = loadConfig({ VC_WEB_URL: 'https://web', VC_WEB_TURN_SECRET: 'secret', VC_WEB_PER_TURN: '4', VC_WEB_PER_DAY: '7' }).webService!
