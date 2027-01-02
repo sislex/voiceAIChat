@@ -1368,6 +1368,14 @@ export class ChatRepo extends BaseRepo {
     return rows.map(row => ({ text: row.text, attachments: parseAttachments(row.attachments) }))
   }
 
+  async userMessageTexts(userId: string, conversationId: string): Promise<string[]> {
+    const rows = await this.sql.all<{ text: string }>(`
+      SELECT m.text FROM messages m JOIN conversations c ON c.id = m.conversation_id
+      WHERE c.user_id = ? AND m.conversation_id = ? AND m.state = 'published' AND m.role LIKE 'u%'`,
+      [userId, conversationId])
+    return rows.map(row => row.text)
+  }
+
   async snapshotHistory(userId: string, conversationId: string) {
     const rows = await this.sql.all<{ id: string; role: string; text: string }>(`
       SELECT m.id, m.role, m.text FROM messages m JOIN conversations c ON c.id = m.conversation_id
