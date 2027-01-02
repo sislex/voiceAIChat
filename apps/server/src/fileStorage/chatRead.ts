@@ -213,8 +213,8 @@ export async function writeChatFile(ports: Ports, context: ChatFileContext,
       if (!input.source || input.prompt || input.size || !Object.keys(input.transform).length) throw Error('Use source and transform only.')
       const { crop, rotate, width, height, format = 'png' } = input.transform
       const original = await originalImage(ports, context, input.source, crop)
-      const { image } = original
-      if (rotate) image.rotate(rotate)
+      // sharp reorders rotate, extract and resize inside one pipeline; a rotation starts from finished pixels.
+      const image = rotate ? sharp(await original.image.png().toBuffer()).rotate(rotate) : original.image
       if (width || height) {
         const { width: w, height: h } = crop ?? original
         const ratio = rotate === 90 || rotate === 270 ? h / w : w / h
