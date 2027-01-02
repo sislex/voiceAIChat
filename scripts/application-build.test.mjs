@@ -126,10 +126,14 @@ test('Kanban Compose service consumes an owner image instead of building Core so
 })
 
 
-test('Core packages both launcher sources unchanged', () => {
+test('Core packages ffmpeg, its runtime check and both launcher sources', () => {
   const output = mkdtempSync(join(tmpdir(), 'core-launcher-'))
   try {
     createApplicationBuildContext('core', output, { commit: 'a'.repeat(40) })
+    const dockerfile = readFileSync(join(output, 'Dockerfile'), 'utf8')
+    assert.match(dockerfile, /apt-get install -y --no-install-recommends .*ffmpeg && rm -rf \/var\/lib\/apt\/lists\/\*/)
+    assert.match(dockerfile, /RUN sh apps\/server\/check-ffmpeg\.sh/)
+    assert.ok(existsSync(join(output, 'apps/server/check-ffmpeg.sh')))
     for (const name of ['release-train-launcher.sh', 'sync-release-launcher.py']) {
       const path = join('scripts/operator', name)
       assert.deepEqual(readFileSync(join(output, path)), readFileSync(new URL('../' + path, import.meta.url)))

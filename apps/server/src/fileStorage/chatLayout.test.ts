@@ -39,7 +39,7 @@ afterEach(async () => { await db.close() })
 const write = (id: string, name = 'note.txt') => layout.write('owner', id, name, Buffer.from(id), { mimeType: 'text/plain' }, 'attached')
 const text = async (space: string, path: string) => Buffer.from((await layout.service.readFile('owner', space, path)).bytes).toString()
 
-it.each(['available', 'missing', 'failed', 'silent'])('attaches camera video and returns frames with STT %s', async mode => {
+it.each(['available', 'missing', 'failed', 'silent', 'no-ffmpeg'])('attaches camera video and returns frames with STT %s', async mode => {
   await db.identity.createUser('owner', '', 'admin')
   const { id } = await db.chat.createConversation('owner', 'Camera')
   conversations.set(id, { title: 'Camera' })
@@ -51,6 +51,11 @@ it.each(['available', 'missing', 'failed', 'silent'])('attaches camera video and
   const frames = Array.from({ length: 7 }, (_, i) => Buffer.from([i]))
   const decode = vi.spyOn(preview, 'videoPreview').mockImplementation(async (_, audio) =>
     ({ frames, pcm: audio ? new Int16Array([42]) : undefined }))
+  if (mode === 'no-ffmpeg') {
+    decode.mockRestore()
+    vi.stubEnv('PATH', '')
+  }
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {})
   const write = vi.fn()
   const start = vi.fn((_, event: (e: SttClientEvent) => void) => ({
     write, cancel: vi.fn(), end: () => {
@@ -74,14 +79,26 @@ it.each(['available', 'missing', 'failed', 'silent'])('attaches camera video and
     })
     const { content } = response.json().result
     expect(content[0].text).toContain(mode === 'available' ? 'Привет' : mode === 'silent' ? 'без звука' : 'Распознавание речи недоступно')
-    expect(content.slice(1)).toEqual(frames.slice(0, 6).map(frame => ({ type: 'image', mimeType: 'image/jpeg', data: frame.toString('base64') })))
+    if (mode === 'no-ffmpeg') {
+      expect(content).toHaveLength(1)
+      expect(content[0].text).toContain('кадры недоступны: на сервере нет ffmpeg')
+      expect(log).toHaveBeenCalledTimes(1)
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('ffmpeg'))
+      expect(start).not.toHaveBeenCalled()
+    } else expect(content.slice(1)).toEqual(frames.slice(0, 6).map(frame => ({ type: 'image', mimeType: 'image/jpeg', data: frame.toString('base64') })))
     expect(response.body).not.toContain(data)
     if (mode === 'available') expect(write).toHaveBeenCalledWith(new Int16Array([42]))
     if (mode === 'silent') expect(start).not.toHaveBeenCalled()
     expect(output.files).toMatchObject([{ name: 'camera.webm', mimeType: 'video/webm', origin: 'generated' }])
     expect(await text('conversation:' + id, 'artifacts/camera.webm')).toBe('original-video')
     expect(await db.machines.listMachineCommands(agent.id)).toMatchObject([{ source: 'chat', conversationId: id, command: 'media.recordVideo', exitCode: 0 }])
-  } finally { decode.mockRestore(); historyTurnBroker.unregister(id); await app.close() }
+  } finally {
+    vi.unstubAllEnvs()
+    log.mockRestore()
+    decode.mockRestore()
+    historyTurnBroker.unregister(id)
+    await app.close()
+  }
 })
 
 it('preserves incoming uploads and generated output in the same conversation listing', async () => {

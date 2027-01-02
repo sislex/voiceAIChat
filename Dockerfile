@@ -36,6 +36,7 @@ FROM runtime-base AS server-runtime
 RUN apt-get update \
   && apt-get install -y --no-install-recommends git ffmpeg \
   && rm -rf /var/lib/apt/lists/*
+RUN sh apps/server/check-ffmpeg.sh
 ARG VC_APPLICATION_METADATA=null
 ARG VC_APPLICATION_VERSION
 ARG VC_APPLICATION_API_VERSION

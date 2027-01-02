@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "apt": [
+    "ca-certificates",
+    "ffmpeg"
+  ],
+  "runtime": [
+    "RUN sh apps/server/check-ffmpeg.sh"
+  ]
+}
