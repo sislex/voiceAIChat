@@ -59,6 +59,26 @@ it('delivers the registry outcome unchanged in the initial feed and subscription
   })
 })
 
+it('exposes only SA-57 failure fields over REST and WS and clears them on retry', async () => {
+  const id = await machine('Rate limited')
+  const lastFailure = { code: 'sha256_mismatch', stage: 'checksum', at: 1700000001234 } as const
+  const diagnostics = { code: 'rate_limited', nextRetryAt: 1700003600000, lastFailure }
+  const wireFailure = { ...lastFailure, path: '/private/file' }
+  await withFeed(async frames => {
+    await harness.agentRegistry.handleMessage(id, {
+      t: 'agent.updateResult', status: 'failed', message: 'rate_limited', ...diagnostics, lastFailure: wireFailure
+    })
+    const expected = { status: 'failed', message: 'rate_limited', at: expect.any(Number), ...diagnostics }
+    await vi.waitFor(() => expect(frames.at(-1)?.find(a => a.id === id)?.updateStatus).toEqual(expected))
+    const list = await harness.inj({ method: 'GET', url: '/api/agents' })
+    expect(list.json().find((a: Row) => a.id === id).updateStatus).toEqual(expected)
+    const poll = async () => (await harness.inj({ method: 'GET', url: `/api/agents/${id}/update` })).json().updateStatus
+    expect(await poll()).toEqual(expected)
+    harness.agentRegistry.requestUpdate(id, '0.36.1', 'a'.repeat(64))
+    expect(await poll()).toEqual({ status: 'updating', message: '', phases: [], targetVersion: '0.36.1', at: expect.any(Number) })
+  })
+})
+
 // @testCase TC-2
 it('omits updateStatus from serialized initial and subsequent rows without a result', async () => {
   const id = await machine('No result')

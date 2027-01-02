@@ -14,8 +14,9 @@ import type { EnvironmentLinkInput } from '../db/repos/environments.js'
 
 import { randomUUID } from 'node:crypto'
 import { sanitizeVpnObservation, type VpnAgentRequest, type VpnObservation } from '@sislexa/agent-contracts'
+import { UPDATE_FAILURE_CODES, UPDATE_FAILURE_STAGES, type AgentToServer, type AgentUpdateResult } from '@voicechat/shared'
 import { AGENT_UPDATE_PHASES, type AgentUpdateProgress, type AgentUpdateStatus, DEV_PROCESS_RESPONSE_TYPES, type DevProcessMethod, type DevProcessResponseMessage, type DevProcessRpc } from '@voicechat/shared'
-import { compareVersions, evaluateAgentCommand, isToolAllowed, requiredVersion, AGENT_VERSION, type AgentHttpRequest, type AgentHttpResponse, type AgentImageHost, type AgentTelemetry, type AgentToServer, type FsResult, type GitAccessRequest, type GitAccessResult, type MachineCommandRecord, type MachineCommandSource } from '@sislexa/agent-contracts'
+import { compareVersions, evaluateAgentCommand, isToolAllowed, requiredVersion, AGENT_VERSION, type AgentHttpRequest, type AgentHttpResponse, type AgentImageHost, type AgentTelemetry, type FsResult, type GitAccessRequest, type GitAccessResult, type MachineCommandRecord, type MachineCommandSource } from '@sislexa/agent-contracts'
 
 /** Минимальный интерфейс сокета агента (реальный ws.WebSocket ему соответствует). */
 export interface AgentSocket {
@@ -189,6 +190,27 @@ export const TUNNEL_RELAY_LOW_WATER_MARK = 2 * 1024 * 1024
 const TUNNEL_RELAY_POLL_MS = 25
 
 export type { AgentUpdateStatus } from '@voicechat/shared'
+
+const updateResultCodes = new Set<string>([
+  ...UPDATE_FAILURE_CODES, 'rate_limited', 'not_available_in_portable',
+  'embedded', 'exec_running', 'git_running', 'terminal_open'
+])
+
+function validTimestamp(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= 8.64e15
+}
+
+function updateDiagnostics({ code, count, lastFailure, nextRetryAt }: AgentUpdateResult) {
+  const fields: Pick<AgentUpdateStatus, 'code' | 'count' | 'lastFailure' | 'nextRetryAt'> = {}
+  if (code && updateResultCodes.has(code)) fields.code = code
+  if (count !== undefined && Number.isSafeInteger(count) && count >= 0) fields.count = count
+  if (lastFailure && UPDATE_FAILURE_CODES.includes(lastFailure.code) &&
+      UPDATE_FAILURE_STAGES.includes(lastFailure.stage) && validTimestamp(lastFailure.at)) {
+    fields.lastFailure = { code: lastFailure.code, stage: lastFailure.stage, at: lastFailure.at }
+  }
+  if (validTimestamp(nextRetryAt)) fields.nextRetryAt = nextRetryAt
+  return fields
+}
 
 /** Кто и откуда запустил команду — попадает в журнал команд машины. */
 export interface ExecMeta { sensitive?: boolean; source: MachineCommandSource; userId?: string; conversationId?: string | null }
@@ -1361,7 +1383,9 @@ export class AgentRegistry {
       const detail = typeof msg.message === 'string' ? msg.message.slice(0, 2000) : ''
       const message = detail || (attempt?.status !== 'updating' ? attempt?.message : undefined) || ''
       this.updateStatuses.set(agentId, {
-        ...attempt, status, message, at: Date.now(),
+        ...(progress ? attempt : attempt && { targetVersion: attempt.targetVersion, phases }),
+        ...(!progress && (status === 'failed' || status === 'rolled_back') ? updateDiagnostics(msg) : {}),
+        status, message, at: Date.now(),
         ...(phase && phases ? { phases: [...new Set([...phases, phase])] } : {})
       })
       this.emitChange()
