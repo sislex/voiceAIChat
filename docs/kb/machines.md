@@ -1672,3 +1672,10 @@ APK bundle replacement is intentionally suppressed.
 The `read` machine tool resolves attachments of the current turn first (by upload id, printed path
 such as `storage:<space>/<path>`, or file name), the same way `image` does; such a file lives in file
 storage and has no machine cwd.
+
+## Command queue in model tools
+
+`mcp/commandQueue.ts` sends tests, type checks, builds and benchmarks of a `bash` call to the queue of an agent with
+the `commandQueue` capability; other agents run them directly. The call stays open until the job ends or its timeout
+passes, because every early answer costs the model a whole turn; `queue_status` waits up to 60 seconds. Stopping the
+turn or cancelling the run cancels the job. The queue keeps commands on disk, so a turn with secret variables never uses it.

@@ -277,6 +277,32 @@ export class AgentRegistry {
     })
   }
   private readonly pendingGitAccess = new Map<string, PendingGitAccess>()
+  private readonly pendingQueue = new Map<string, {
+    agentId: string
+    finish(result?: unknown, error?: string): void
+  }>()
+
+  async queue(agentId: string, context: import('@sislexa/agent-contracts').QueueContext, action: import('@sislexa/agent-contracts').QueueAction): Promise<unknown> {
+    const agent = this.online.get(agentId)
+    if (!agent?.capabilities?.commandQueue) throw new Error('Command queue unavailable')
+    const requestId = randomUUID()
+    return new Promise((resolve, reject) => {
+      const finish = (result?: unknown, error?: string) => {
+        clearTimeout(timer)
+        this.pendingQueue.delete(requestId)
+        if (error || result === undefined) reject(new Error(error || 'Unknown queue result'))
+        else resolve(result)
+      }
+      const timer = setTimeout(() => finish(undefined, 'Unknown queue result'), action.action === 'wait' ? (action.waitMs ?? 20_000) + 5000 : 5000)
+      this.pendingQueue.set(requestId, { agentId, finish })
+      try {
+        agent.socket.send(JSON.stringify({ ...action, context, requestId, t: 'queue.request' } satisfies ServerToAgent))
+      } catch {
+        finish(undefined, 'Command queue unavailable')
+      }
+    })
+  }
+
   private readonly pendingMedia = new Map<string, {
     agentId: string
     command: RemoteMediaCommand['t']
@@ -610,6 +636,9 @@ export class AgentRegistry {
         }
       }
       fail()
+    }
+    for (const p of this.pendingQueue.values()) {
+      if (p.agentId === agentId) p.finish(undefined, 'Unknown queue result after disconnect')
     }
     for (const p of this.pendingMedia.values()) {
       if (p.agentId === agentId) p.finish(undefined, 'agent_offline')
@@ -1437,6 +1466,11 @@ export class AgentRegistry {
       // overtook tunnel.open and reached the target before tunnel.connect, which dropped it.
       tunnel.queue = (tunnel.queue ?? Promise.resolve()).then(() => this.handleTunnelFrame(agentId, tunnel, msg)).catch(() => undefined)
       return tunnel.queue
+    }
+    if (msg.t === 'queue.result') {
+      const pending = this.pendingQueue.get(msg.requestId)
+      if (pending?.agentId === agentId) pending.finish(msg.result, msg.error)
+      return
     }
     if (msg.t === 'media.result') {
       const pending = this.pendingMedia.get(msg.requestId)

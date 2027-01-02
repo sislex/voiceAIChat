@@ -49,6 +49,7 @@ export interface MachinesService extends Pick<VpnService, 'ensureEnvironmentGran
   onAgentReady(cb: (agentId: string) => Promise<void>): () => void
   onCommand(cb: (rec: MachineCommandReport) => Promise<void>): () => void
   // --- команды и файлы ---
+  queue(agentId: string, context: import('@sislexa/agent-contracts').QueueContext, action: import('@sislexa/agent-contracts').QueueAction): Promise<unknown>
   exec(agentId: string, command: string, timeoutMs: number, signal?: AbortSignal, meta?: ExecMeta): Promise<ExecResult>
   execStream(agentId: string, command: string, timeoutMs: number, onChunk: (data: string) => void, signal?: AbortSignal): Promise<ExecResult>
   cancelAll(agentId: string): void

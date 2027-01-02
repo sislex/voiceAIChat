@@ -571,7 +571,7 @@ async function contextSnapshot(db: VoiceChatDb, userId: string, conversationId: 
         scope: 'Текущий разговор', priority: 'Возможность', title: 'Web',
         description: 'Чтение одной или нескольких веб-страниц, открытие в браузере и поиск.', explanation: 'Доступен без подключения машины.',
         configured: true, available: true, includedInNextTurn: true,
-        details: { 'Инструменты': ['mcp__web__web_fetch', 'mcp__web__web_open', ...(needsWebSearchTool(model) ? ['mcp__web__web_search'] : [])] }
+        details: { 'Инструменты': ['mcp__web__web_fetch', 'mcp__web__web_open', 'mcp__web__web_request', ...(needsWebSearchTool(model) ? ['mcp__web__web_search'] : [])] }
       })] : []),
       contextItem({ id: 'mcp-history', type: 'MCP-инструмент', source: 'MCP history', scope: 'Текущий разговор', priority: 'Возможность', title: 'history:search/get', description: 'Находит и читает прежние опубликованные сообщения этого разговора.', explanation: 'Подключается к обычному ходу; delegated/text-only ходы его не получают.', configured: true, available: true, includedInNextTurn: true, details: { ...mcpToolDetails['mcp-history'], 'Виден движку CLI': cliMcpServers.some((server) => server.name.includes('history')) ? 'да' : 'нет данных' } })
     ] },

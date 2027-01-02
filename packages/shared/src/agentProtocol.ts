@@ -31,10 +31,7 @@ export type AgentDuplicate = {
   other: AgentInstance & { version: string }
 }
 
-export interface AgentCapabilities {
-  fsRoot?: boolean
-  mediaRecordVideo?: boolean
-}
+export type AgentCapabilities = NonNullable<OwnerAgentRegister['capabilities']>
 
 type OwnerFsOp = import('@sislexa/agent-contracts/agentProtocol').FsOp
 type RootedOp = Extract<OwnerFsOp, { t: 'fs.read' | 'fs.read-prefix' | 'fs.write' }>

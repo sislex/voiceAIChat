@@ -196,6 +196,9 @@ export class HttpMachines implements MachinesService {
     return this.rpc<import('../agents/browserWindowProtocol.js').AgentWindowStatus>('ensureBrowserWindow', [agentId, release], 11 * 60_000)
   }
   // --- команды и файлы ---
+  queue(...args: Parameters<MachinesService['queue']>) {
+    return this.rpc<unknown>('queue', args, 40_000)
+  }
   private get stream() { return { baseUrl: this.opts.machinesUrl, token: this.opts.token, path: MACHINES_INTERNAL_EXEC_STREAM_PATH } }
   exec(agentId: string, command: string, timeoutMs: number, signal?: AbortSignal, meta?: Parameters<MachinesService['exec']>[4]) {
     return execOverHttp(this.stream, { agentId, command, timeoutMs, stream: false, ...(meta ? { meta } : {}) }, undefined, signal)
