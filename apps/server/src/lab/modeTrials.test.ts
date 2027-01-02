@@ -13,7 +13,7 @@ vi.mock('@sislexa/identity/server/users/auth', async original => ({
   ...await original<typeof import('@sislexa/identity/server/users/auth')>(), requireAdmin: async () => undefined
 }))
 
-const ON: ModeTrialSettings = { enabled: true, defaultProcessing: 'dispatcher', compareWith: 'normal', sharePercent: 100, dailyBudgetUsd: 20 }
+const ON: ModeTrialSettings = { enabled: true, defaultProcessing: 'dispatcher', compareWith: 'normal', sharePercent: 100, dailyBudgetUsd: 20, excludedConversations: [] }
 let db: VoiceChatDb
 let judged = ''
 const prompts: string[] = [], starts: StartTurnRequest[] = []
@@ -21,20 +21,20 @@ let during: (request: StartTurnRequest) => Promise<void>
 const judge = { send(request, handlers) { prompts.push(request.prompt); handlers.onDone(judged, { costUsd: .01 } as TurnMeta); return { cancel() {} } } } as LlmClient
 
 /** The repeat is answered by a stand-in for the turn manager: it stores a reply as a real turn does. */
-function service(over: { random?: () => number } = {}, files?: unknown) {
+function service(over: { random?: () => number } = {}, files?: unknown, prodAgentId?: string) {
   const start = vi.fn(async (request: StartTurnRequest) => {
     starts.push(request)
     await during(request)
     await db.chat.addMessage(request.userId, request.conversationId, 'ai', 'Repeated answer', '12:05', 'claude', { turnId: 'repeat', durationMs: 4_000, costUsd: .5, model: 'claude-sonnet-5-6' })
   })
-  const lab = createLab({ db, turns: { start, async cancel() {}, labRolesEnabled: true } as never, pollMs: 1, ...(files ? { files } : {}) } as never)
+  const lab = createLab({ db, prodAgentId, turns: { start, async cancel() {}, labRolesEnabled: true } as never, pollMs: 1, ...(files ? { files } : {}) } as never)
   return { start, trials: new ModeTrials({ db, lab, check: checkLabSpec, release: '0.1.900', judge: { provider: 'claude', model: 'claude-haiku-5-5', client: judge }, random: () => .1, pollMs: 1, filesWaitMs: 1, ...over }) }
 }
-async function answered(text = 'What changed?', meta: Partial<TurnMeta> = {}, attachments?: never) {
+async function answered(text = 'What changed?', meta: Partial<TurnMeta> = {}, attachments?: never, target?: string) {
   const { id } = await db.chat.createConversation('ann', 'Work')
   await db.chat.addMessage('ann', id, 'u0', text, '12:00', undefined, undefined, undefined, attachments)
   await db.chat.setConversationExecTarget('ann', id, null, undefined, undefined, 'claude', 'claude-sonnet-5-6')
-  await db.chat.addMessage('ann', id, 'ai', 'Own answer', '12:01', 'claude', { turnId: 'turn-1', durationMs: 1_000, costUsd: .1, model: 'claude-sonnet-5-6', ...meta })
+  await db.chat.addMessage('ann', id, 'ai', 'Own answer', '12:01', 'claude', { turnId: 'turn-1', durationMs: 1_000, costUsd: .1, model: 'claude-sonnet-5-6', ...meta }, target)
   return id
 }
 async function settle(trials: ModeTrials, id: string) {
@@ -74,6 +74,62 @@ it('repeats the request in the other mode without cost, traces or events for the
   expect(await db.chat.listLabExperiments('ann')).toEqual([])
   expect(await db.chat.getConversation('ann', starts[0]!.conversationId)).toBeNull()
   expect((await db.chat.usageReport('ann', 'day')).totals.costUsd).toBeCloseTo(.1)
+})
+
+it.each([
+  { mode: 'operator', snapshot: true },
+  { mode: 'operator', snapshot: false },
+  { mode: 'workspace', snapshot: true },
+  { mode: 'workspace', snapshot: false },
+] as const)('rehearses without a foreign machine in $mode mode (snapshot: $snapshot)', async ({ mode, snapshot }) => {
+  await db.identity.createUser('bob', '', 'developer')
+  const foreign = await db.machines.createAgent('bob', 'Private')
+  const { trials } = service({}, undefined, foreign.id)
+  await trials.save(ON)
+  const id = await answered('Check status', {}, undefined, snapshot ? foreign.id : undefined)
+  if (mode === 'operator') {
+    await db.identity.setUserRole('ann', 'admin')
+    const project = await db.projects.createProject('ann', { name: 'Work' })
+    await db.chat.setConversationProject('ann', id, project.id)
+    await db.chat.setConversationAssistantMode('ann', id, mode)
+  }
+  await db.chat.setConversationExecTarget('ann', id, foreign.id, '/private', undefined, 'claude', 'claude-sonnet-5-6')
+  const dispatch = vi.fn(async () => null)
+  during = async request => {
+    await labEffects(request.conversationId)!.call('remote', 'bash', { command: 'deploy' }, dispatch)
+  }
+  expect(await settle(trials, id)).toMatchObject({ place: mode, status: 'limited', reason: 'Повтор без машины' })
+  expect(starts[0]).toMatchObject({ execTarget: 'none', userId: 'ann', labRun: true })
+  expect(dispatch).not.toHaveBeenCalled()
+  expect(await db.machines.canUseAgent('ann', foreign.id, (await db.chat.getConversation('ann', id))!.projectId)).toBe(false)
+})
+
+it('keeps the live operator target, including no target, instead of inheriting the lab prod machine', async () => {
+  await db.identity.setUserRole('ann', 'admin')
+  const project = await db.projects.createProject('ann', { name: 'Work' })
+  const own = await db.machines.createAgent('ann', 'Own')
+  const { trials } = service({}, undefined, 'foreign-prod')
+  await trials.save(ON)
+  for (const target of [own.id, undefined]) {
+    const id = await answered('Check status', {}, undefined, target)
+    await db.chat.setConversationProject('ann', id, project.id)
+    await db.chat.setConversationAssistantMode('ann', id, 'operator')
+    await db.chat.setConversationExecTarget('ann', id, null, undefined, undefined, 'claude', 'claude-sonnet-5-6')
+    trials.consider('ann', id, 'turn-1')
+    await vi.waitFor(() => expect(starts.at(-1)?.execTarget).toBe(target ?? 'none'))
+    await trials.idle()
+  }
+  expect((await db.chat.listModeTrials(0)).map(row => row.status)).toEqual(['compared', 'compared'])
+})
+
+it('does not even record a skip for an excluded conversation', async () => {
+  const { trials } = service()
+  const id = await answered('/command')
+  await trials.save({ ...ON, excludedConversations: [id] })
+  trials.consider('ann', id, 'turn-1')
+  await settle(trials, await answered())
+  expect((await db.chat.listModeTrials(0)).map(row => row.conversationId)).not.toContain(id)
+  expect(starts).toHaveLength(1)
 })
 
 it('measures both answers by their stages and repeats with the chosen model when the dispatcher answered', async () => {

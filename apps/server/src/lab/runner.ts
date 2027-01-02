@@ -317,12 +317,18 @@ export function createLab(deps: LabDeps): Lab {
       run.result.historyTruncated = Boolean(task.truncated || count < (task.history?.length ?? 0))
     }
     recordHistory(0)
-    const machine = machineOf(variant)
+    let machine = machineOf(variant)
     if (variant.assistantMode === 'operator' && (await deps.db.identity.getUser(userId))?.role !== 'admin')
       return finish(run, 'error', { error: 'Режим оператора доступен администратору' })
     if (machine !== 'none') {
-      if (!await deps.db.machines.canUseAgent(userId, machine, spec.projectId)) return finish(run, 'error', { error: 'Машина недоступна пользователю: ' + machine })
-      if (deps.isOnline && !deps.isOnline(machine)) return finish(run, 'error', { error: 'Машина не в сети: ' + machine })
+      const allowed = await deps.db.machines.canUseAgent(userId, machine, spec.projectId)
+      if (!allowed || (deps.isOnline && !deps.isOnline(machine))) {
+        if (!spec.trial || !spec.rehearsal)
+          return finish(run, 'error', { error: (allowed ? 'Машина не в сети: ' : 'Машина недоступна пользователю: ') + machine })
+        // Access may have changed while the repeat waited in the queue.
+        machine = 'none'
+        run.result.machineId = machine
+      }
     }
     // Check ownership, retention and eviction again after waiting for a lane.
     const replay = run.source ? replayInput(await deps.db.chat.replaySnapshot(userId, run.source), variant.capabilities) : undefined
@@ -333,7 +339,7 @@ export function createLab(deps: LabDeps): Lab {
     const conversation = await deps.db.chat.createConversation(userId, title, source || workshop ? 'make' : null, spec.projectId, undefined, state.billingSession?.tenantId)
     run.conversationId = conversation.id
     state.active.set(run.id, conversation.id)
-    const sandbox = await LabEffects.create(conversation.id, !!spec.rehearsal, !!replay, variant.execTarget, state.demoSource,
+    const sandbox = await LabEffects.create(conversation.id, !!spec.rehearsal, !!replay, machine === 'none' ? undefined : variant.execTarget, state.demoSource,
       machine === 'none' ? undefined : await deps.db.machines.agentName(machine) ?? undefined)
     if (source) {
       try { copies.set(run.id, await deps.files!.open(userId, conversation.id, source, spec.answer!.turnId)) }
@@ -361,7 +367,7 @@ export function createLab(deps: LabDeps): Lab {
     await deps.db.chat.updateLabRun(run.id, { status: 'running', conversationId: conversation.id, startedAt })
     // New conversations may start in another mode by default; a variant always names its own.
     if ((conversation.processing ?? 'normal') !== (variant.processing ?? 'normal')) await deps.db.chat.setConversationProcessing(userId, conversation.id, variant.processing ?? 'normal')
-    await deps.db.chat.setConversationExecTarget(userId, conversation.id, machine, spec.trial?.workdir ?? undefined, undefined, variant.provider, variant.model)
+    await deps.db.chat.setConversationExecTarget(userId, conversation.id, machine, machine === 'none' ? undefined : spec.trial?.workdir ?? undefined, undefined, variant.provider, variant.model)
     // The mode is read again: it may have been changed or withdrawn since the experiment was created.
     const sharedMode = variant.sharedModeId ? await deps.db.settings.getSharedMode(variant.sharedModeId) : null
     if (variant.sharedModeId && (!sharedMode || !sharedModeAvailable(sharedMode, await sharedModeViewer(deps.db, userId))))

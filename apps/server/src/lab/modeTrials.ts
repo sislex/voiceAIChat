@@ -157,7 +157,7 @@ export class ModeTrials {
 
   private async accept(userId: string, conversationId: string, turnId: string): Promise<void> {
     const settings = await this.settings()
-    if (!settings.enabled) return
+    if (!settings.enabled || settings.excludedConversations.includes(conversationId)) return
     const { db } = this.deps
     const conversation = await db.chat.getConversation(userId, conversationId)
     // Assistants of other tools have no modes to compare.
@@ -235,12 +235,15 @@ export class ModeTrials {
     if (!ownFiles?.changes.length && await this.used(userId, conversation.id, trial.turnId, PAGE_USE)) return { ...trial, status: 'skipped', reason: PAGE_REASON }
     if (ownFiles) trial = { ...trial, main: { ...trial.main, files: ownFiles.changes.length } }
     const attachments = await this.attachments(userId, conversation.id, request)
+    // The answer records the live resolver's decision, including overrides and inherited machines.
+    // Explicit 'none' also prevents the lab's operator default from supplying a new machine.
+    const execTarget = source ? 'none' : answer.execTarget ?? 'none'
     const checked = await this.deps.check(db, userId, { name: 'Фоновое сравнение', projectId: conversation.projectId ?? null, tasks: [{ ...task, timeoutSeconds: TIMEOUT_SECONDS }], rehearsal: true,
       variants: [{ id: 'trial', title: 'Фоновое сравнение', provider, model, processing: mode, ...(conversation.sharedModeId ? { sharedModeId: conversation.sharedModeId } : {}),
         assistantMode: conversation.assistantMode === 'operator' || conversation.assistantMode === 'chat' ? conversation.assistantMode : 'workspace',
-        ...(!source && conversation.execTarget ? { execTarget: conversation.execTarget } : {}), ...(conversation.disabledContext?.length ? { disabledContext: conversation.disabledContext } : {}) }] }, 'validate', lab.rolesEnabled)
+        execTarget, ...(conversation.disabledContext?.length ? { disabledContext: conversation.disabledContext } : {}) }] }, 'validate', lab.rolesEnabled)
     if ('error' in checked) return failed('Повтор недоступен: ' + String(checked.error.error))
-    const spec: LabExperimentSpec = { ...checked.spec, answer: { conversationId: conversation.id, turnId: trial.turnId, ...(source ? { files: source.stand } : {}), ...(workshop ? { workshop: workshop.base } : {}) }, trial: { workdir: conversation.workdir ?? null,
+    const spec: LabExperimentSpec = { ...checked.spec, answer: { conversationId: conversation.id, turnId: trial.turnId, ...(source ? { files: source.stand } : {}), ...(workshop ? { workshop: workshop.base } : {}) }, trial: { workdir: execTarget === 'none' ? null : conversation.workdir ?? null,
         ...(attachments.length ? { attachments } : {}) } }
     const experiment = await lab.start(userId, spec)
     let run: LabRun, side: TrialSide
@@ -254,7 +257,9 @@ export class ModeTrials {
     trial = { ...trial, main: await this.measured(userId, conversation.id, trial.main, trial.turnId), other: side, serviceCostUsd: side.costUsd ?? 0 }
     const usable = !result.error && !!result.answer?.trim()
     const blocked = needsAction(result.isolation?.blockedEffects)
-    const compare = usable && !blocked
+    const withoutMachine = !source && result.machineId === 'none' && (execTarget !== 'none' ||
+      (conversation.execTarget && conversation.execTarget !== 'none' && !await db.machines.canUseAgent(userId, conversation.execTarget, conversation.projectId)))
+    const compare = usable && !blocked && !withoutMachine
     // The place of an answer must not tell the judge which mode wrote it.
     const mainFirst = (this.deps.random ?? Math.random)() < .5
     const own: Answer = { text: answer.text, diff: ownFiles?.diff ?? '' }, repeated: Answer = { text: result.answer ?? '', diff: result.files?.diff ?? '' }
@@ -262,6 +267,7 @@ export class ModeTrials {
       ? await askJudge(this.deps.judge, userId, request.text + (request.attachments?.length ? `\n[Attached files: ${request.attachments.length}. Both answers saw them, you do not.]` : ''), compare ? mainFirst ? [own, repeated] : [repeated, own] : [own], await db.llm.listModelPrices())
       : { judged: null, costUsd: 0 }
     trial = { ...trial, serviceCostUsd: trial.serviceCostUsd + costUsd, ...(judged ? { kind: judged.kind, complexity: judged.complexity, ...(judged.topic ? { topic: judged.topic } : {}) } : {}) }
+    if (withoutMachine && (usable || blocked)) return { ...trial, status: 'limited', reason: 'Повтор без машины' }
     if (blocked) return { ...trial, status: 'limited', reason: 'Нужно действие: ' + blocked.tool }
     if (!usable) return { ...trial, status: 'failed', reason: result.error?.slice(0, 200) || 'Пустой ответ' }
     // The user's turn acted for real while the repeat only rehearsed: it loses such a request whatever the mode is worth.

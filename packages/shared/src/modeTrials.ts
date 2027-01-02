@@ -20,17 +20,22 @@ export interface ModeTrialSettings {
   sharePercent: number
   /** Repeats of a day stop at this price; the day is counted in UTC. */
   dailyBudgetUsd: number
+  excludedConversations: string[]
 }
-export const DEFAULT_TRIAL_SETTINGS: ModeTrialSettings = { enabled: false, defaultProcessing: 'normal', compareWith: 'normal', sharePercent: 100, dailyBudgetUsd: 20 }
+export const DEFAULT_TRIAL_SETTINGS: ModeTrialSettings = { enabled: false, defaultProcessing: 'normal', compareWith: 'normal', sharePercent: 100, dailyBudgetUsd: 20, excludedConversations: [] }
 
 export function parseTrialSettings(value: unknown): ModeTrialSettings | null {
   if (!value || typeof value !== 'object') return null
   const raw = { ...DEFAULT_TRIAL_SETTINGS, ...value as Partial<ModeTrialSettings> }
   const mode = (item: unknown): item is ProcessingMode => PROCESSING.some(known => known === item)
+  const conversationId = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i
+  if (!Array.isArray(raw.excludedConversations) ||
+      !raw.excludedConversations.every(id => typeof id === 'string' && conversationId.test(id))) return null
   if (typeof raw.enabled !== 'boolean' || !mode(raw.defaultProcessing) || !mode(raw.compareWith) ||
       !Number.isInteger(raw.sharePercent) || raw.sharePercent < 1 || raw.sharePercent > 100 ||
       typeof raw.dailyBudgetUsd !== 'number' || !(raw.dailyBudgetUsd >= 0 && raw.dailyBudgetUsd <= 1000)) return null
-  return { enabled: raw.enabled, defaultProcessing: raw.defaultProcessing, compareWith: raw.compareWith, sharePercent: raw.sharePercent, dailyBudgetUsd: raw.dailyBudgetUsd }
+  return { enabled: raw.enabled, defaultProcessing: raw.defaultProcessing, compareWith: raw.compareWith, sharePercent: raw.sharePercent, dailyBudgetUsd: raw.dailyBudgetUsd,
+    excludedConversations: [...new Set(raw.excludedConversations.map(id => id.toLowerCase()))] }
 }
 
 /**

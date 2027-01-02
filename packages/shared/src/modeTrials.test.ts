@@ -7,7 +7,10 @@ const trial = (extra: Partial<ModeTrial>): ModeTrial => ({ id: 'x', createdAt: 1
 
 describe('mode trials', () => {
   it('fills missing settings and refuses invalid ones', () => {
-    expect(parseTrialSettings({ enabled: true, defaultProcessing: 'dispatcher' })).toEqual({ enabled: true, defaultProcessing: 'dispatcher', compareWith: 'normal', sharePercent: 100, dailyBudgetUsd: 20 })
+    expect(parseTrialSettings({ enabled: true, defaultProcessing: 'dispatcher' })).toEqual({ enabled: true, defaultProcessing: 'dispatcher', compareWith: 'normal', sharePercent: 100, dailyBudgetUsd: 20, excludedConversations: [] })
+    const id = 'e631469b-1f33-4fe7-92d4-98c41ac2a105'
+    expect(parseTrialSettings({ excludedConversations: [id, id.toUpperCase()] })?.excludedConversations).toEqual([id])
+    for (const excludedConversations of [null, id, [123], [id, 'invalid'], ['']]) expect(parseTrialSettings({ excludedConversations })).toBeNull()
     for (const bad of [null, { enabled: 1 }, { compareWith: 'fast' }, { sharePercent: 0 }, { sharePercent: 1.5 }, { dailyBudgetUsd: -1 }, { dailyBudgetUsd: NaN }]) expect(parseTrialSettings(bad)).toBeNull()
   })
 
