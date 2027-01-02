@@ -1,0 +1,35 @@
+import { execFile } from 'node:child_process'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { promisify } from 'node:util'
+import sharp from 'sharp'
+import type { RemoteMediaRpc } from '@voicechat/shared'
+
+const run = promisify(execFile)
+const width = 448, height = 252, frameBytes = width * height * 3
+
+/** A seekable input also handles MP4 with the index at the end. Decode audio separately so a bad track cannot discard frames. */
+export async function videoPreview(video: RemoteMediaRpc['media.recordVideo'][1], audio: boolean) {
+  const dir = await mkdtemp(join(tmpdir(), 'camera-'))
+  try {
+    const file = join(dir, 'clip')
+    await writeFile(file, video.data, 'base64')
+    const decode = async (args: string[], maxBuffer: number) => {
+      const { stdout } = await run('ffmpeg', [
+        '-nostdin', '-v', 'error', '-protocol_whitelist', 'file', '-threads', '2',
+        '-f', video.mimeType === 'video/mp4' ? 'mov' : 'matroska', '-i', file, ...args, 'pipe:1'
+      ], { encoding: 'buffer', timeout: 15_000, killSignal: 'SIGKILL', maxBuffer })
+      return stdout
+    }
+    const fps = 6000 / Math.min(30000, Math.max(1000, video.durationMs))
+    const raw = await decode(['-an', '-vf', `fps=${fps}:start_time=0:round=up,scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2`,
+      '-frames:v', '6', '-pix_fmt', 'rgb24', '-f', 'rawvideo'], 6 * frameBytes).catch(() => Buffer.alloc(0))
+    const frames: Buffer[] = []
+    for (let at = 0; at + frameBytes <= raw.length; at += frameBytes) {
+      frames.push(await sharp(raw.subarray(at, at + frameBytes), { raw: { width, height, channels: 3 } }).jpeg({ quality: 70 }).toBuffer())
+    }
+    const samples = audio ? await decode(['-vn', '-t', '30', '-ac', '1', '-ar', '16000', '-f', 's16le'], 960000).catch(() => undefined) : undefined
+    return { frames, pcm: samples?.length ? new Int16Array(samples.buffer, samples.byteOffset, samples.length / 2) : undefined }
+  } finally { await rm(dir, { recursive: true, force: true }) }
+}

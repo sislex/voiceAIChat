@@ -27,6 +27,7 @@ const label = { camera: 'камере', screen: 'просмотру экрана
 
 /** Reasons a person can act on; the model repeats them in its answer. */
 export const senseReasons: Record<string, string> = {
+  video_unsupported: 'Обновите агент на машине: установленная версия не поддерживает запись видео.',
   agent_offline: 'Компьютер сейчас не на связи. Проверьте, что он включён и агент Sislexa запущен.',
   permission_pending: 'Операционная система ждёт разрешения. Подтвердите доступ на компьютере и повторите просьбу.',
   permission_denied: 'Операционная система запретила доступ. Разрешите его агенту Sislexa в настройках конфиденциальности.',

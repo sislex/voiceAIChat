@@ -774,7 +774,7 @@ export async function registerAgentRoutes(
           return result
         } catch (e) {
           const code = e instanceof Error ? e.message : ''
-          const status = new Map([['media_forbidden', 403], ['invalid_command', 400], ['agent_offline', 503], ['media_timeout', 504]])
+          const status = new Map([['media_forbidden', 403], ['video_unsupported', 409], ['invalid_command', 400], ['agent_offline', 503], ['media_timeout', 504]])
           const publicCode = status.has(code) || isMediaErrorCode(code) ? code : 'media_failed'
           return reply.code(status.get(code) ?? 502).send({
             error: publicCode, code: publicCode, ...(e instanceof MediaFailure ? e.diagnostics : {})

@@ -33,6 +33,7 @@ export type AgentDuplicate = {
 
 export interface AgentCapabilities {
   fsRoot?: boolean
+  mediaRecordVideo?: boolean
 }
 
 type OwnerFsOp = import('@sislexa/agent-contracts/agentProtocol').FsOp

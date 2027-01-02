@@ -36,6 +36,8 @@ export interface RemoteMediaRpc {
   }]
   'media.snapshot': [{ cameraId?: string; format: 'jpeg'; maxWidth?: number },
     { mimeType: 'image/jpeg'; data: string; width: number; height: number; warning?: 'camera_unchanged_frames' }]
+  'media.recordVideo': [{ cameraId?: string; microphoneId?: string; seconds: number; audio?: boolean; maxWidth?: number; maxHeight?: number },
+    { mimeType: 'video/mp4' | 'video/webm'; data: string; durationMs: number; width: number; height: number; warning?: 'camera_unchanged_frames' }]
   /** `wav` asks for 16 kHz mono PCM. Agents before 0.34 ignore it and answer with Opus. */
   'media.record': [{ microphoneId?: string; seconds: number; format?: 'wav' },
     { mimeType: 'audio/webm' | 'audio/ogg' | 'audio/wav'; data: string; durationMs: number }]
@@ -64,11 +66,12 @@ export type RemoteMediaResponse = { t: 'media.result'; requestId: string } & (
   | ({ ok: false; error: string; code?: RemoteMediaErrorCode } & CameraDiagnostics)
 )
 
-export function allowsRemoteMedia(policy: RemoteMediaPolicy | undefined, method: RemoteMediaMethod): boolean {
+export function allowsRemoteMedia(policy: RemoteMediaPolicy | undefined, method: RemoteMediaMethod, audio = true): boolean {
   if (!isMediaPolicy(policy)) return false
   switch (method) {
     case 'media.devices': return policy.camera || policy.microphone || policy.speaker
     case 'media.snapshot': return policy.camera
+    case 'media.recordVideo': return policy.camera && (audio === false || policy.microphone)
     case 'media.record': return policy.microphone
     case 'media.play':
     case 'media.stop': return policy.speaker

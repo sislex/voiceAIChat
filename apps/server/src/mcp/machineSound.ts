@@ -55,7 +55,7 @@ export function speechPcm(wav: Buffer): Int16Array {
   throw new Error('invalid_wav')
 }
 
-function transcribe(stt: SttClient, model: WhisperModel, language: string, pcm: Int16Array, timeoutMs: number): Promise<string> {
+export function transcribe(stt: SttClient, model: WhisperModel, language: string, pcm: Int16Array, timeoutMs: number): Promise<string> {
   return new Promise((resolve, reject) => {
     let text = '', settled = false
     const finish = (error?: Error) => {
