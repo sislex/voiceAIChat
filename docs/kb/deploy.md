@@ -995,11 +995,21 @@ The train CLI and the launcher's storage build share an exclusive
 `~/.sislexa/state/release-docker.lock` directory across journal IDs. The train passes a lock-local push log to every parallel owner publisher; each
 successful image push records its repository immediately, before the GitHub
 release is published. After all parallel owners settle, even when a later push or
-publication fails, cleanup keeps the newest two distinct local images of each
-recorded repository and all images used by running containers. It removes older tags
-without force, runs `docker builder prune -f --keep-storage 10GB`, prunes stopped
-containers and dangling images, then runs `colima ssh -- sudo fstrim -a` on macOS
-with the Colima socket. Cleanup skips non-Unix endpoints and logs errors without
+publication fails, `cleanupDocker` in `scripts/release-train-docker.mjs` checks
+the endpoint from `docker context inspect`. If inspection fails or the endpoint
+does not start with `unix://` (including SSH and TCP), cleanup stops.
+
+On local Unix sockets, `oldImageTags` selects older tags only for recorded
+`ghcr.io/sislex/<name>` repositories. It preserves all tags of the two newest
+distinct image IDs per repository and of images used by running containers.
+Tags are removed without force. Cleanup ends here on Docker Desktop, the standard
+Linux socket and other Colima profiles, leaving stopped containers and build cache intact.
+
+Only a Unix endpoint ending exactly in `/.colima/default/docker.sock` permits
+global pruning. Each prune command passes the inspected endpoint via `--host`
+so a context switch cannot redirect it. The helper prunes the builder cache
+(`--keep-storage 10GB`), stopped containers and dangling images, then runs
+`colima ssh -- sudo fstrim -a` on macOS. Cleanup errors are logged without
 changing the release outcome. The storage launcher uses the Docker helper in
 `CORE_CHECKOUT` (default `~/.sislexa/worktrees/core-pub`).
 

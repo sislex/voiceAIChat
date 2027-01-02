@@ -4,6 +4,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
+const buildColima = /^unix:\/\/.*\/\.colima\/default\/docker\.sock$/
 const lines = output => output.split(/\r?\n/).filter(Boolean)
 const warn = error => console.warn('Release Docker cleanup:', error.message)
 
@@ -44,10 +45,13 @@ export function cleanupDocker(repositories, run = command, platform = process.pl
       })
     }
   })
-  attempt(() => docker('builder', 'prune', '-f', '--keep-storage', '10GB'))
-  attempt(() => docker('container', 'prune', '-f'))
-  attempt(() => docker('image', 'prune', '-f'))
-  if (platform === 'darwin' && endpoint.includes('/.colima/'))
+  if (!buildColima.test(endpoint)) return
+  // Pin destructive commands to the inspected socket even if the active context changes.
+  const prune = (resource, ...args) => attempt(() => docker('--host', endpoint, resource, 'prune', '-f', ...args))
+  prune('builder', '--keep-storage', '10GB')
+  prune('container')
+  prune('image')
+  if (platform === 'darwin')
     attempt(() => run('colima', ['ssh', '--', 'sudo', 'fstrim', '-a']))
 }
 
@@ -81,7 +85,7 @@ export async function withTrainDaemon(build, run = command, report = console.log
       try {
         // Never stop a different daemon or assume an unavailable activity probe means idle.
         const endpoint = docker('context', 'inspect', '--format', '{{.Endpoints.docker.Host}}')
-        if (!/^unix:\/\/.*\/\.colima\/default\/docker\.sock$/.test(endpoint)
+        if (!buildColima.test(endpoint)
           || (host && host !== endpoint)
           || info() !== id || docker('ps', '-q')
           || /\b(?:docker(?:-buildx)?\s+(?:(?:buildx|compose)\s+)?(?:build|bake)|buildctl\s+build)\b/.test(run('ps', ['-axo', 'command=']))
