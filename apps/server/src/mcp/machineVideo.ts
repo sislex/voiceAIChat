@@ -1,9 +1,10 @@
+import { machineWith } from './chatComputers.js'
 import { z } from 'zod'
 import { executeMedia, mediaInputs } from '../agents/remoteMedia.js'
 import { writeChatFile, type ChatOutput, type ChatFileContext } from '../fileStorage/chatRead.js'
 import type { VoiceChatDb } from '../db/database.js'
 import type { MachinesService } from '../machines/service.js'
-import { machineWith, senseReasons } from './machineLook.js'
+import { senseReasons } from './machineLook.js'
 import { machineListenInput, transcribe, type SpeechPorts } from './machineSound.js'
 import { videoPreview } from './videoPreview.js'
 
@@ -21,7 +22,10 @@ export async function machineVideo(ports: Ports, context: ChatFileContext, outpu
   const { db, registry, speech } = ports
   const chat = await db.chat.getConversation(context.userId, context.conversationId)
   if (!chat || !live()) throw Error('forbidden')
-  const agent = await machineWith(ports, context.userId, 'camera', machine)
+  const agent = await machineWith(ports, context, 'camera', machine)
+  if (command.audio && !agent.policy.remoteMedia?.microphone) {
+    throw Error(`Для записи со звуком включите доступ к микрофону на компьютере «${agent.name}».`)
+  }
   if (!live()) throw Error('forbidden')
   const video = await executeMedia(db, registry, { userId: context.userId, conversationId: context.conversationId, admin: false },
     agent.id, 'media.recordVideo', command).catch(error => {

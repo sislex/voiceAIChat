@@ -1,9 +1,10 @@
+import { machineWith, machine, type Ports } from './chatComputers.js'
 // Mouse and keyboard for an ordinary chat: a short series of steps on the user's own computer, then a fresh picture.
 // The owner turns it on with `remoteScreen: control`; every step is journaled by executeScreen.
 import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
 import { executeScreen } from '../agents/remoteScreen.js'
-import { machineWith, senseReasons, shootScreen, type LookScope, type Ports } from './machineLook.js'
+import { senseReasons, shootScreen, type LookScope } from './machineLook.js'
 
 export const ACTS_PER_TURN = 60
 const at = { x: z.number().int().min(0), y: z.number().int().min(0) }
@@ -20,15 +21,15 @@ const step = z.discriminatedUnion('do', [
 export type MachineStep = z.infer<typeof step>
 export const machineActInput = {
   steps: z.array(step).min(1).max(10),
-  machine: z.string().trim().min(1).max(200).optional()
+  machine
 }
 
 export async function machineAct(ports: Ports, scope: LookScope, input: { steps: MachineStep[]; machine?: string }, live: () => boolean) {
   const { db, registry } = ports
   if ((scope.acts ?? 0) >= ACTS_PER_TURN) throw new Error(`Лимит хода — ${ACTS_PER_TURN} серий действий. Расскажи, что сделано, и спроси, продолжать ли.`)
-  const agent = await machineWith(ports, scope.userId, 'control', input.machine)
+  const agent = await machineWith(ports, scope, 'control', input.machine)
   const actor = { userId: scope.userId, conversationId: scope.conversationId, admin: false }
-  const seen = scope.screen?.agentId === agent.id ? scope.screen : undefined
+  const seen = ports.batchAgentId ? scope.batchScreens?.get(agent.id) : scope.screen?.agentId === agent.id ? scope.screen : undefined
   const pointed = input.steps.flatMap(item => 'x' in item ? 'toX' in item ? [item, { x: item.toX, y: item.toY }] : [item] : [])
   // A click chosen on an unseen or older screen could land anywhere.
   if (pointed.length && !seen) throw new Error('Сначала посмотри на экран этого компьютера: machine_look, source screen.')
@@ -63,6 +64,7 @@ export async function machineAct(ports: Ports, scope: LookScope, input: { steps:
     return { machine: agent.name, done, image: await shootScreen(ports, scope, agent.id) }
   } catch (error) {
     // The screen may have changed: the next pointed step needs a new picture.
+    scope.batchScreens?.delete(agent.id)
     scope.screen = undefined
     const code = error instanceof Error ? error.message : ''
     const reason = senseReasons[code] ?? (/^[А-ЯЁ]/.test(code) ? code : 'Не удалось выполнить действие.')

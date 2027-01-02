@@ -20,7 +20,8 @@ function setup(mode = 'control') {
   const policy = { remoteScreen: mode }
   const db = {
     identity: { getUser: async () => ({ role: 'admin', blocked: false }) },
-    machines: { listAgents: async () => [{ id: 'a', name: 'ПК', policy }], machinePolicy: async () => ({ owner: 'alice', policy }), addMachineCommand: audit }
+    chat: { computerContext: async () => ({ project_id: null, computer_agent_id: null }), selectComputer: async () => {} },
+    machines: { listUsableAgents: async () => [{ userId: 'alice', id: 'a', name: 'ПК', policy }], machinePolicy: async () => ({ owner: 'alice', policy }), addMachineCommand: audit }
   } as unknown as VoiceChatDb
   return { ports: { db, registry: { isOnline: () => true, remoteScreen } as unknown as MachinesService }, inputs, audit, remoteScreen }
 }

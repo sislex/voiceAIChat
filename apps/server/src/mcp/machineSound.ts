@@ -1,3 +1,4 @@
+import { machineWith, machine } from './chatComputers.js'
 // "Listen" and "say" for an ordinary chat through the user's own computer. The model receives a transcript,
 // not audio: most chat models cannot hear, and the recording itself is not stored.
 import { randomUUID } from 'node:crypto'
@@ -8,10 +9,9 @@ import type { VoiceChatDb } from '../db/database.js'
 import type { MachinesService } from '../machines/service.js'
 import type { SttClient } from '../stt/client.js'
 import type { TtsClient } from '../tts/client/types.js'
-import { machineWith, senseReasons } from './machineLook.js'
+import { senseReasons } from './machineLook.js'
 
 export const SOUNDS_PER_TURN = 6
-const machine = z.string().trim().min(1).max(200).optional()
 export const machineListenInput = { seconds: z.number().int().min(1).max(30), language: z.string().regex(/^[a-z]{2}$/).optional().describe('Spoken language code, ru by default'), machine }
 /** Playback must fit the 60-second agent deadline. */
 export const machineSayInput = { text: z.string().trim().min(1).max(600), machine }
@@ -81,7 +81,7 @@ export async function machineListen(ports: Ports, scope: SoundScope, input: { se
   await allow(ports, scope, 'voice.stt')
   const stt = speech.stt?.()
   if (!stt) throw new Error('Распознавание речи не подключено.')
-  const agent = await machineWith(ports, scope.userId, 'microphone', input.machine)
+  const agent = await machineWith(ports, scope, 'microphone', input.machine)
   scope.sounds = (scope.sounds ?? 0) + 1
   try {
     const result = await executeMedia(db, registry, { userId: scope.userId, conversationId: scope.conversationId, admin: false },
@@ -99,7 +99,7 @@ export async function machineSay(ports: Ports, scope: SoundScope, input: { text:
   await allow(ports, scope, 'voice.tts')
   const tts = speech.tts
   if (!tts) throw new Error('Озвучка не подключена.')
-  const agent = await machineWith(ports, scope.userId, 'speaker', input.machine)
+  const agent = await machineWith(ports, scope, 'speaker', input.machine)
   scope.sounds = (scope.sounds ?? 0) + 1
   try {
     const { voice } = await db.settings.getSettings(scope.userId)

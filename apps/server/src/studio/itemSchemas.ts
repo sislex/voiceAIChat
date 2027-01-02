@@ -3,6 +3,7 @@ import { STAND_ACTIONS } from '@voicechat/shared'
 import { mediaInputs } from '../agents/remoteMedia.js'
 import { screenInputs } from '../agents/remoteScreen.js'
 import { machineActInput } from '../mcp/machineAct.js'
+import { machineListInput } from '../mcp/chatComputers.js'
 import { machineLookInput } from '../mcp/machineLook.js'
 import { machineVideoInput } from '../mcp/machineVideo.js'
 import { machineListenInput, machineSayInput } from '../mcp/machineSound.js'
@@ -32,6 +33,7 @@ const shapes: Record<string, z.ZodRawShape> = {
   studio_submit: {report:z.string().trim().min(1).max(12000)},
   chat_files_write: { name: z.string().min(1).max(200), mimeType: z.string().max(128), text: z.string().optional(), base64: z.string().optional() },
   chat_image_generate: { prompt: z.string().trim().min(1).max(8000), size: z.string().max(12).optional(), source: z.string().max(1200).optional() },
+  machine_list: machineListInput,
   machine_look: machineLookInput,
   machine_act: machineActInput,
   machine_camera_record: machineVideoInput,

@@ -2279,7 +2279,7 @@ describe('turns: режим Chat', () => {
     expect(rec.last()?.prompt).toContain('mcp__history__chat_files_read')
     expect(rec.last()?.prompt).not.toContain('модель изображений не получает')
     expect(rec.last()?.systemPrompt).not.toContain(TOOL_FREE_TURN_HINT)
-    expect(tool.register).toHaveBeenCalledWith(expect.any(String), { userId: U, conversationId: conv.id, filesOnly: true, output: expect.any(Object) })
+    expect(tool.register).toHaveBeenCalledWith(expect.any(String), { userId: U, conversationId: conv.id, filesOnly: true, computer: false, output: expect.any(Object) })
     expect(tool.unregister).toHaveBeenCalled()
     await db.close()
   })

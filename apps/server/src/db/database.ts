@@ -631,6 +631,9 @@ export class VoiceChatDb {
     if (!convCols.some((c) => c.name === 'shared_mode_id')) {
       await this.sql.exec('ALTER TABLE conversations ADD COLUMN shared_mode_id TEXT')
     }
+    if (!convCols.some((c) => c.name === 'computer_agent_id')) {
+      await this.sql.exec('ALTER TABLE conversations ADD COLUMN computer_agent_id TEXT')
+    }
     if (!convCols.some((c) => c.name === 'machine_stand_json')) {
       await this.sql.exec('ALTER TABLE conversations ADD COLUMN machine_stand_json TEXT')
     }

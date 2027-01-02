@@ -24,6 +24,18 @@ describe('Web context', () => {
       expect(items).toContainEqual(expect.objectContaining({ id: 'mcp-web', toggleable: true, enabled, includedInNextTurn: enabled }))
     }
   })
+  it('includes the computer instruction in Chat and Computer only', async () => {
+    const created = (await web.inj({ method: 'POST', url: '/api/conversations', payload: { title: 'Computer' } })).json()
+    const apply = async (payload: Record<string, unknown>) => {
+      const response = await web.inj({ method: 'POST', url: '/api/conversations/' + created.id + '/context-configuration', payload })
+      expect(response.statusCode).toBe(200)
+      return response.json().promptPreview.text.includes('machine_list показывает')
+    }
+    expect(await apply({ assistantMode: 'chat' })).toBe(true)
+    expect(await apply({ requiredOnly: true })).toBe(false)
+    expect(await apply({ requiredOnly: true, computer: true })).toBe(true)
+    expect(await apply({ assistantMode: 'chat', disabled: ['instruction-computer'] })).toBe(false)
+  })
   it('includes the web instruction in Chat and in «Веб», and leaves it out of Required', async () => {
     const created = (await web.inj({ method: 'POST', url: '/api/conversations', payload: { title: 'Web mode' } })).json()
     const apply = async (payload: Record<string, unknown>) => {

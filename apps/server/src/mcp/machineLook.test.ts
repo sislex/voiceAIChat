@@ -18,8 +18,9 @@ function ports(machines: Machine[], user: object = { role: 'admin', blocked: fal
   const remoteScreen = vi.fn(async () => ({ mimeType: 'image/jpeg', data: big, width: 3000, height: 2000 }))
   const db = {
     identity: { getUser: async () => user },
+    chat: { computerContext: async () => ({ project_id: null, computer_agent_id: null }), selectComputer: async () => {} },
     machines: {
-      listAgents: async (owner: string) => owner === 'alice' ? machines.map(m => ({ ...m, policy: m.policy ?? {} })) : [],
+      listUsableAgents: async (owner: string) => owner === 'alice' ? machines.map(m => ({ ...m, userId: owner, policy: m.policy ?? {} })) : [],
       machinePolicy: async (id: string) => { const m = machines.find(x => x.id === id); return m && { owner: 'alice', policy: m.policy ?? {} } },
       addMachineCommand: audit
     }
