@@ -177,6 +177,7 @@ interface Options extends RoleCallOptions, Source {
   target: Target
   /** Cheaper model for read-only stages; the chosen model repeats a stage it failed. */
   readTarget?: Target
+  media?: { url: string; paths: string[] }
   base: LlmRequest
   material?: Parameters<typeof runWorker>[0]['material']
   hasUploads?: boolean
@@ -252,7 +253,7 @@ export async function runPlanTurn(options: Options): Promise<RoleRoute> {
         const run = (chosen: Target, priorAttempts = 0) => runWorker({
           priorAttempts,
           workspace: workspace && location ? { agentId: location.agentId, cwd: workspace.cwd } : undefined,
-          base: { ...workerBase, model: chosen.model }, material, provider: chosen.provider, client: chosen.client, wrap: client => client,
+          base: { ...workerBase, model: chosen.model }, media: options.media, material, provider: chosen.provider, client: chosen.client, wrap: client => client,
           stage: ctx.stage, inputs, planStageId: ctx.path, depth: ctx.depth,
           parentStageId: ctx.parentId ? 'worker-' + ctx.parentId : 'planner',
           stages, budget, builtin: options.builtin, prices: options.prices, mode: options.mode,

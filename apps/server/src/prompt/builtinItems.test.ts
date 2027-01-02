@@ -21,7 +21,7 @@ it('indexes the Core catalog and validates every editable default', () => {
     else expect(def.reason).toBeTruthy()
     if (def.kind === 'toolDescription') expect(def.toolName).toBeTruthy()
   }
-  expect(counts).toEqual({ instruction: 55, modeText: 83, dispatcherPrompt: 9, toolDescription: 105 })
+  expect(counts).toEqual({ instruction: 55, modeText: 84, dispatcherPrompt: 9, toolDescription: 105 })
 })
 
 it('keeps the Make browser permission rule locked in the mode catalog', () => {

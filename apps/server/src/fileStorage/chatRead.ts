@@ -72,6 +72,14 @@ export async function listChatFiles(ports: Ports, context: ChatFileContext): Pro
 /** Each invocation rechecks conversation ownership and Storage ACLs, including cached previews. */
 /** Original bytes for remote.image, scoped like history reads but without thumbnail conversion. */
 export async function readChatImageBytes(ports: Ports, context: ChatFileContext, path: string, maxBytes: number) {
+  return (await readChatBytes(ports, context, path, maxBytes, 'image_size_limit')).toString('base64')
+}
+
+export function isChatMedia(path: string) {
+  return /\.(mp4|mov|webm|mp3|m4a|wav|ogg)$/i.test(path)
+}
+
+export async function readChatBytes(ports: Ports, context: ChatFileContext, path: string, maxBytes: number, limitError: string) {
   const conversation = await authorize(ports, context)
   return withStorageTenant(conversation.tenantId, async () => {
     const match = /^storage:([^/]+)\/(.+)$/.exec(path)
@@ -80,10 +88,10 @@ export async function readChatImageBytes(ports: Ports, context: ChatFileContext,
     if (!target) throw new Error('forbidden')
     const { storage, spaceId, path: filePath } = target
     const entry = await storage.statFile(context.userId, spaceId, filePath)
-    if (entry.size > maxBytes) throw new Error('image_size_limit')
+    if (entry.size > maxBytes) throw new Error(limitError)
     const file = await storage.readFile(context.userId, spaceId, filePath)
-    if (file.bytes.byteLength > maxBytes) throw new Error('image_size_limit')
-    return Buffer.from(file.bytes).toString('base64')
+    if (file.bytes.byteLength > maxBytes) throw new Error(limitError)
+    return Buffer.from(file.bytes)
   })
 }
 
@@ -118,6 +126,7 @@ export async function readChatFile(ports: Ports, context: ChatFileContext, path:
   let used = 0
   try {
     const entry = await storage.statFile(context.userId, spaceId, filePath)
+    if (isChatMedia(filePath)) return text('Для кадров и метаданных используй chat_media_look, для речи chat_media_transcribe, для извлечения дорожек chat_media_convert. Передай тот же path.')
     if (view.region || view.zoom !== undefined) {
       if (offset || !entry.mimeType.startsWith('image/')) throw Error('image_view_requires_image')
       const { image, width, height } = await originalImage(ports, context, path, view.region)

@@ -64,7 +64,7 @@ describe('REST: conversation Context', () => {
     const conv = await db.chat.createConversation(U, 'Чат')
     const groupOf = (json: { groups: Array<{ id: string; items: Array<{ id: string; enabled: boolean; includedInNextTurn: boolean; toggleable: boolean; details?: Record<string, unknown> }> }> }) => json.groups.find((g) => g.id === 'chat-instructions')!
     const first = groupOf((await inj({ method: 'GET', url: `/api/conversations/${conv.id}/context-snapshot` })).json())
-    expect(first.items.map((item) => item.id)).toEqual(['instruction-console', 'instruction-explorer', 'instruction-git', 'instruction-questions', 'instruction-image', 'instruction-taskLaunch'])
+    expect(first.items.map((item) => item.id)).toEqual(['instruction-console', 'instruction-explorer', 'instruction-git', 'instruction-questions', 'instruction-image', 'instruction-taskLaunch', 'instruction-video'])
     const consoleItem = first.items.find((item) => item.id === 'instruction-console')!
     expect(consoleItem).toMatchObject({ configurable: true, toggleable: true, enabled: true, includedInNextTurn: true })
     expect(String(consoleItem.details?.['Текст'])).toContain('```tool')
@@ -472,7 +472,8 @@ describe('REST: conversation Context', () => {
 
     // Больше десяти включённых постоянных подсказок — замечание, не запрет.
     const settings = (await inj({ method: 'GET', url: '/api/settings' })).json()
-    const many = Array.from({ length: 12 }, (_, index) => ({
+    // Eleven custom instructions plus the built-in Video instruction.
+    const many = Array.from({ length: 11 }, (_, index) => ({
       id: `bulk-${index}`, title: `Подсказка ${index}`, description: '', enabled: true, text: `Правило ${index}.`
     }))
     await inj({ method: 'PUT', url: '/api/settings', payload: { ...settings, chatInstructions: many } })

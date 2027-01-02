@@ -1,6 +1,6 @@
 // The built-in «Веб» mode: one instruction that tells the model it can read the internet.
 // The Chat mode includes it, so a chat without a machine still answers «какая погода в Минске».
-import { COMPUTER_INSTRUCTION_CONTEXT_ID, COMPUTER_MODE_CONTEXT_ID, IMAGE_INSTRUCTION_CONTEXT_ID, IMAGE_MODE_CONTEXT_ID, WEB_INSTRUCTION_CONTEXT_ID, WEB_MODE_CONTEXT_ID, type ChatInstruction, type Conversation } from '@voicechat/shared'
+import { VIDEO_INSTRUCTION_CONTEXT_ID, VIDEO_MODE_CONTEXT_ID, COMPUTER_INSTRUCTION_CONTEXT_ID, COMPUTER_MODE_CONTEXT_ID, IMAGE_INSTRUCTION_CONTEXT_ID, IMAGE_MODE_CONTEXT_ID, WEB_INSTRUCTION_CONTEXT_ID, WEB_MODE_CONTEXT_ID, type ChatInstruction, type Conversation } from '@voicechat/shared'
 
 export const WEB_MODE_TEXT = [
   'У тебя есть доступ в интернет. Не отвечай, что его нет.',
@@ -39,7 +39,7 @@ export function withChatModes(items: ChatInstruction[], conversation: Pick<Conve
 
 export function applyChatModes(disabled: Set<string>, requiredOnly: boolean, required: ReadonlySet<string>): void {
   for (const [marker, instruction] of [[WEB_MODE_CONTEXT_ID, WEB_INSTRUCTION_CONTEXT_ID], [IMAGE_MODE_CONTEXT_ID, IMAGE_INSTRUCTION_CONTEXT_ID],
-    [COMPUTER_MODE_CONTEXT_ID, COMPUTER_INSTRUCTION_CONTEXT_ID]]) {
+    [COMPUTER_MODE_CONTEXT_ID, COMPUTER_INSTRUCTION_CONTEXT_ID], [VIDEO_MODE_CONTEXT_ID, VIDEO_INSTRUCTION_CONTEXT_ID]]) {
     if (disabled.has(marker)) disabled.delete(instruction)
     else if (requiredOnly && !required.has(instruction)) disabled.add(instruction)
   }

@@ -122,6 +122,10 @@ describe('canonical persisted chat settings', () => {
     expect(await db.chat.createConversation('alice', 'Web default'))
       .toMatchObject({ assistantMode: 'chat', disabledContext: ['required-only', 'web-mode'] })
 
+    await db.settings.saveSettings('alice', { ...DEFAULT_SETTINGS, defaultContextPresetId: 'mode:video' })
+    expect(await db.chat.createConversation('alice', 'Video default'))
+      .toMatchObject({ assistantMode: 'chat', disabledContext: ['required-only', 'video-mode'] })
+
     await db.settings.saveSettings('alice', { ...DEFAULT_SETTINGS, defaultContextPresetId: 'mode:image' })
     expect(await db.chat.createConversation('alice', 'Image default'))
       .toMatchObject({ assistantMode: 'chat', disabledContext: ['required-only', 'image-mode'] })

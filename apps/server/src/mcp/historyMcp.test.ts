@@ -47,6 +47,14 @@ describe('history MCP data adapter', () => {
       expect((await detail(3)).result?.content).toMatchObject([{ text: 'Оригинал 10×8, показано 9×12.' }, { type: 'image' }])
       expect((await detail(9)).result?.isError).toBe(true)
       expect((await call('tools/call', { name: 'history_search', arguments: { query: 'secret' } })).result?.isError).toBe(true)
+      const grant = historyTurnBroker.get('files-test')!
+      grant.mediaPaths = []
+      const inventory = async () => (await call('tools/list')).result?.tools?.map(t => t.name).sort()
+      const media = ['chat_media_convert', 'chat_media_look', 'chat_media_transcribe']
+      expect(await inventory()).toEqual(expect.arrayContaining(media))
+      grant.mediaOnly = true
+      expect(await inventory()).toEqual(media)
+      expect((await call('tools/call', { name: 'chat_media_look', arguments: { path: 'storage:s/other.mp4' } })).result?.isError).toBe(true)
       historyTurnBroker.unregister('files-test')
       const revoked = await call('tools/call', { name: 'chat_files_list', arguments: {} })
       expect(revoked.result?.isError).toBe(true)

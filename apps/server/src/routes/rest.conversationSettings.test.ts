@@ -35,6 +35,18 @@ describe('Built-in Chat modes', () => {
       expect(items).toContainEqual(expect.objectContaining({ id: 'mcp-web', toggleable: true, enabled, includedInNextTurn: enabled }))
     }
   })
+  it('applies Video independently of Web and Required', async () => {
+    const created = (await web.inj({ method: 'POST', url: '/api/conversations', payload: { title: 'Video' } })).json()
+    for (const video of [true, false]) {
+      const response = await web.inj({ method: 'POST', url: '/api/conversations/' + created.id + '/context-configuration',
+        payload: { assistantMode: 'chat', requiredOnly: true, video } })
+      expect(response.statusCode).toBe(200)
+      const body = response.json()
+      const items = body.groups.flatMap((group: { items: unknown[] }) => group.items)
+      expect(items).toContainEqual(expect.objectContaining({ id: 'instruction-video', includedInNextTurn: video }))
+      expect(String(body.promptPreview.text).includes('Переводи сам по расшифровке')).toBe(video)
+    }
+  })
   it('includes the computer instruction in Chat and Computer only', async () => {
     const created = (await web.inj({ method: 'POST', url: '/api/conversations', payload: { title: 'Computer' } })).json()
     const apply = async (payload: Record<string, unknown>) => {
@@ -389,7 +401,7 @@ describe('REST: conversation Settings', () => {
       .map((item: { id: string }) => item.id)
       .sort()
     expect(ids).toEqual([
-      'instruction-console', 'instruction-explorer', 'instruction-git', 'instruction-image', 'instruction-questions', 'instruction-taskLaunch',
+      'instruction-console', 'instruction-explorer', 'instruction-git', 'instruction-image', 'instruction-questions', 'instruction-taskLaunch', 'instruction-video',
       'knowledge-mode',
       // Surface tools: turns.ts skips the server and denies the wildcard (browserToolsEnabled & co.).
       'mcp-browser-preview', 'mcp-console-pty',

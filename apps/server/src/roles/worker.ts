@@ -3,6 +3,7 @@ import {
   type LlmClient, type LlmProvider, type LlmRequest, type ModeCapabilities, type PlanStage,
   type TurnErrorReason, type TurnMeta, type WorkerResult
 } from '@voicechat/shared'
+import { asksForMedia, VIDEO_MODE_TEXT } from '../prompt/videoMode.js'
 import { redact } from '../util/redact.js'
 import { uiTestingInstructions } from '../prompt/chatInstructionFilter.js'
 import { dispatcherApplies, dispatchCapabilities } from '../prompt/dispatcher.js'
@@ -117,6 +118,7 @@ export function workerRequest(base: LlmRequest, prompt: string, systemPrompt: st
 }
 
 interface WorkerOptions {
+  media?: { url: string; paths: string[] }
   base: LlmRequest & { userId: string }
   provider: LlmProvider
   client: LlmClient
@@ -225,11 +227,15 @@ export async function runWorker(options: WorkerOptions): Promise<WorkerRun> {
         ? workerRequest({ ...base, textOnly: true }, prompt, system)
         : workerRequest(base, prompt, system, stage.browser, stage.access, options.workspace)
       if (attempt === 1) system = await workerSystem(options, id, usage, remaining())
-      request.systemPrompt = system
+      if (options.media && !repair && !stage.clean && (material || asksForMedia(stage.task))) {
+        request.historyMcpUrl = options.media.url
+        request.toolOnly = true
+        request.systemPrompt = system + '\n' + VIDEO_MODE_TEXT + '\n' + JSON.stringify(options.media.paths)
+      } else request.systemPrompt = system
       snapshot.composite = true
       snapshot.input = prompt
-      snapshot.system = system
-      row.inputBytes = Buffer.byteLength(system + prompt)
+      snapshot.system = request.systemPrompt
+      row.inputBytes = Buffer.byteLength(request.systemPrompt + prompt)
       if (material?.attachments?.length) request.attachments = material.attachments
       const output = await sendRole(options, options.wrap(options.client), request, observation, spend, usage, remaining(), options.idleMs)
       snapshot.output = output
