@@ -106,7 +106,7 @@ const shapes: Record<string, z.ZodRawShape> = {
   stand_control: { action: z.enum(STAND_ACTIONS), service: z.string().regex(/^[a-zA-Z0-9][\w.-]{0,80}$/).optional() },
   release_create: { version, agentId: id.optional(), confirmationCode: confirmCode },
   release_status: { releaseId: id },
-  release_deploy: { releaseId: id, confirmationCode: confirmCode },
+  release_deploy: { releaseId: id, confirmationCode: confirmCode, forceReason: z.string().trim().min(1).max(500).optional() },
   search: { module: z.string().optional(), query: z.string(), limit: z.number().optional() },
   document: { module: z.string().optional(), documentId: z.string(), anchor: z.string().optional(), offset: z.number().int().nonnegative().optional() },
   topics: { module: z.string().optional() },

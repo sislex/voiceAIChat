@@ -185,7 +185,7 @@ export const OPERATOR_CAPABILITY_SET: ModeCapabilities = {
       ],
       "steps": [
         "Сразу один вызов release_ship с agentId машины сборки; для Core UI добавь coreUi: true и summary. Если просят «не выкладывай», передай deploy: false. Уже запущенную цепочку останови через release_ship_cancel до deploying.",
-        "Спрашивай только release_ship_status, пока stage не станет done, failed, ready или cancelled. release_train_start, package_release и release_deploy для этого не вызывай.",
+        "Проверяй release_ship_status только при building и core-ui. При waiting-turns, waiting-decision или deploying сообщи статус и заверши ход без опроса. По отдельной команде выложи готовый releaseId через release_deploy.",
         "После done: prod_status (новая версия) и prod_smoke."
       ],
       "done": "stage равен done и prod_smoke прошёл, либо ready без выкладки, cancelled по просьбе владельца или failed с указанием причины",

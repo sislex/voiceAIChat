@@ -3371,6 +3371,37 @@ describe('turns: управляемая персистентная очеред�
     } finally { await db.close() }
   })
 
+  it('persists a question arriving during deployment and starts it once in the new Core', async () => {
+    const db = await freshDb()
+    try {
+      const { id } = await db.chat.createConversation(U, 'Deploy')
+      const llm = controlled()
+      const old = createTurnManager({ db, claude: llm.client })
+      const notices: string[] = []
+      old.subscribe(frame => { if (frame.t === 'claude.error') notices.push(frame.message) })
+      old.holdStarts()
+      const message = await db.chat.addMessage(U, id, 'u1', 'Keep this', '10:00')
+      await old.start({ userId: U, conversationId: id, messageId: message.id, reservedTurnId: 'saved',
+        segments: [{ speakerId: 1, text: 'Keep this' }] })
+      await old.resumeQueues(U)
+      expect(llm.handlers).toHaveLength(0)
+      expect(notices.join()).toContain('после обновления')
+      let now = Date.now()
+      const fresh = createTurnManager({ db, claude: llm.client, now: () => now })
+      await fresh.resumeDeploymentQueue()
+      await fresh.idle()
+      await fresh.resumeQueues(U)
+      expect(llm.handlers).toHaveLength(1)
+      expect(llm.requests[0].prompt).toContain('Keep this')
+      now += 950_000
+      await llm.handlers[0].onDelta('still working')
+      expect(fresh.userTurns('operator')).toMatchObject([{ userId: U, lastActivityAt: now }])
+      await llm.handlers[0].onDone('Finished.')
+      await fresh.idle()
+      expect((await db.chat.listMessages(U, id)).at(-1)?.meta?.turnId).toBe('saved')
+    } finally { await db.close() }
+  })
+
   it('requires one approval per queued turn, persists Wait, and resumes only the selected item', async () => {
     const db = await freshDb()
     try {

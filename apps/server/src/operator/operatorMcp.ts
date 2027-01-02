@@ -11,7 +11,7 @@ import { operatorToolLevel, operatorToolRehearsed, type Conversation, type Opera
 import { GithubError } from '../github/security.js'
 import type { VoiceChatDb } from '../db/database.js'
 import type { KbToolEntry } from '../kb/kbMcp.js'
-import { waitForDeployTurns, type DeployTurnOptions } from './deployTurns.js'
+import { blockers, decisionNext, ships, SHIP_ACTIVE, type ShipState, waitForDeployTurns, type DeployTurnOptions } from './deployTurns.js'
 import type { ReleaseBridge } from '../kb/releaseMcp.js'
 
 type Reply = { content: Array<{ type: 'text'; text: string }>; isError?: boolean }
@@ -302,10 +302,10 @@ export function operatorGuard(deps: OperatorDeps, actor: { userId: string; proje
         const competing = deps.confirmations.hasCompetingRequest(actor, tool, args, deployAnswer ? undefined : lastUserMessage)
         const exactAnswer = 'Подтверждаю: ' + summary
         const approved = answer === exactAnswer
-          || (!competing && (APPROVAL.test(answer) || answer === deployAnswer))
+          || (!args.forceReason && !competing && (APPROVAL.test(answer) || answer === deployAnswer))
           || (tool === 'image_build_push' && !APPROVAL.test(answer) && IMAGE_APPROVAL.test(answer))
         if (deployAnswer) {
-          deployInstruction = `Покажи выпуск и попроси владельца ответить отдельным сообщением «${competing ? exactAnswer : deployAnswer}». Только после ответа повтори вызов с тем же releaseId и confirmationCode.`
+          deployInstruction = `Покажи выпуск и попроси владельца ответить отдельным сообщением «${competing || args.forceReason ? exactAnswer : deployAnswer}». Только после ответа повтори вызов с тем же releaseId и confirmationCode.`
         }
         const wait = deployInstruction ?? (competing
           ? 'Есть несколько запросов. Попроси владельца подтвердить только это действие отдельным сообщением «' + exactAnswer + '».'
@@ -459,17 +459,6 @@ export function runnerSummary(services: RunnerService[]) {
   }
 }
 
-/** One «release and deploy» chain of a project. Lives in memory: after the deploy restarts Core the status is read from the journal and the release list. */
-interface ShipState {
-  shipId: string; projectId: string; startedAt: number; applications: string[]; coreUi: boolean
-  stage: 'core-ui' | 'building' | 'waiting-turns' | 'deploying' | 'done' | 'failed' | 'ready' | 'cancelled'
-  deploy: boolean; activeTurns?: number; interruptedTurns?: number; cancelledBy?: string
-  docker?: string; dockerStarted?: boolean; reused?: Record<string, string>
-  cli?: { status: string; sha: string; keptPrevious: boolean }
-  trainId?: string; recoveryId?: string; agentId?: string; version?: string; releaseId?: string; error?: string; detail?: string; updatedAt: number
-}
-const ships = new Map<string, ShipState>()
-const SHIP_ACTIVE: ReadonlyArray<ShipState['stage']> = ['core-ui', 'building', 'waiting-turns', 'deploying']
 /** Test hook: forget chains between cases. */
 export const resetOperatorShips = () => ships.clear()
 
@@ -908,16 +897,28 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
       Object.assign(state, { version: release.version, releaseId: release.id, updatedAt: Date.now() })
       if (!state.deploy) { state.stage = 'ready'; return }
       if (!deps.releaseBridge) return shipFail(state, 'kanban_unavailable')
-      const interruptedTurns = await waitForDeployTurns(deps, actor.userId, activeTurns => {
-        Object.assign(state, { stage: 'waiting-turns', activeTurns, updatedAt: Date.now() })
+      const clear = await waitForDeployTurns(deps, actor.userId, () => {
+        Object.assign(state, { stage: 'waiting-turns', updatedAt: Date.now() })
       }, () => !!state.cancelledBy)
       if (state.cancelledBy) return
+      // Recheck synchronously before closing admission, even after an immediately resolved wait.
+      const interruptedTurns = blockers(deps, actor.userId).activeTurns
+      if (!clear || interruptedTurns) {
+        Object.assign(state, { stage: 'waiting-decision', updatedAt: Date.now() })
+        if (actor.conversationId) await deps.notifyShip?.(actor.userId, actor.conversationId,
+          `Выпуск ${release.version} готов и ждёт решения. Выкладка остановлена из-за активных ответов. Чтобы продолжить без сборки, напишите «Выложи выпуск ${release.id}».`).catch(() => {})
+        return
+      }
+      const waited = state.stage === 'waiting-turns'
       // Commit to deployment before handing off to Release Center, without yielding to cancellation.
       Object.assign(state, { stage: 'deploying', interruptedTurns, updatedAt: Date.now() })
       const target = { shipId: state.shipId, docker: state.docker, dockerStarted: state.dockerStarted, reused: state.reused, cli: state.cli, releaseId: release.id, version: release.version, sha: release.sha ?? undefined, interruptedTurns }
-      const deployed = await deps.releaseBridge.submit({ userId: actor.userId, projectId: actor.projectId }, 'deploy', release.branch, release.agentId ?? undefined)
-        .catch(() => ({ error: 'release_result_unknown' }))
+      const deployed = await deps.releaseBridge.deploy({ userId: actor.userId, projectId: actor.projectId },
+        release.branch, release.agentId ?? undefined, deps)
       await guard.after('release_deploy', target, redact(reply(deployed, 'error' in deployed)))
+      if (waited && actor.conversationId) await deps.notifyShip?.(actor.userId, actor.conversationId,
+        'error' in deployed ? `Не удалось подтвердить выкладку ${release.version}. Проверьте Release Center.`
+          : `Ответы завершены. Началась выкладка ${release.version}.`).catch(() => {})
       if ('error' in deployed) return shipFail(state, String(deployed.error))
       for (let attempt = 0; attempt < 90; attempt++) {
         await pause()
@@ -933,19 +934,22 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     docker: state.docker, dockerStarted: state.dockerStarted, reused: state.reused, cli: state.cli,
     shipId: state.shipId, stage: state.stage, applications: state.applications, coreUi: state.coreUi,
     ...(state.releaseId ? { releaseId: state.releaseId } : {}),
-    ...(state.stage === 'waiting-turns' ? { activeTurns: state.activeTurns } : {}),
+    ...(state.stage === 'waiting-turns' || state.stage === 'waiting-decision' ? blockers(deps, state.operatorId) : {}),
     ...(state.interruptedTurns ? { interruptedTurns: state.interruptedTurns } : {}),
     ...(state.cancelledBy ? { cancelledBy: state.cancelledBy } : {}),
     ...(state.trainId ? { trainId: state.trainId } : {}), ...(state.version ? { version: state.version } : {}),
     ...(state.error ? { error: state.error, ...(state.detail ? { detail: state.detail } : {}) } : {}),
     next: state.stage === 'done' ? 'Выпуск на проде. Проверь prod_smoke и сообщи версию.'
-      : state.stage === 'ready' ? 'Выпуск готов без выкладки. Сообщи версию и releaseId.'
+      : state.stage === 'ready' ? 'Выпуск готов без выкладки. Сообщи версию и releaseId. По отдельной команде вызови release_deploy с releaseId без новой сборки.'
       : state.stage === 'cancelled' ? 'Цепочка отменена. Запущенная сборка может завершиться, выкладки не будет.'
       : state.stage === 'failed' ? 'Цепочка остановилась. Причина — в error и detail; журнал сборки — release_train_status.'
-      : 'Цепочка идёт сама. Ничего больше не запускай; сразу вызови release_ship_status ещё раз — он сам подождёт следующего этапа. На этапе deploying Core перезапускается и ход может оборваться: это не ошибка, после перезапуска спроси статус снова.'
+      : state.stage === 'waiting-decision' ? decisionNext
+      : state.stage === 'waiting-turns' ? 'Сообщи об ожидании и заверши ход. Не опрашивай статус. Core продолжит автоматически или пришлёт запрос решения через 15 минут.'
+      : state.stage === 'deploying' ? 'Выкладка началась. Заверши ход без опроса статуса.'
+      : 'Проверь release_ship_status для следующего этапа.'
   })
   server.registerTool('release_ship', {
-    description: descriptionFor(server, 'builtin.tool.kb.release_ship', 'Оператор: выпустить и выложить на прод ОДНИМ вызовом. Core сам ведёт цепочку: (coreUi: true — сначала выпуск Core UI с описанием summary) → поезд из dev (applications, по умолчанию ["core"]) → выкладка готового выпуска → ожидание новой версии на проде. Вызови один раз, дальше только release_ship_status, пока stage не станет done, failed, ready или cancelled. При просьбе «не выкладывай» передай deploy: false — цепочка остановится на ready. release_train_start, package_release и release_deploy при этом не вызывай.'),
+    description: descriptionFor(server, 'builtin.tool.kb.release_ship', 'Оператор: один раз запусти выпуск из dev и выкладку. Для Core UI передай coreUi и summary, для сборки без выкладки deploy: false. Проверяй release_ship_status только на этапах core-ui и building. При ожидании или выкладке заверши ход.'),
     inputSchema: { deploy: z.boolean().optional(), applications: z.array(z.string().regex(TRAIN_APP)).min(1).max(12).optional(), coreUi: z.boolean().optional(), summary: z.string().min(3).max(500).optional(),
       agentId: z.string().max(128).optional(), confirmationCode: z.string().max(32).optional() }
   }, guarded('release_ship', args => `Выпустить из dev ${args.deploy === false ? "без выкладки" : "и выложить на прод"}: ${(Array.isArray(args.applications) && args.applications.length ? args.applications as string[] : ['core']).join(', ')}${args.coreUi ? ' с выпуском Core UI' : ''}`, async (args) => {
@@ -958,7 +962,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     const running = ships.get(actor.projectId)
     if (running && SHIP_ACTIVE.includes(running.stage)) return reply({ error: 'ship_running', ...shipView(running) }, true)
     if (!releaseLauncher()) return missingLauncher()
-    const state: ShipState = { shipId: randomUUID(), projectId: actor.projectId, startedAt: Date.now(), applications, coreUi: args.coreUi === true,
+    const state: ShipState = { operatorId: actor.userId, shipId: randomUUID(), projectId: actor.projectId, startedAt: Date.now(), applications, coreUi: args.coreUi === true,
       deploy: args.deploy !== false, stage: args.coreUi ? 'core-ui' : 'building', agentId, updatedAt: Date.now() }
     ships.set(actor.projectId, state)
     args.shipId = state.shipId
@@ -1020,7 +1024,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     return reply(shipView(state))
   }))
   server.registerTool('release_ship_status', {
-    description: descriptionFor(server, 'builtin.tool.kb.release_ship_status', 'Оператор: ход цепочки release_ship — stage: core-ui (выпуск Core UI), building (поезд), waiting-turns (activeTurns — число ходов, ждём до 15 минут, остаток попадёт в interruptedTurns), ready (без выкладки), cancelled (отменено), deploying (выкладка), done (версия на проде), failed (error и detail). Вызов сам ждёт смены этапа до waitSeconds секунд (по умолчанию 45, максимум 240), поэтому вызывай его подряд без пауз, пока stage не done, ready, cancelled или failed. Только чтение.'),
+    description: descriptionFor(server, 'builtin.tool.kb.release_ship_status', 'Оператор: статус выпуска. Ждёт смены этапа только при core-ui и building. При waiting-turns, waiting-decision или deploying сообщи статус и заверши ход без опроса. Для готового выпуска по команде владельца используй release_deploy с releaseId.'),
     inputSchema: { waitSeconds: z.number().int().min(0).max(240).optional() }
   }, guarded('release_ship_status', () => 'ship status', async (args) => {
     // A rehearsed release_ship starts nothing, so a true answer here («none») would send the model the long way round.
@@ -1031,7 +1035,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
       const seen = state.stage
       const step = Math.min(2000, deps.shipPollMs ?? 2000)
       const rounds = Math.ceil((typeof args.waitSeconds === 'number' ? args.waitSeconds : 45) * 1000 / 2000)
-      for (let round = 0; round < rounds && state.stage === seen && SHIP_ACTIVE.includes(state.stage); round++) {
+      for (let round = 0; round < rounds && state.stage === seen && (seen === 'building' || seen === 'core-ui'); round++) {
         await new Promise<void>(resolve => { const timer = setTimeout(resolve, step); timer.unref?.() })
       }
       return reply(shipView(state))

@@ -1569,7 +1569,9 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     deployTrigger,
     operator: {
       confirmations: operatorConfirmations,
-      countUserTurns: operatorId => turnManager.countUserTurns(operatorId),
+      userTurns: operatorId => turnManager.userTurns(operatorId),
+      holdStarts: () => turnManager.holdStarts(),
+      notifyShip: (userId, conversationId, message) => turnManager.notifyShip(userId, conversationId, message),
       health: healthSnapshot,
       applications: () => applicationVersions.snapshot(),
       repositories: () => readApplicationRepositories(),
@@ -2879,5 +2881,6 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     if (!opts.db) db.close() // закрываем только созданную нами БД
   })
 
+  app.addHook('onListen', async () => turnManager.resumeDeploymentQueue())
   return app
 }

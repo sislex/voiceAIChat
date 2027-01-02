@@ -2749,6 +2749,13 @@ export class ChatRepo extends BaseRepo {
   }
 
   /** Conversations of any scope that hold waiting or failed turns; the connect snapshot covers them all. */
+  /** Only work deferred by a switch needs eager recovery without a reconnect. */
+  async deploymentQueue() {
+    return this.sql.all<{ user_id: string; conversation_id: string }>(
+      `SELECT DISTINCT user_id, conversation_id FROM conversation_turn_queue
+       WHERE status = 'queued' AND payload LIKE '{"deploymentDeferred":true,%'`)
+  }
+
   async listTurnQueueConversationIds(userId: string): Promise<string[]> {
     const rows = (await this.sql.all(`SELECT DISTINCT conversation_id FROM conversation_turn_queue
        WHERE user_id = ? AND status IN ('queued','failed')`, [userId])) as Array<{ conversation_id: string }>

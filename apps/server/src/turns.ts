@@ -586,6 +586,7 @@ interface TurnState {
   /** Real Claude model id from `system/init`; the alias stays in `model`. */
   resolvedModel?: string
   startedAt: number
+  lastActivityAt: number
   requestInfo: TurnRequestInfo
   execTarget: string | null
   /** id хода: связывает обращения к БЗ с сохранённым сообщением и usage. */
@@ -640,6 +641,10 @@ export class TurnProgress {
 export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
   progress: TurnProgress
   countUserTurns(operatorId: string): number
+  userTurns(operatorId: string): import('./operator/deployTurns.js').DeployTurn[]
+  holdStarts(): () => void
+  resumeDeploymentQueue(): Promise<void>
+  notifyShip(userId: string, conversationId: string, text: string): Promise<void>
   cancelActive(userId: string, conversationId: string, turnId: string): Promise<void>
 } {
   const listeners = new Set<(m: ServerMessage, ownerUserId: string) => void>()
@@ -648,6 +653,29 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
   const starting = new Map<string, AbortController | null>()
   type TurnIdentity = Pick<StartTurnRequest, 'userId' | 'conversationId' | 'messageId' | 'labRun'>
   const admitting = new Set<TurnIdentity>()
+  const admittedAt = new WeakMap<TurnIdentity, number>()
+  let deploymentHolds = 0
+  async function resumeDeploymentQueue() {
+    for (const row of await deps.db.chat.deploymentQueue()) await dispatchNext(row.user_id, row.conversation_id)
+  }
+  async function notifyShip(userId: string, conversationId: string, text: string) {
+    const message = await deps.db.chat.addMessage(userId, conversationId, 'ai', text, timeHHMM())
+    broadcast({ t: 'chat.message', conversationId, message }, userId)
+  }
+  function userTurns(operatorId: string) {
+    const result = new Map<string, import('./operator/deployTurns.js').DeployTurn>()
+    const include = (request: TurnIdentity, turn?: TurnState) => {
+      const { userId, conversationId } = request
+      if (userId === operatorId || request.labRun || result.has(conversationId)) return
+      const startedAt = admittedAt.get(turn?.source ?? request) ?? turn?.startedAt ?? now()
+      result.set(conversationId, { userId, conversationId, startedAt, lastActivityAt: turn?.lastActivityAt ?? startedAt })
+    }
+    for (const turn of turns.values()) include(turn.source, turn)
+    for (const request of saving.values()) include(request, request.turn)
+    for (const request of admitting) include(request)
+    for (const request of queueStarting.values()) include(request)
+    return [...result.values()]
+  }
   const saving = new Map<string, TurnIdentity & { turn?: TurnState }>()
   const preparing = new Map<string, Pick<TurnState, 'userId' | 'turnId' | 'stages' | 'partial'> & {
     done: Promise<void>
@@ -766,6 +794,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
       same(queueStarting.get(conversationId))
     // Reserve before the first await, including when two sockets deliver the same frame.
     if (delivery && (inFlight() || [...admitting].some(same))) return
+    admittedAt.set(req, now())
     admitting.add(req)
     try {
       if (delivery && (await deps.db.chat.hasQueuedTurnOrAnswer(userId, conversationId, messageId) || inFlight())) return
@@ -956,9 +985,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
         if (turns.get(conversationId)?.turnId === turnId || preparing.get(conversationId)?.turnId === turnId)
           progress.changed(userId, conversationId, turnId)
       })
-    // Delegated clients cannot use the ordinary REST message mutation. Persist
-    // their admitted text here so each turn has its own durable queue identity.
-    if (req.delegation && !req.messageId) {
+    // Delegated and deployment-deferred requests need a durable queue identity.
+    if ((req.delegation || (deploymentHolds && !isolation && !req.fromQueue)) && !req.messageId) {
       const message = await deps.db.chat.addMessage(userId, conversationId, 'u0',
         req.segments.map(segment => segment.text).join('\n'), timeHHMM())
       req.messageId = message.id
@@ -1029,6 +1057,22 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
         return
       }
       broadcast({ t: 'claude.error', conversationId, message: ACCOUNTING_PENDING_MESSAGE }, userId)
+      return
+    }
+    if (deploymentHolds && !isolation && !req.fromQueue && req.messageId) {
+      const payload = {
+        deploymentDeferred: true, ...queueIdentity(req), segments: req.segments,
+        attachments: req.attachments, verbose: req.verbose, thin: req.thin,
+        execTarget: req.execTarget, assistantContext: req.assistantContext,
+        delegation: req.delegation, billingSession: req.billingSession,
+        answerQuestionId: req.answerQuestionId, answerWithModel: req.answerWithModel, runPlan: req.runPlan
+      }
+      await deps.db.chat.enqueueTurn(userId, conversationId, req.messageId, payload)
+      await lockOwner.onStartAccepted?.()
+      await emitQueue(userId, conversationId)
+      broadcast({ t: 'claude.error', conversationId,
+        message: 'Идёт обновление сервера. Вопрос сохранён в очереди, ответ начнётся после обновления.' }, userId)
+      if (!deploymentHolds) await dispatchNext(userId, conversationId)
       return
     }
     // A matching form answer can release the question, but cannot skip earlier items.
@@ -2282,6 +2326,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
       provider,
       model,
       startedAt,
+      lastActivityAt: startedAt,
       requestInfo,
       execTarget: requestedTarget,
       stages,
@@ -2294,6 +2339,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
     }
     starting.delete(conversationId)
     activeTurn = turn
+    admittedAt.set(turn.source, admittedAt.get(lockOwner) ?? startedAt)
     turns.set(conversationId, turn)
     if (finishPreparation) {
       preparing.delete(conversationId)
@@ -2558,6 +2604,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
       }))
     }
     const started = () => {
+      turn.lastActivityAt = now()
       if (!turn.startupTimer) return
       clearTimeout(turn.startupTimer)
       turn.startupTimer = undefined
@@ -2649,6 +2696,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
             text = redact(text)
             turn.partial = redact(turn.partial)
           }
+          turn.lastActivityAt = now()
           saving.set(conversationId, { ...turn.source, turn })
           finish()
           const roleAnswer = routing?.answer
@@ -3521,7 +3569,10 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
     const unchanged = () => recovering ? undefined : emitQueue(userId, conversationId)
     const question = await deps.db.chat.pendingUserInput(userId, conversationId)
     if (question && !(answerQuestion && approvedId)) {
-      return unchanged()
+      const first = (await deps.db.chat.listQueuedTurns(userId, conversationId))[0]
+      if (!first) return unchanged()
+      const deferred = await deps.db.chat.queuedTurnPayload(userId, conversationId, first.id)
+      if (!deferred || !('answerQuestionId' in deferred) || deferred.answerQuestionId !== question.id) return unchanged()
     }
     if (await deps.db.chat.isTurnQueuePaused(userId, conversationId) || turns.has(conversationId) || starting.has(conversationId) || saving.has(conversationId)) {
       return unchanged()
@@ -3540,10 +3591,16 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
     if (!approvedId && (preferences.waiting || !preferences.autoSend)) {
       return unchanged()
     }
-    const next = await deps.db.chat.takeQueuedTurn(userId, conversationId, approvedId)
+    if (deploymentHolds) return unchanged()
+    // Reserve before the destructive read, so a deploy cannot slip between take and start.
+    const reservation: TurnIdentity = { userId, conversationId }
+    admittedAt.set(reservation, now())
+    queueStarting.set(conversationId, reservation)
+    let next
+    try { next = await deps.db.chat.takeQueuedTurn(userId, conversationId, approvedId) }
+    finally { if (!next) queueStarting.delete(conversationId) }
     if (!next) return unchanged()
-    // Reserve admission across asynchronous access checks so another approval cannot take a second item.
-    queueStarting.set(conversationId, { userId, conversationId, messageId: next.messageId })
+    reservation.messageId = next.messageId
     queueMicrotask(() => track((async () => {
       try {
         if (preferences.waiting) await deps.db.chat.setQueuePreferences(userId, conversationId, preferences.autoSend, false)
@@ -3718,7 +3775,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
   async function sendQueuedNow(userId: string, conversationId: string, id: string): Promise<void> {
     const queued = await deps.db.chat.queuedTurnPayload(userId, conversationId, id)
     // A stale button must not unpause or reprioritize unrelated work.
-    if (!queued) {
+    if (!queued || deploymentHolds) {
       await emitQueue(userId, conversationId)
       return
     }
@@ -3963,17 +4020,15 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
       listeners.add(listener)
       return () => listeners.delete(listener)
     },
-    countUserTurns(operatorId) {
-      // As in active(), a conversation can appear in several phases during handoff.
-      const ids = new Set<string>()
-      const include = (request: TurnIdentity) => {
-        if (request.userId !== operatorId && !request.labRun) ids.add(request.conversationId)
+    userTurns,
+    countUserTurns: operatorId => userTurns(operatorId).length,
+    notifyShip,
+    resumeDeploymentQueue,
+    holdStarts() {
+      deploymentHolds++
+      return () => {
+        if (--deploymentHolds === 0) track(resumeDeploymentQueue())
       }
-      for (const turn of turns.values()) include(turn.source)
-      for (const request of admitting) include(request)
-      for (const request of queueStarting.values()) include(request)
-      for (const request of saving.values()) include(request)
-      return ids.size
     },
     active(userId) {
       const pending = new Set<string>()

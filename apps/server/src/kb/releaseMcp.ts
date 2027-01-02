@@ -5,7 +5,7 @@ import { z } from 'zod'
 import type { WhoamiRequest, WhoamiResponse } from '@voicechat/shared'
 import type { VoiceChatDb } from '../db/database.js'
 import type { KbToolEntry } from './kbMcp.js'
-import { waitForDeployTurns, type DeployTurnOptions } from '../operator/deployTurns.js'
+import { blockers, decisionNext, ships, type DeployTurnOptions } from '../operator/deployTurns.js'
 import type { OperatorGuard } from '../operator/operatorMcp.js'
 
 type Actor = { projectId: string; userId: string }
@@ -40,6 +40,40 @@ export class ReleaseBridge {
     if (!grant || grant.expires <= Date.now() || req.method !== grant.method || req.url !== grant.path
       || !await allowed(this.db, grant.actor)) return { ok: false, status: 403, error: 'forbidden' }
     return { ok: true, user: { name: grant.actor.userId, role: 'admin' } }
+  }
+
+  /** Hold admission across the asynchronous Release Center job, including the switch. */
+  async deploy(actor: Actor, branch: string, agentId: string | undefined, options: DeployTurnOptions,
+    settled?: (status: 'released' | 'failed') => void) {
+    const submittedAt = Date.now()
+    const resume = options.holdStarts?.()
+    const result = await this.submit(actor, 'deploy', branch, agentId)
+      .catch(() => ({ error: 'release_result_unknown' }))
+    if (resume) {
+      if ('error' in result && result.error === 'release_rejected') resume?.()
+      else {
+        const check = async () => {
+          const release = 'id' in result
+            ? await this.db.releases.getProjectRelease(actor.userId, actor.projectId, result.id)
+            : (await this.db.releases.listProjectReleases(actor.userId, actor.projectId, 20))
+                .find(item => item.branch === branch && item.createdAt >= submittedAt && item.status !== 'ready')
+          if (release?.status === 'failed' || release?.status === 'released') {
+            resume?.()
+            settled?.(release.status)
+            return
+          }
+          // A lost response can also mean the request never reached Release Center.
+          if (!release && 'error' in result && Date.now() - submittedAt >= 120_000) {
+            resume?.()
+            return
+          }
+          schedule()
+        }
+        const schedule = () => setTimeout(() => { void check().catch(schedule) }, 5000).unref()
+        schedule()
+      }
+    }
+    return result
   }
 
   async submit(actor: Actor, action: 'branches' | 'deploy', branch: string, agentId?: string) {
@@ -84,22 +118,22 @@ export function registerReleaseTools(server: McpServer, db: VoiceChatDb | undefi
   const reply = (data: unknown, isError = false) => ({
     content: [{ type: 'text' as const, text: JSON.stringify(data) }], isError
   })
-  const submit = async (actor: Actor, action: 'branches' | 'deploy', branch: string, agentId?: string, interruptedTurns = 0) => {
+  const create = async (actor: Actor, branch: string, agentId?: string) => {
     if (!bridge) return reply({ error: 'kanban_unavailable' }, true)
     try {
-      const result = await bridge.submit(actor, action, branch, agentId)
-      return reply(interruptedTurns && !('error' in result) ? { ...result, interruptedTurns } : result, 'error' in result)
+      const result = await bridge.submit(actor, 'branches', branch, agentId)
+      return reply(result, 'error' in result)
     } catch {
       return reply({ error: 'release_result_unknown' }, true)
     }
   }
   const run = async (action: 'branches' | 'deploy' | 'status', value: string,
-    { agentId, confirmationCode }: { agentId?: string; confirmationCode?: string } = {}) => {
+    { agentId, confirmationCode, forceReason }: { agentId?: string; confirmationCode?: string; forceReason?: string } = {}) => {
     if (!db || !entry?.projectId || entry.coreReadOnly) return reply({ error: 'project_required' }, true)
     const actor = { userId: entry.userId, projectId: entry.projectId }
     try {
       if (!await allowed(db, actor)) return reply({ error: 'forbidden' }, true)
-      if (action === 'branches') return submit(actor, action, 'release/' + value, agentId)
+      if (action === 'branches') return create(actor, 'release/' + value, agentId)
       const record = await db.releases.getProjectRelease(actor.userId, actor.projectId, value)
       if (!record || record.id !== value || record.projectId !== actor.projectId || record.deletedAt || record.archivedAt)
         return reply({ error: 'release_not_found' }, true)
@@ -115,20 +149,30 @@ export function registerReleaseTools(server: McpServer, db: VoiceChatDb | undefi
           : { error: 'release_not_ready', status: release.status, next: 'Выкладывается только запись со статусом ready из release_list. Готовой записи этой версии нет: сообщи это, новый поезд без просьбы владельца не запускай.' }, true)
       }
       const target = { releaseId: release.id, version: release.version, sha: release.sha, agentId: record.agentId ?? undefined }
-      return withGuard('release_deploy', { ...target, confirmationCode },
-        `Выложить на прод выпуск ${target.version} (ID ${target.releaseId}, SHA ${target.sha})`,
+      return withGuard('release_deploy', { ...target, confirmationCode, forceReason },
+        `Выложить на прод выпуск ${target.version} (ID ${target.releaseId}, SHA ${target.sha})${forceReason ? ` с прерыванием ответов по причине «${forceReason}»` : ""}`,
         async () => {
           if (!bridge) return reply({ error: 'kanban_unavailable' }, true)
-          let waited = false
-          const interruptedTurns = await waitForDeployTurns(turns, actor.userId, () => { waited = true })
-          if (waited) {
-            const current = await db.releases.getProjectRelease(actor.userId, actor.projectId, value)
-            if (!current || current.deletedAt || current.archivedAt || current.status !== 'ready'
-              || current.id !== release.id || current.projectId !== actor.projectId || current.branch !== release.branch
-              || current.sha !== release.sha || current.agentId !== record.agentId)
-              return reply({ error: 'release_changed' }, true)
-          }
-          return submit(actor, action, release.branch, target.agentId, interruptedTurns)
+          const current = await db.releases.getProjectRelease(actor.userId, actor.projectId, value)
+          if (!current || current.deletedAt || current.archivedAt || current.status !== 'ready'
+            || current.id !== release.id || current.projectId !== actor.projectId || current.branch !== release.branch
+            || current.sha !== release.sha || current.agentId !== record.agentId)
+            return reply({ error: 'release_changed' }, true)
+          const state = ships.get(actor.projectId)
+          if (state?.stage === 'deploying' || state?.stage === 'waiting-turns')
+            return reply({ error: 'ship_running', stage: state.stage }, true)
+          const pending = blockers(turns, actor.userId)
+          if (pending.activeTurns && !forceReason)
+            return reply({ ...target, ...pending, stage: 'waiting-decision', next: decisionNext })
+          const chain = state?.releaseId === value ? state : undefined
+          const interruptedTurns = pending.activeTurns
+          if (chain) Object.assign(chain, { stage: 'deploying', interruptedTurns })
+          const result = await bridge.deploy(actor, release.branch, target.agentId, turns, chain && (status => {
+            if (status === 'failed') Object.assign(chain, { stage: 'failed', error: 'deploy_failed' })
+            else chain.stage = 'done'
+          }))
+          if (chain && 'error' in result) Object.assign(chain, { stage: 'failed', error: result.error })
+          return reply({ ...result, ...(interruptedTurns ? { interruptedTurns } : {}) }, 'error' in result)
         })
     } catch {
       return reply({ error: 'release_result_unknown' }, true)
@@ -152,9 +196,9 @@ export function registerReleaseTools(server: McpServer, db: VoiceChatDb | undefi
     inputSchema: { releaseId: id }
   }, ({ releaseId }) => run('status', releaseId))
   const deploy = server.registerTool('release_deploy', {
-    description: descriptionFor(server, 'builtin.tool.kb.release_deploy', 'После явного согласия на выбранный релиз передать ready-подготовку в Release Center. Ждёт окончания ходов пользователей до 15 минут. Вернёт ID деплоя и при тайм-ауте число прерванных ходов interruptedTurns.'),
-    inputSchema: { releaseId: id, confirmationCode: confirmCode }
-  }, ({ releaseId, confirmationCode }) => run('deploy', releaseId, { confirmationCode }))
+    description: descriptionFor(server, 'builtin.tool.kb.release_deploy', 'Выложить готовый releaseId без сборки после согласия владельца. При waiting-decision заверши ход. Только для явно подтверждённого прерывания ответов передай непустую причину forceReason.'),
+    inputSchema: { releaseId: id, confirmationCode: confirmCode, forceReason: z.string().trim().min(1).max(500).optional() }
+  }, args => run('deploy', args.releaseId, args))
 
   // Availability depends on the turn and actor, never on a particular release's readiness.
   return (user: CurrentUser) => !!(deploy?.enabled && bridge && db && entry?.projectId && !entry.coreReadOnly)

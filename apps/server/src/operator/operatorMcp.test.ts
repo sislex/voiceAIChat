@@ -780,7 +780,9 @@ describe('operator mode tools', () => {
   it('publishes the live count and refuses cancellation as soon as the deploy request starts', async () => {
     let count = 2
     const countUserTurns = vi.fn(() => count)
-    const { send, status } = await shipFixture({ countUserTurns })
+    const notifyShip = vi.fn(async () => {})
+    const holdStarts = vi.fn(() => vi.fn())
+    const { send, status } = await shipFixture({ countUserTurns, notifyShip, holdStarts })
     let finish!: () => void
     const pending = new Promise<void>(resolve => { finish = resolve })
     const respond = send.getMockImplementation()!
@@ -794,30 +796,55 @@ describe('operator mode tools', () => {
     count = 0
     await vi.waitFor(() => expect(send).toHaveBeenCalledOnce())
     try {
+      expect(holdStarts.mock.invocationCallOrder[0]).toBeLessThan(send.mock.invocationCallOrder[0])
       expect(await call('release_ship_cancel')).toMatchObject({ isError: true, json: { stage: 'deploying', error: 'already_deploying' } })
     } finally { finish() }
     await vi.waitFor(async () => expect(await status()).toMatchObject({ stage: 'done' }))
+    expect(notifyShip).toHaveBeenCalledWith(U, conversationId, expect.stringContaining('Началась выкладка'))
   })
 
-  it.each(['release_ship', 'release_deploy'])('%s waits fifteen minutes and reports the final count', async tool => {
-    let now = Date.now()
-    const countUserTurns = vi.fn(() => 2)
-    const { send, status } = await shipFixture({ countUserTurns, now: () => now })
-    const result = tool === 'release_ship' ? await call(tool, { agentId: 'm2' }) : call(tool, { releaseId: 'r1' })
-    await vi.waitFor(() => expect(countUserTurns).toHaveBeenCalledWith(U))
-    now += 899_999
-    countUserTurns.mockClear().mockReturnValue(1)
-    await vi.waitFor(() => expect(countUserTurns).toHaveBeenCalled())
+  it('ends the operator turn, separates stalled answers and preserves the build at timeout', async () => {
+    let now = 1_000_000
+    const notifyShip = vi.fn(async () => {})
+    const turns = [
+      { userId: 'live', conversationId: 'a', startedAt: 1, lastActivityAt: 400_000, text: 'private' },
+      { userId: 'idle', conversationId: 'b', startedAt: 2, lastActivityAt: 399_999, text: 'secret' }
+    ]
+    const { send, status, exec } = await shipFixture({ userTurns: () => turns, now: () => now, notifyShip })
+    await call('release_ship', { agentId: 'm2' })
+    await vi.waitFor(async () => expect(await status()).toMatchObject({ stage: 'waiting-turns' }))
+    const waiting = (await call('release_ship_status')).json
+    expect(waiting).toMatchObject({
+      next: expect.stringContaining('заверши ход'), activeTurns: 2,
+      waitingTurns: [{ userId: 'live', durationMs: 999_999, lastActivityAt: 400_000 }],
+      stalledTurns: [{ userId: 'idle' }]
+    })
+    expect(JSON.stringify(waiting)).not.toMatch(/private|secret/)
+    now += 900_000
+    turns[0].lastActivityAt = now
+    await vi.waitFor(async () => expect(await status()).toMatchObject({ stage: 'waiting-decision', releaseId: 'r1' }))
+    expect(notifyShip).toHaveBeenCalledOnce()
     expect(send).not.toHaveBeenCalled()
-    now++
-    if (tool === 'release_ship') {
-      await vi.waitFor(async () => expect(await status()).toMatchObject({ stage: 'done', interruptedTurns: 1 }))
-      resetOperatorShips()
-      expect(await status()).toMatchObject({ stage: 'done', interruptedTurns: 1 })
-    } else {
-      expect((await result).json).toMatchObject({ status: 'queued', interruptedTurns: 1 })
-    }
+    const jobs = exec.mock.calls.length
+    turns.length = 0
+    expect((await call('release_deploy', { releaseId: 'r1' })).json).toMatchObject({ status: 'queued' })
     expect(send).toHaveBeenCalledOnce()
+    expect(exec).toHaveBeenCalledTimes(jobs)
+  })
+
+  it('requires a separate force reason and closes admission before submitting even a forced deploy', async () => {
+    const resume = vi.fn()
+    const holdStarts = vi.fn(() => resume)
+    const { send } = await shipFixture({ countUserTurns: () => 1, holdStarts })
+    expect((await call('release_deploy', { releaseId: 'r1' })).json).toMatchObject({ stage: 'waiting-decision' })
+    const invalid = await rpc({ jsonrpc: '2.0', id: 1, method: 'tools/call',
+      params: { name: 'release_deploy', arguments: { releaseId: 'r1', forceReason: '   ' } } })
+    expect(invalid.result.isError).toBe(true)
+    expect(send).not.toHaveBeenCalled()
+    send.mockResolvedValueOnce(Response.json({}, { status: 409 }))
+    await call('release_deploy', { releaseId: 'r1', forceReason: 'incident' })
+    expect(holdStarts.mock.invocationCallOrder[0]).toBeLessThan(send.mock.invocationCallOrder[0])
+    expect(resume).toHaveBeenCalledOnce()
   })
 
   it('releases and deploys in one call and reports the chain until the new version is live', async () => {
