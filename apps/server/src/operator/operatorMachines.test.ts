@@ -5,7 +5,7 @@ import { registerAuth } from '@sislexa/identity/server/users/auth'
 import { signToken } from '@sislexa/identity/server/users/accounts'
 import { DEFAULT_AGENT_POLICY } from '@voicechat/shared'
 import { servedAgent } from '../agents/agentScript.js'
-import { updateOwnedAgent } from '../routes/agents.js'
+import { applyAgentPolicy, updateOwnedAgent } from '../routes/agents.js'
 import { createCiRun, updateCiRun } from '../test/seed.js'
 import { VoiceChatDb } from '../db/database.js'
 import { OperatorConfirmations, type OperatorDeps } from './operatorMcp.js'
@@ -19,7 +19,7 @@ describe('operator machine tools over the REST transport', () => {
     status: 'updating' as const, targetVersion, at: Date.now(), phases: [], message: ''
   }))
   const registry = {
-    requestUpdate, exec, isOnline: vi.fn(() => true), versionOf: vi.fn(() => '0.30.0'),
+    updatePolicy: vi.fn(), requestUpdate, exec, isOnline: vi.fn(() => true), versionOf: vi.fn(() => '0.30.0'),
     policyOf: vi.fn(() => DEFAULT_AGENT_POLICY), telemetryOf: () => undefined
   }
   const headers = (user: string, role: 'admin' | 'developer' = 'admin') => ({ authorization: 'Bearer ' + signToken({ name: user, role }, secret) })
@@ -45,6 +45,7 @@ describe('operator machine tools over the REST transport', () => {
       db, confirmations: new OperatorConfirmations(), health: async () => ({ ok: true }), applications: async () => ({}), prodAgentId: prod,
       machines: {
         exec, canUse: async () => true, isOnline: agentId => agentId !== foreign,
+        setMedia: (userId, id, remoteMedia) => applyAgentPolicy(db, registry, userId, id, { remoteMedia }),
         update: (userId, id) => updateOwnedAgent(db, registry, userId, id, { operatorPublicUrl: '' })
       }
     } satisfies OperatorDeps)
@@ -57,6 +58,47 @@ describe('operator machine tools over the REST transport', () => {
     expect((await call('operator_machines', {}, {}, 'bob')).statusCode).toBe(403)
     expect((await call('nope')).statusCode).toBe(404)
     expect((await call('operator_machine_exec', { command: '' })).statusCode).toBe(400)
+  })
+
+  it('requires operator access, a conversation, a complete policy and personal ownership', async () => {
+    const tool = 'operator_machine_media'
+    const args = { agentId: own, camera: true, microphone: false, speaker: false }
+    expect((await call(tool, args, {}, 'bob')).statusCode).toBe(403)
+    expect((await call(tool, args)).json().result.error).toBe('operator_conversation_required')
+    expect((await call(tool, { ...args, speaker: undefined }, { conversationId })).statusCode).toBe(400)
+    for (const agentId of [foreign, 'missing']) {
+      expect((await call(tool, { ...args, agentId }, { conversationId })).json()).toEqual({
+        ok: false, result: { error: 'machine_not_available' }
+      })
+    }
+    expect(registry.updatePolicy).not.toHaveBeenCalled()
+  })
+
+  it('binds media consent to a new explicit owner reply, machine and grants even over REST', async () => {
+    const flags = { camera: true, microphone: false, speaker: true }
+    const change = async (extra = {}) => (await call('operator_machine_media',
+      { agentId: own, ...flags, ...extra }, { conversationId })).json().result
+    const say = (text: string) => db.chat.addMessage('root', conversationId, 'u1', text, '10:00')
+    await say('включи камеру и динамики')
+    const { summary, confirmationCode } = await change()
+    expect(confirmationCode).toBeTruthy()
+    expect(await change({ confirmationCode })).toMatchObject({ awaiting_user: true })
+    await say('нет')
+    expect(await change({ confirmationCode })).toMatchObject({ awaiting_user: true })
+    await say('Подтверждаю: ' + summary)
+    expect(await change({ confirmationCode, microphone: true })).toMatchObject({ confirmation_required: true })
+    expect(await change({ confirmationCode, agentId: prod })).toMatchObject({ confirmation_required: true })
+    expect(registry.updatePolicy).not.toHaveBeenCalled()
+    expect(await change({ confirmationCode })).toEqual({ agentId: own, remoteMedia: flags })
+    expect(await change({ confirmationCode })).toMatchObject({ confirmation_required: true })
+    expect(registry.updatePolicy).toHaveBeenCalledTimes(1)
+    expect(registry.updatePolicy).toHaveBeenCalledWith(own, expect.objectContaining({ remoteMedia: flags }))
+    expect((await call('operator_machines')).json().result.machines).toContainEqual(
+      expect.objectContaining({ id: own, remoteMedia: flags }))
+    const journal = await db.settings.listOperatorJournal(projectId)
+    expect(journal.map(row => row.outcome).sort()).toEqual(['confirmation_required', 'ok'])
+    expect(JSON.stringify(journal)).not.toContain(confirmationCode)
+    expect(exec).not.toHaveBeenCalled()
   })
 
   it('requests the served bundle through the owner update path and journals the versions', async () => {

@@ -7,7 +7,8 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { conversationOperatorAllowed, conversationSharedMode } from '../sharedModes/access.js'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
-import { operatorToolLevel, operatorToolRehearsed, type Conversation, type OperatorJournalEntry } from '@voicechat/shared'
+import { mediaPolicy } from '../agents/remoteMedia.js'
+import { MEDIA_OFF, type RemoteMediaPolicy, operatorToolLevel, operatorToolRehearsed, type Conversation, type OperatorJournalEntry } from '@voicechat/shared'
 import { GithubError } from '../github/security.js'
 import type { VoiceChatDb } from '../db/database.js'
 import type { KbToolEntry } from '../kb/kbMcp.js'
@@ -35,7 +36,7 @@ export interface OperatorNote { id: string; kind: 'decision' | 'permission' | 'f
 
 interface OperatorActor { userId: string; conversationId: string | null; projectId: string }
 interface PendingConfirmation extends OperatorActor { tool: string; argsHash: string; expires: number; userMessageId?: string }
-const RESUMABLE_TOOLS = new Set(['package_release', 'image_build_push', 'release_train_start', 'release_train_resume', 'release_deploy', 'prod_service_switch'])
+const RESUMABLE_TOOLS = new Set(['operator_machine_media', 'package_release', 'image_build_push', 'release_train_start', 'release_train_resume', 'release_deploy', 'prod_service_switch'])
 const canResume = (tool: string) => RESUMABLE_TOOLS.has(tool)
 // Accept only complete affirmative replies, never a prefix followed by conditions or a refusal.
 const APPROVAL = /^(?:да(?:,? подтверждаю)?|подтверждаю|yes)[.!]*$/iu
@@ -142,6 +143,7 @@ export interface OperatorDeps extends DeployTurnOptions {
     exec(agentId: string, command: string, timeoutMs: number, meta: { source: 'system'; userId: string; conversationId: string | null }): Promise<{ exitCode: number | null; output: string; timedOut: boolean }>
     canUse(userId: string, agentId: string, projectId: string): Promise<boolean>
     isOnline?(agentId: string): boolean
+    setMedia?(userId: string, agentId: string, policy: RemoteMediaPolicy): Promise<number>
     update?(userId: string, agentId: string): ReturnType<typeof import('../routes/agents.js').updateOwnedAgent>
   }
   /** Stands of one Make conversation as Make answers them: `GET /api/make/:id/stands` and the bound stand state. */
@@ -290,7 +292,8 @@ export function operatorGuard(deps: OperatorDeps, actor: { userId: string; proje
         recordLabCall(actor.conversationId, 'mcp__kb__' + tool)
         return reply(rehearsalResult(tool, redact(safeArgs), summary))
       }
-      if (operatorToolLevel(tool) !== 'confirm' || !(actor.confirmations ?? deps.requireConfirmations ?? false)) return null
+      const media = tool === 'operator_machine_media'
+      if (!media && (operatorToolLevel(tool) !== 'confirm' || !(actor.confirmations ?? deps.requireConfirmations ?? false))) return null
       const code = typeof args.confirmationCode === 'string' ? args.confirmationCode : ''
       const lastUserMessage = actor.conversationId ? await deps.db.chat.lastUserMessageId(actor.userId, actor.conversationId) : undefined
       let deployInstruction: string | undefined
@@ -301,8 +304,9 @@ export function operatorGuard(deps: OperatorDeps, actor: { userId: string; proje
           ? `Да, подтверждаю деплой ${args.version}` : undefined
         const competing = deps.confirmations.hasCompetingRequest(actor, tool, args, deployAnswer ? undefined : lastUserMessage)
         const exactAnswer = 'Подтверждаю: ' + summary
+        if (media) deployInstruction = `Попроси владельца ответить отдельным сообщением «${exactAnswer}». Только затем повтори вызов с теми же аргументами и confirmationCode.`
         const approved = answer === exactAnswer
-          || (!args.forceReason && !competing && (APPROVAL.test(answer) || answer === deployAnswer))
+          || (!media && !args.forceReason && !competing && (APPROVAL.test(answer) || answer === deployAnswer))
           || (tool === 'image_build_push' && !APPROVAL.test(answer) && IMAGE_APPROVAL.test(answer))
         if (deployAnswer) {
           deployInstruction = `Покажи выпуск и попроси владельца ответить отдельным сообщением «${competing || args.forceReason ? exactAnswer : deployAnswer}». Только после ответа повтори вызов с тем же releaseId и confirmationCode.`
@@ -320,7 +324,7 @@ export function operatorGuard(deps: OperatorDeps, actor: { userId: string; proje
             confirmation_required: true, summary, ...pending, awaiting_user: pending.awaiting_user || !approved,
             instruction: pending.awaiting_user || !approved
               ? wait
-              : 'Это прежний запрос. Повтори вызов с теми же аргументами и confirmationCode только если владелец явно подтвердил именно этот выпуск. Иначе остановись.'
+              : 'Это прежний запрос. Повтори вызов с теми же аргументами и confirmationCode только если владелец явно подтвердил именно это действие. Иначе остановись.'
           })
         }
       }
@@ -1251,6 +1255,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     const paths = new Map(project.map(machine => [machine.agentId, machine.path]))
     return { conversation, machines: usable.map(agent => ({
       id: agent.id, name: agent.name, online: deps.machines?.isOnline?.(agent.id) ?? null,
+      ...(agent.userId === actor.userId ? { remoteMedia: agent.policy.remoteMedia ?? MEDIA_OFF } : {}),
       current: conversation?.execTarget === agent.id,
       production: agent.id === deps.prodAgentId,
       inProject: paths.has(agent.id), projectPath: paths.get(agent.id) ?? null,
@@ -1276,6 +1281,26 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     const { conversation, machines } = await machineView()
     return reply({ conversationMachine: conversation?.execTarget ?? null, machines })
   }))
+
+  server.registerTool('operator_machine_media', {
+    description: descriptionFor(server, 'builtin.tool.kb.operator_machine_media', 'Оператор: изменить доступ к камере, микрофону и динамикам своей машины. Укажи все три флага по данным operator_machines. Попроси владельца подтвердить изменение отдельным сообщением по инструкции и повтори вызов с confirmationCode.'),
+    inputSchema: { agentId: z.string().regex(/^[\w-]{1,128}$/), camera: z.boolean(), microphone: z.boolean(), speaker: z.boolean(), confirmationCode: z.string().max(32).optional() }
+  }, async args => {
+    const { agentId, camera, microphone, speaker } = args
+    if (!deps.machines?.setMedia) return reply({ error: 'machines_unavailable' }, true)
+    if (!await mediaPolicy(deps.db, { userId: actor.userId, admin: false }, agentId))
+      return reply({ error: 'machine_not_available' }, true)
+    if (!actor.conversationId) return reply({ error: 'operator_conversation_required' }, true)
+    const state = (on: boolean) => on ? 'вкл' : 'выкл'
+    const summary = `машина ${agentId}, камера ${state(camera)}, микрофон ${state(microphone)}, динамики ${state(speaker)}`
+    const setMedia = deps.machines.setMedia
+    return guarded('operator_machine_media', () => summary, async () => {
+      const remoteMedia = { camera, microphone, speaker }
+      const status = await setMedia(actor.userId, agentId, remoteMedia)
+      if (status !== 200) return reply({ error: status === 404 ? 'machine_not_available' : 'policy_changed' }, true)
+      return reply({ agentId, remoteMedia })
+    })(args)
+  })
 
   server.registerTool('operator_machine_update', {
     description: descriptionFor(server, 'builtin.tool.kb.operator_machine_update', 'Оператор: запустить обновление агента своей свободной машины по id из operator_machines. previousVersion — версия до запуска, newVersion — целевая версия. Запуск не подтверждает завершение установки.'),

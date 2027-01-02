@@ -202,6 +202,27 @@ export function windowsDetachedUpdate(
 /** Machines list row: the public `AgentInfo` plus Core's last agent self-update outcome. */
 export type AgentListItem = import('@voicechat/shared').AgentWithUpdate
 
+/** Shared policy API. Operator calls never use the administrator override. */
+export async function applyAgentPolicy(db: VoiceChatDb, registry: Pick<MachinesService, 'updatePolicy'>,
+  userId: string, id: string, policy: Partial<AgentPolicy>, admin = false) {
+  const owner = await db.machines.agentOwnerId(id)
+  if (!owner || (owner !== userId && (!admin || Object.keys(policy).some(k => k !== 'remoteScreen' && k !== 'remoteMedia')))) {
+    return 404
+  }
+  const started = Date.now()
+  const saved = await db.machines.setAgentPolicy(owner, id, policy)
+  if (!saved) return 409
+  registry.updatePolicy(id, saved)
+  if (policy.remoteMedia !== undefined) {
+    const enabled = Object.entries(policy.remoteMedia).filter(([, on]) => on).map(([key]) => key)
+    await auditMachineAction(db, { userId, admin }, id, 'remoteMedia.' + (enabled.join('+') || 'off'), started, null)
+  }
+  if (policy.remoteScreen !== undefined) {
+    await auditMachineAction(db, { userId, admin }, id, 'remoteScreen.' + policy.remoteScreen, started, null)
+  }
+  return 200
+}
+
 export async function registerAgentRoutes(
   app: FastifyInstance,
   db: VoiceChatDb,
@@ -735,22 +756,8 @@ export async function registerAgentRoutes(
         (policy.remoteScreen !== undefined && !REMOTE_SCREEN_MODES.includes(policy.remoteScreen))) {
         return reply.code(400).send({ error: 'invalid policy' })
       }
-      const owner = await db.machines.agentOwnerId(id)
-      const admin = req.user?.role === 'admin'
-      if (!owner || (owner !== userId && (!admin || Object.keys(policy).some(k => k !== 'remoteScreen' && k !== 'remoteMedia')))) {
-        return reply.code(404).send({ error: 'not found' })
-      }
-      const started = Date.now()
-      const saved = await db.machines.setAgentPolicy(owner, id, policy)
-      if (!saved) return reply.code(409).send({ error: 'policy changed' })
-      registry.updatePolicy(id, saved)
-      if (policy.remoteMedia !== undefined) {
-        const enabled = Object.entries(policy.remoteMedia).filter(([, on]) => on).map(([key]) => key)
-        await auditMachineAction(db, { userId, admin }, id, 'remoteMedia.' + (enabled.join('+') || 'off'), started, null)
-      }
-      if (policy.remoteScreen !== undefined) {
-        await auditMachineAction(db, { userId, admin }, id, 'remoteScreen.' + policy.remoteScreen, started, null)
-      }
+      const status = await applyAgentPolicy(db, registry, userId, id, policy, req.user?.role === 'admin')
+      if (status !== 200) return reply.code(status).send({ error: status === 404 ? 'not found' : 'policy changed' })
       return { ok: true }
     }
   )

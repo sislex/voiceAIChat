@@ -135,7 +135,7 @@ import { registerAgentWsProxy, registerMachinesProxy } from './machinesBridge/pr
 import { registerMachinesInternalApi } from './machines/internalApi.js'
 import { registerServiceProxy } from './makeBridge/proxy.js'
 import type { MachinesService } from './machines/service.js'
-import { updateOwnedAgent } from './routes/agents.js'
+import { applyAgentPolicy, updateOwnedAgent } from './routes/agents.js'
 import { registerRemoteBashMcp, RemoteFileBroker, REMOTE_BASH_MCP_PATH } from './mcp/remoteBashMcp.js'
 import { labMcpProbe } from './lab/mcpProbe.js'
 import { registerConsoleMcp, CONSOLE_MCP_PATH } from './mcp/consoleMcp.js'
@@ -1596,6 +1596,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
       ...(process.env.VC_OPERATOR_MODELS_AGENT_ID?.trim() ? { modelsAgentId: process.env.VC_OPERATOR_MODELS_AGENT_ID.trim() } : {}),
       machines: {
         exec: (agentId, command, timeoutMs, meta) => agentRegistry.exec(agentId, command, timeoutMs, undefined, meta),
+        setMedia: (userId, id, remoteMedia) => applyAgentPolicy(db, agentRegistry, userId, id, { remoteMedia }),
         update: (userId, agentId) => updateOwnedAgent(db, agentRegistry, userId, agentId, { operatorPublicUrl: opts.config.publicUrl ?? '' }),
         canUse: (userId, agentId, projectId) => db.machines.canUseAgent(userId, agentId, projectId),
         isOnline: agentId => agentRegistry.isOnline(agentId)
