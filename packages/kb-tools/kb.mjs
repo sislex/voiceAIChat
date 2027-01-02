@@ -120,11 +120,15 @@ export function topicFiles() {
     const original = readFileSync(path, 'utf8')
     const { data } = parseFrontMatter(original)
     const reviews = reviewsFor(path, data)
-    const fragments = pending.get(path) ?? []
+    const fragments = []
     let text = original
-    for (const fragment of fragments) {
+    for (const fragment of pending.get(path) ?? []) {
       const body = readFileSync(fragment, 'utf8')
-      if (!body.trim()) throw Error('Empty fragment: ' + fragment)
+      if (!body.trim()) {
+        console.warn('Warning: skipping empty fragment: ' + relative(ROOT, fragment))
+        continue
+      }
+      fragments.push(fragment)
       text += (text.endsWith('\n') ? '\n' : '\n\n') + body + (body.endsWith('\n') ? '' : '\n')
     }
     return {
