@@ -23,7 +23,7 @@ export const screenInputs = {
   'browser.axtree': session,
   'browser.close': session,
   'screen.capabilities': {},
-  'screen.capture': { ...capture, maxWidth: z.number().int().positive().optional() },
+  'screen.capture': { ...capture, screenId: z.string().regex(/\S/).optional(), maxWidth: z.number().int().positive().optional() },
   'screen.input': {
     type: z.enum(['move', 'click', 'down', 'up', 'scroll', 'key', 'text']),
     ...point, button: z.enum(['left', 'middle', 'right']).optional(),
@@ -53,6 +53,10 @@ const outputs = {
   'browser.screenshot': image,
   'browser.axtree': z.object({ nodes: z.array(axNode.or(legacyNode)), truncated: z.boolean().optional() }),
   'screen.capabilities': z.object({
+    screens: z.array(z.object({
+      id: z.string().regex(/\S/), name: z.string(), primary: z.boolean(),
+      width: z.number().int().positive(), height: z.number().int().positive()
+    })).optional(),
     os: z.string(), capture: permission, input: permission,
     hints: z.array(z.object({ permission: z.string(), text: z.string(), settingsUrl: z.string().optional() }))
   }),

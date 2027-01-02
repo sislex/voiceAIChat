@@ -35,12 +35,13 @@ describe('machineLook', () => {
     const p = ports([{ id: 'a', name: 'Ноутбук', policy: { remoteMedia: media, remoteScreen: 'view' } }])
     const photo = await machineLook(p.ports, scope(), { source: 'camera' })
     const screen = await machineLook(p.ports, scope(), { source: 'screen' })
+    expect(screen).not.toHaveProperty('screens')
     expect(photo.machine).toBe('Ноутбук')
     expect((await sharp(photo.image).metadata()).width).toBeLessThanOrEqual(1280)
     expect((await sharp(screen.image).metadata()).width).toBeLessThanOrEqual(1920)
     for (const { image } of [photo, screen]) expect(image.length).toBeLessThanOrEqual(900 * 1024)
     expect(p.audit.mock.calls.map(([row]: any) => [row.command, row.userId, row.conversationId])).toEqual([
-      ['media.snapshot', 'alice', 'c1'], ['screen.capture', 'alice', 'c1']])
+      ['media.snapshot', 'alice', 'c1'], ['screen.capabilities', 'alice', 'c1'], ['screen.capture', 'alice', 'c1']])
   })
 
   it.each([
@@ -97,7 +98,8 @@ describe('machineLook', () => {
 
   it('names the reason of a failed screenshot for the right system', async () => {
     const p = ports([{ id: 'w', name: 'w1', policy: { remoteScreen: 'view' } }])
-    p.remoteScreen.mockRejectedValueOnce(new Error('screen_failed')).mockResolvedValueOnce({ os: 'win32', capture: 'missing', input: 'missing',
+    p.remoteScreen.mockResolvedValueOnce({ os: 'win32', capture: 'missing', input: 'missing', hints: [] } as never)
+      .mockRejectedValueOnce(new Error('screen_failed')).mockResolvedValueOnce({ os: 'win32', capture: 'missing', input: 'missing',
       hints: [{ permission: 'desktop', text: 'Windows said: The handle is invalid' }] } as never)
     const message = await machineLook(p.ports, scope(), { source: 'screen' }).catch((error: Error) => error.message)
     expect(message).toContain('должен быть разблокирован')

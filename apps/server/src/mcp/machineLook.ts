@@ -1,6 +1,7 @@
 import { machineWith, machine, type Ports } from './chatComputers.js'
 // "Look" for an ordinary chat: one photo or one screenshot from the user's own computer.
 // The agent takes the picture and its policy decides; there are no commands, input or files here.
+import type { ScreenDisplay } from '@voicechat/shared'
 import sharp from 'sharp'
 import { z } from 'zod'
 import { executeMedia } from '../agents/remoteMedia.js'
@@ -12,13 +13,16 @@ export const LOOKS_PER_TURN = 12
 const MAX_BYTES = 900 * 1024
 const SIDES = { camera: [1280, 1024, 768], screen: [1920, 1600, 1280, 1024] } as const
 
+export const screenSelector = z.string().regex(/\S/).optional().describe(
+  'Use an id from screens. Call machine_look with source screen and this id before acting on that display.')
 export const machineLookInput = {
   source: z.enum(['camera', 'screen']),
+  screenId: screenSelector,
   machine
 }
-export type MachineLook = { source: 'camera' | 'screen'; machine?: string }
+export type MachineLook = { source: 'camera' | 'screen'; machine?: string; screenId?: string }
 /** The last screenshot of the turn: what the model saw and the agent frame behind it. */
-export interface SeenScreen { agentId: string; width: number; height: number; frameWidth: number; frameHeight: number }
+export interface SeenScreen { screenId?: string; agentId: string; width: number; height: number; frameWidth: number; frameHeight: number }
 export interface LookScope { userId: string; conversationId: string; looks?: number; acts?: number; screen?: SeenScreen; batchScreens?: Map<string, SeenScreen> }
 
 /** Reasons a person can act on; the model repeats them in its answer. */
@@ -47,16 +51,29 @@ async function reduce(data: string, source: MachineLook['source']) {
   throw new Error('Снимок слишком большой.')
 }
 
-/** Takes a screenshot and remembers its size, so that a later click can be placed on it. */
-export async function shootScreen(ports: Ports, scope: LookScope, agentId: string): Promise<Buffer> {
-  const { db, registry } = ports
-  const frame = await executeScreen(db, registry, { userId: scope.userId, conversationId: scope.conversationId, admin: false },
-    agentId, 'screen.capture', { format: 'jpeg', quality: 85, maxWidth: 1920 })
+class DisplayUnavailable extends Error {}
+interface Picture { image: Buffer; screens?: ScreenDisplay[]; screenId?: string }
+
+/** Input coordinates refer to the agent's last capture on this display. */
+export async function shootScreen({ db, registry, batchAgentId }: Ports, scope: LookScope, agentId: string, requested?: string): Promise<Picture> {
+  const actor = { userId: scope.userId, conversationId: scope.conversationId, admin: false }
+  const state = await executeScreen(db, registry, actor, agentId, 'screen.capabilities', {}).catch(() => undefined)
+  const screens = state && 'screens' in state ? state.screens : undefined
+  // Older agents may silently ignore an unknown capture option.
+  if (requested !== undefined && !screens?.some(screen => screen.id === requested)) {
+    throw new DisplayUnavailable('Экран недоступен. Вызови machine_look с source screen без screenId для получения списка экранов.')
+  }
+  const screenId = requested ?? screens?.find(screen => screen.primary)?.id
+  scope.batchScreens?.delete(agentId)
+  if (scope.screen?.agentId === agentId) scope.screen = undefined
+  const frame = await executeScreen(db, registry, actor, agentId, 'screen.capture', {
+    format: 'jpeg', quality: 85, maxWidth: 1920, ...(screenId !== undefined && { screenId })
+  })
   if (!('width' in frame)) throw new Error('screen_failed')
   const { bytes, width, height } = await reduce(frame.data, 'screen')
-  scope.screen = { agentId, width, height, frameWidth: frame.width, frameHeight: frame.height }
-  if (ports.batchAgentId || scope.batchScreens) (scope.batchScreens ??= new Map()).set(agentId, scope.screen)
-  return bytes
+  scope.screen = { agentId, screenId, width, height, frameWidth: frame.width, frameHeight: frame.height }
+  if (batchAgentId || scope.batchScreens) (scope.batchScreens ??= new Map()).set(agentId, scope.screen)
+  return { image: bytes, ...(screens && { screens, screenId }) }
 }
 
 /** Asks the agent why: the same failure means a privacy setting on a Mac and a locked session on Windows. */
@@ -70,15 +87,16 @@ async function screenFailure({ db, registry }: Ports, actor: { userId: string; c
 }
 
 export async function machineLook(ports: Ports, scope: LookScope,
-  input: MachineLook): Promise<{ machine: string; image: Buffer; warning?: string }> {
+  input: MachineLook): Promise<Picture & { machine: string; warning?: string }> {
   const { db, registry } = ports
   if ((scope.looks ?? 0) >= LOOKS_PER_TURN) throw new Error(`Лимит хода — ${LOOKS_PER_TURN} снимков.`)
+  if (input.source === 'camera' && input.screenId !== undefined) throw new Error('screenId доступен только для снимка экрана.')
   const agent = await machineWith(ports, scope, input.source, input.machine)
   scope.looks = (scope.looks ?? 0) + 1
   // The administrator flag stays off: ownership is what grants the look.
   const actor = { userId: scope.userId, conversationId: scope.conversationId, admin: false }
   try {
-    if (input.source === 'screen') return { machine: agent.name, image: await shootScreen(ports, scope, agent.id) }
+    if (input.source === 'screen') return { machine: agent.name, ...await shootScreen(ports, scope, agent.id, input.screenId) }
     const result = await executeMedia(db, registry, actor, agent.id, 'media.snapshot', { format: 'jpeg', maxWidth: 1280 })
     if (!('width' in result)) throw new Error('media_failed')
     return {
@@ -87,6 +105,7 @@ export async function machineLook(ports: Ports, scope: LookScope,
     }
   } catch (error) {
     const code = error instanceof Error ? error.message : ''
+    if (error instanceof DisplayUnavailable) throw error
     if (code === 'screen_failed') throw new Error(await screenFailure(ports, actor, agent.id))
     const reason = senseReasons[code] ?? 'Не удалось получить снимок.'
     if (code === 'media_failed' && error instanceof MediaFailure) {

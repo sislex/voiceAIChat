@@ -9,11 +9,11 @@ let shot: string
 beforeAll(async () => { shot = (await sharp({ create: { width: 2000, height: 1000, channels: 3, background: 'white' } }).jpeg().toBuffer()).toString('base64') })
 const scope = (): LookScope => ({ userId: 'alice', conversationId: 'c1' })
 
-function setup(mode = 'control') {
+function setup(mode = 'control', screens?: import('@voicechat/shared').ScreenDisplay[]) {
   const inputs: object[] = [], audit = vi.fn(async () => undefined)
   const remoteScreen = vi.fn(async (_id: string, command: { t: string }) => {
     if (command.t === 'screen.capture') return { mimeType: 'image/jpeg', data: shot, width: 2000, height: 1000 }
-    if (command.t === 'screen.capabilities') return { os: 'darwin', capture: 'granted', input: 'granted', hints: [] }
+    if (command.t === 'screen.capabilities') return { os: 'darwin', capture: 'granted', input: 'granted', hints: [], ...(screens && { screens }) }
     const { t: _t, ...input } = command
     inputs.push(input)
     return { ok: true }
@@ -42,7 +42,39 @@ describe('machineAct', () => {
     const click = { type: 'click', x: 1000, y: 500, button: 'left' }
     expect(s.inputs).toEqual([click, click, { type: 'text', text: 'Привет' }, { type: 'key', key: 'Enter' }, { type: 'scroll', x: 0, y: 0, dx: 0, dy: 3 },
       { type: 'down', x: 100, y: 100, button: 'left' }, { type: 'move', x: 200, y: 200 }, { type: 'up', x: 200, y: 200, button: 'left' }, { type: 'move', x: 1999, y: 999 }])
-    expect(s.audit).toHaveBeenCalledTimes(s.inputs.length + 2)
+    expect(result).not.toHaveProperty('screens')
+    expect(s.remoteScreen).toHaveBeenLastCalledWith('a', { t: 'screen.capture', format: 'jpeg', quality: 85, maxWidth: 1920 })
+    expect(s.audit).toHaveBeenCalledTimes(s.inputs.length + 4)
+  })
+
+  it('lists displays, binds input to the seen one and keeps it across actions', async () => {
+    const screens = [
+      { id: 'one', name: 'Main', primary: true, width: 2000, height: 1000 },
+      { id: 'DP-2', name: 'Side', primary: false, width: 2000, height: 1000 }
+    ]
+    const s = setup('control', screens), turn = scope()
+    const steps: MachineStep[] = [{ do: 'click', x: 96, y: 96 }]
+    const first = await machineLook(s.ports, turn, { source: 'screen' })
+    expect(first.screens).toEqual(screens)
+    expect(first.screenId).toBe('one')
+    await expect(machineAct(s.ports, turn, { screenId: 'DP-2', steps }, live)).rejects.toThrow('machine_look')
+    expect(s.inputs).toEqual([])
+    await machineLook(s.ports, turn, { source: 'screen', screenId: 'DP-2' })
+    for (const screenId of ['DP-2', undefined]) {
+      expect(s.remoteScreen).toHaveBeenLastCalledWith('a', expect.objectContaining({ t: 'screen.capture', screenId: 'DP-2' }))
+      const result = await machineAct(s.ports, turn, { screenId, steps }, live)
+      expect(result.screenId).toBe('DP-2')
+      expect(result.screens).toEqual(screens)
+    }
+    expect(s.remoteScreen).toHaveBeenLastCalledWith('a', expect.objectContaining({ t: 'screen.capture', screenId: 'DP-2' }))
+    expect(s.inputs).toEqual(Array(2).fill({ type: 'click', x: 100, y: 100, button: 'left' }))
+  })
+
+  it('never silently selects the primary display on an older agent', async () => {
+    const s = setup()
+    await expect(machineLook(s.ports, scope(), { source: 'screen', screenId: 'other' })).rejects.toThrow('Экран недоступен')
+    expect(s.remoteScreen).toHaveBeenCalledTimes(1)
+    expect(s.remoteScreen).toHaveBeenCalledWith('a', { t: 'screen.capabilities' })
   })
 
   it.each([

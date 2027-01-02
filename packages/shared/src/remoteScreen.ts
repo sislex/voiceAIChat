@@ -6,7 +6,9 @@ export function screenNotice(policy?: { remoteScreen?: RemoteScreenMode }) {
   return policy?.remoteScreen && policy.remoteScreen !== 'off' ? { remoteScreenNotice: REMOTE_SCREEN_NOTICE } as const : {}
 }
 export type ScreenPermission = 'granted' | 'missing' | 'unsupported'
+export type ScreenDisplay = import('@sislexa/agent-contracts').ScreenDisplay
 export interface ScreenCapabilities {
+  screens?: ScreenDisplay[]
   os: string
   capture: ScreenPermission
   input: ScreenPermission
@@ -47,7 +49,7 @@ export interface RemoteScreenRpc {
   }]
   'browser.close': [Session, Done]
   'screen.capabilities': [Record<never, never>, ScreenCapabilities]
-  'screen.capture': [Capture & { maxWidth?: number }, ScreenImage]
+  'screen.capture': [Capture & { maxWidth?: number; screenId?: string }, ScreenImage]
   'screen.input': [ScreenInput, Done]
 }
 export type RemoteScreenMethod = keyof RemoteScreenRpc

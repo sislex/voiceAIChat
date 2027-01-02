@@ -4,7 +4,7 @@ import { machineWith, machine, type Ports } from './chatComputers.js'
 import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
 import { executeScreen } from '../agents/remoteScreen.js'
-import { senseReasons, shootScreen, type LookScope } from './machineLook.js'
+import { senseReasons, screenSelector, shootScreen, type LookScope } from './machineLook.js'
 
 export const ACTS_PER_TURN = 60
 const at = { x: z.number().int().min(0), y: z.number().int().min(0) }
@@ -20,6 +20,7 @@ const step = z.discriminatedUnion('do', [
 ])
 export type MachineStep = z.infer<typeof step>
 export const machineActInput = {
+  screenId: screenSelector,
   steps: z.array(step).min(1).max(10),
   machine
 }
@@ -39,7 +40,7 @@ export function keyChord(key: string): string {
   return parts.join('+')
 }
 
-export async function machineAct(ports: Ports, scope: LookScope, input: { steps: MachineStep[]; machine?: string }, live: () => boolean) {
+export async function machineAct(ports: Ports, scope: LookScope, input: { steps: MachineStep[]; machine?: string; screenId?: string }, live: () => boolean) {
   const { db, registry } = ports
   if ((scope.acts ?? 0) >= ACTS_PER_TURN) throw new Error(`Лимит хода — ${ACTS_PER_TURN} серий действий. Расскажи, что сделано, и спроси, продолжать ли.`)
   const agent = await machineWith(ports, scope, 'control', input.machine)
@@ -48,6 +49,9 @@ export async function machineAct(ports: Ports, scope: LookScope, input: { steps:
   const pointed = input.steps.flatMap(item => 'x' in item ? 'toX' in item ? [item, { x: item.toX, y: item.toY }] : [item] : [])
   // A click chosen on an unseen or older screen could land anywhere.
   if (pointed.length && !seen) throw new Error('Сначала посмотри на экран этого компьютера: machine_look, source screen.')
+  if (input.screenId !== undefined && input.screenId !== seen?.screenId) {
+    throw new Error('Сначала вызови machine_look с source screen и тем же screenId.')
+  }
   if (seen && pointed.some(point => point.x >= seen.width || point.y >= seen.height)) throw new Error(`Координаты вне снимка ${seen.width}×${seen.height}.`)
   const steps = input.steps.map(item => item.do === 'key' ? { ...item, key: keyChord(item.key) } : item)
   scope.acts = (scope.acts ?? 0) + 1
@@ -84,7 +88,7 @@ export async function machineAct(ports: Ports, scope: LookScope, input: { steps:
     }
     if (!live()) throw new Error('Ход остановлен.')
     await delay(300)
-    return { machine: agent.name, done, image: await shootScreen(ports, scope, agent.id) }
+    return { machine: agent.name, done, ...await shootScreen(ports, scope, agent.id, seen?.screenId) }
   } catch (error) {
     // The screen may have changed: the next pointed step needs a new picture.
     scope.batchScreens?.delete(agent.id)
