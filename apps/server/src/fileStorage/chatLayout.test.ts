@@ -132,6 +132,28 @@ it('checks authority, quota, paths and combined turn limits before publishing ou
   expect((await layout.list('owner', id)).entries.every(entry => entry.labels?.includes('generated'))).toBe(true)
 })
 
+it('crops, rotates clockwise, resizes and converts a copy without drawing', async () => {
+  await db.identity.createUser('owner', '', 'admin')
+  const { id } = await db.chat.createConversation('owner', 'Pixels')
+  conversations.set(id, { title: 'Pixels' })
+  const photo = await sharp(Buffer.from([0,0,0, 255,0,0, 0,255,0]), { raw: { width: 3, height: 1, channels: 3 } }).png().toBuffer()
+  const stored = await layout.write('owner', id, 'pixels.png', photo, { mimeType: 'image/png' }, 'attached')
+  const source = 'storage:' + stored.ref.spaceId + '/' + stored.ref.path
+  const ports = { db, storage: layout.service }
+  const context = { userId: 'owner', conversationId: id }
+  const output: ChatOutput = { files: [], generate: vi.fn() }
+  const crop = { left: 1, top: 0, width: 2, height: 1 }
+  await writeChatFile(ports, context, output, { source, transform: { crop, rotate: 90 } }, () => true)
+  const read = async (path: string) => Buffer.from(await readChatImageBytes(ports, context, path, 1024 * 1024), 'base64')
+  const rotated = await read(output.files[0].path)
+  expect(await sharp(rotated).metadata()).toMatchObject({ width: 1, height: 2 })
+  expect([...await sharp(rotated).raw().toBuffer()]).toEqual([255,0,0, 0,255,0])
+  await writeChatFile(ports, context, output, { source, transform: { width: 30, format: 'webp' } }, () => true)
+  expect(await sharp(await read(output.files[1].path)).metadata()).toMatchObject({ width: 30, height: 10, format: 'webp' })
+  expect(await read(source)).toEqual(photo)
+  expect(output.generate).not.toHaveBeenCalled()
+})
+
 it('gives the drawing tool a conversation picture as the source of a change', async () => {
   await db.identity.createUser('owner', '', 'admin')
   const { id } = await db.chat.createConversation('owner', 'Photo')
@@ -172,6 +194,10 @@ it('creates files on an empty minimal Chat turn and restores the answer from SQL
     claude: { send(request, handlers) {
       if (request.historyMcpUrl) {
         expect(request.prompt).toContain('chat_image_generate')
+        const instructions = (request.systemPrompt ?? '') + request.prompt
+        for (const hint of ['Описывай только видимое', 'Для сравнения', 'Таблицы', 'не угадывай', 'region', 'zoom', 'transform']) {
+          expect(instructions).toContain(hint)
+        }
         grant = new URL(request.historyMcpUrl).searchParams.get('turn')!
         done = () => { void handlers.onDone('') }
       } else {

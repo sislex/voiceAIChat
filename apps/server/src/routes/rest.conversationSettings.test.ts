@@ -13,6 +13,23 @@ beforeEach(() => { ({ db, agentRegistry } = harness) })
 
 describe('Web context', () => {
   const web = setupRestHarness({ env: { VC_WEB_URL: 'https://web.invalid', VC_WEB_TURN_SECRET: 'test-secret' } })
+  it('selects Pictures alone or as part of Chat and previews the instruction', async () => {
+    const created = (await web.inj({ method: 'POST', url: '/api/conversations', payload: { title: 'Pictures' } })).json()
+    const url = '/api/conversations/' + created.id + '/context-configuration'
+    for (const [payload, image, internet] of [
+      [{ requiredOnly: true, image: true }, true, false],
+      [{ requiredOnly: true, web: true }, false, true],
+      [{ requiredOnly: true }, false, false],
+      [{ assistantMode: 'chat' }, true, true],
+      [{ assistantMode: 'chat', disabled: ['instruction-image'] }, false, true]
+    ] as const) {
+      const response = await web.inj({ method: 'POST', url, payload })
+      expect(response.statusCode).toBe(200)
+      const preview = response.json().promptPreview.text
+      expect(preview.includes('Нечитаемое не угадывай')).toBe(image)
+      expect(preview.includes('web_fetch скачивает страницы')).toBe(internet)
+    }
+  })
   it('keeps Web available and toggleable after applying Required', async () => {
     const created = (await web.inj({ method: 'POST', url: '/api/conversations', payload: { title: 'Web' } })).json()
     const base = '/api/conversations/' + created.id

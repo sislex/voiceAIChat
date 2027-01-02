@@ -59,6 +59,22 @@ describe('conversation file reads', () => {
     await expect(readChatFile(f.ports, f.context, path)).rejects.toThrow('forbidden')
     expect(f.storage.readThumbnail).not.toHaveBeenCalled()
   })
+  it('magnifies original pixels within a bounded region and accounts for the bytes', async () => {
+    const f = await fixture()
+    const region = { left: 1100, top: 850, width: 100, height: 50 }
+    const read = () => readChatFile(f.ports, f.context, 'storage:s/image.png', 0, { region, zoom: 4 })
+    const result = await read()
+    expect(result.content[0]).toMatchObject({ text: 'Оригинал 1200×900, показано 400×200.' })
+    const block = result.content[1]
+    if (block.type !== 'image') throw Error('missing image')
+    const data = Buffer.from(block.data, 'base64')
+    expect(await sharp(data).metadata()).toMatchObject({ width: 400, height: 200 })
+    expect(f.context.bytes).toBe(data.length)
+    expect(f.storage.readThumbnail).not.toHaveBeenCalled()
+    region.left++
+    await expect(read()).rejects.toThrow('invalid_region')
+    expect(f.context.bytes).toBe(data.length)
+  })
   it('rechecks conversation owner and storage ACL on every call', async () => {
     const f = await fixture()
     await readChatFile(f.ports, f.context, 'storage:s/image.png')

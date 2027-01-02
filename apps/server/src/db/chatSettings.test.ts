@@ -118,6 +118,10 @@ describe('canonical persisted chat settings', () => {
     expect(await db.chat.createConversation('alice', 'Web default'))
       .toMatchObject({ assistantMode: 'chat', disabledContext: ['required-only', 'web-mode'] })
 
+    await db.settings.saveSettings('alice', { ...DEFAULT_SETTINGS, defaultContextPresetId: 'mode:image' })
+    expect(await db.chat.createConversation('alice', 'Image default'))
+      .toMatchObject({ assistantMode: 'chat', disabledContext: ['required-only', 'image-mode'] })
+
     await db.settings.saveSettings('alice', {
       ...DEFAULT_SETTINGS,
       contextPresets: [{ id: 'quiet', name: 'Quiet', assistantMode: 'workspace', disabled: ['personalization'] }],
