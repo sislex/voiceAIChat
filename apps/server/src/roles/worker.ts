@@ -3,6 +3,7 @@ import {
   type LlmClient, type LlmProvider, type LlmRequest, type ModeCapabilities, type PlanStage,
   type TurnErrorReason, type TurnMeta, type WorkerResult
 } from '@voicechat/shared'
+import { asksForMedia, VIDEO_MODE_TEXT } from '../prompt/videoMode.js'
 import { redact } from '../util/redact.js'
 import { uiTestingInstructions } from '../prompt/chatInstructionFilter.js'
 import { dispatcherApplies, dispatchCapabilities } from '../prompt/dispatcher.js'
@@ -68,8 +69,6 @@ export function searchBase<T extends LlmRequest>(base: T): T {
   url.searchParams.set('tools', 'stands_list,stand_files')
   return { ...cleanBase(base), previewMcpUrl: undefined, makeMcpUrl: url.href } as T
 }
-
-import { asksForMedia, VIDEO_MODE_TEXT } from '../prompt/videoMode.js'
 
 interface WorkerWorkspace { agentId: string; cwd: string }
 
@@ -231,13 +230,12 @@ export async function runWorker(options: WorkerOptions): Promise<WorkerRun> {
       if (options.media && !repair && !stage.clean && (material || asksForMedia(stage.task))) {
         request.historyMcpUrl = options.media.url
         request.toolOnly = true
-        system += '\n' + VIDEO_MODE_TEXT + '\n' + JSON.stringify(options.media.paths)
-      }
-      request.systemPrompt = system
+        request.systemPrompt = system + '\n' + VIDEO_MODE_TEXT + '\n' + JSON.stringify(options.media.paths)
+      } else request.systemPrompt = system
       snapshot.composite = true
       snapshot.input = prompt
-      snapshot.system = system
-      row.inputBytes = Buffer.byteLength(system + prompt)
+      snapshot.system = request.systemPrompt
+      row.inputBytes = Buffer.byteLength(request.systemPrompt + prompt)
       if (material?.attachments?.length) request.attachments = material.attachments
       const output = await sendRole(options, options.wrap(options.client), request, observation, spend, usage, remaining(), options.idleMs)
       snapshot.output = output

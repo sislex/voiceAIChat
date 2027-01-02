@@ -1640,7 +1640,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
     const roleSource = immediate && immediate.role !== 'ai' ? immediate : undefined
     const uploadIds = roleSource && !attachmentSource ? roleSource.attachments?.flatMap(a => a.uploadId ? [a.uploadId] : []) : req.attachments
     const workspaceMedia = workspaceMode && !isolation && !req.delegation && conv?.assistantKind !== 'make'
-      && (conv?.assistantMode ?? 'workspace') === 'workspace' && !!deps.chatFileStorage
+      && conv?.assistantKind !== 'console-reader' && (conv?.assistantMode ?? 'workspace') === 'workspace' && !!deps.chatFileStorage
     const storedChatFiles = chatFilesEnabled || workspaceMedia
       ? await prepare('файлы чата', listChatFiles({ db: deps.db, storage: deps.chatFileStorage! }, { userId, conversationId }).catch(() => []))
       : []
@@ -3157,11 +3157,18 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
         }
         turn.journal = new PlanJournal(deps.db.chat, userId, conversationId, turnId,
           req.runPlan ? randomUUID() : source.sourceMessageId, turn.execTarget)
-        const stageToken = mediaEnabled && mediaRequest ? randomUUID() : undefined
+        const wantsMedia = mediaRequest || source.plan.stages.some(stage => asksForMedia(stage.task))
+          || attachments.some(file => isChatMedia(file.serverPath))
+        const stageToken = mediaEnabled && wantsMedia ? randomUUID() : undefined
         const current = mediaPaths.filter(path => attachmentPaths.includes(path))
         const paths = current.length ? current : mediaPaths
-        if (stageToken) deps.historyTool!.register(stageToken, { userId, conversationId, mediaOnly: true, filesOnly: true,
-          mediaPaths: paths, output: chatOutput, cancelMedia: new AbortController() })
+        if (stageToken) {
+          const stageCancel = new AbortController()
+          if (cancelMedia.signal.aborted) stageCancel.abort()
+          else cancelMedia.signal.addEventListener('abort', () => stageCancel.abort(), { signal: stageCancel.signal })
+          deps.historyTool!.register(stageToken, { userId, conversationId, mediaOnly: true, filesOnly: true,
+            mediaPaths: [...paths], output: chatOutput, cancelMedia: stageCancel })
+        }
         turn.planWork = runPlanTurn({ material,
           media: stageToken ? { url: deps.historyMcpBaseUrl + '&turn=' + stageToken, paths } : undefined, hasUploads: attachments.length > 0,
           writeAccess, browser: planBrowser,

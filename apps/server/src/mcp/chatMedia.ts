@@ -104,7 +104,9 @@ export async function chatMedia(ports: Ports, scope: Scope, input: z.input<typeo
       if (!scope.output) throw Error('Сохранение файлов недоступно.')
       signal.throwIfAborted()
       const saved = await writeChatFile(ports, scope, scope.output, { name, mimeType, base64: data.toString('base64') }, () => !signal.aborted)
-      return JSON.parse(saved.content[0].text)
+      const file: { path: string; size: number } = JSON.parse(saved.content[0].text)
+      if (isChatMedia(file.path)) scope.mediaPaths?.push(file.path)
+      return file
     }
     if (job.action === 'look') return await look()
     if (job.action === 'convert') {
@@ -123,14 +125,23 @@ export async function chatMedia(ports: Ports, scope: Scope, input: z.input<typeo
     }
     if (!audio) return await look('В файле нет звуковой дорожки.')
     const end = Math.min(to, from + 30)
-    const pcm = await decode(from, audio, ['-vn','-t',String(end - from),'-ac','1','-ar','16000','-f','s16le','pipe:1'], 960000)
+    const pcm = await decode(from, audio, [
+      '-vn', '-t', String(end - from), '-ac', '1', '-ar', '16000', '-f', 's16le', 'pipe:1'
+    ], 960000).catch(error => {
+      signal.throwIfAborted()
+      if (!video) throw error
+      return undefined
+    })
+    if (!pcm?.length) return await look('Не удалось извлечь звук в указанном интервале.')
     const cues = await recognize(ports.speech ?? {}, pcm, job.language ?? 'ru', !!job.speakers, signal)
     signal.throwIfAborted()
     if (!cues) return await look('Распознавание речи недоступно. Сообщи об этом пользователю.')
-    const segments = cues.map(cue => ({
-      startMs: Math.round(from * 1000 + cue.startMs), endMs: Math.round(Math.min(end * 1000, from * 1000 + cue.endMs)),
-      text: cue.text, speaker: job.speakers ? cue.speaker : undefined
-    }))
+    const segments = cues.flatMap(cue => {
+      const startMs = Math.round(from * 1000 + Math.max(0, cue.startMs))
+      const endMs = Math.round(Math.min(end * 1000, from * 1000 + cue.endMs))
+      if (!(startMs < endMs) || !cue.text.trim()) return []
+      return [{ startMs, endMs, text: cue.text, speaker: job.speakers ? cue.speaker : undefined }]
+    })
     if (JSON.stringify(segments).length > 100000) throw Error('Слишком длинная расшифровка. Сократите интервал.')
     const file = job.save && segments.length ? await save('transcript.' + job.save,
       { txt: 'text/plain', srt: 'application/x-subrip', vtt: 'text/vtt' }[job.save], Buffer.from(subtitles(segments, job.save))) : undefined

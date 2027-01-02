@@ -20,6 +20,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chatMedia } from '../mcp/chatMedia.js'
 
+let storageQuota: number
 let db: VoiceChatDb, raw: FileStorageService, layout: ChatLayout
 const conversations = new Map<string, {title: string; projectId?: string; assistantKind?: string}>()
 const lookup = async (user: string, id: string) => user === 'owner' ? conversations.get(id) ?? null : null
@@ -28,8 +29,9 @@ beforeEach(async () => {
   conversations.clear()
   conversations.set('a', { title: 'План' }); conversations.set('b', { title: 'План' })
   const blobs = new Map<string, Uint8Array>()
+  storageQuota = 1e6
   raw = createFileStorageService({
-    metadata: db.storageMetadata(), now: Date.now, newId: randomUUID, quota: async () => 1e6,
+    metadata: db.storageMetadata(), now: Date.now, newId: randomUUID, quota: async () => storageQuota,
     nodeInfo: () => [{ id: 'n', online: true, capacityBytes: 1e9, usedBytes: 0, lastSeenAt: 1 }],
     nodes: () => [{ id: 'n', health: async () => { throw Error('unused') },
       put: async (id, bytes) => { blobs.set(id, bytes as Uint8Array) },
@@ -45,6 +47,48 @@ const write = (id: string, name = 'note.txt') => layout.write('owner', id, name,
 const text = async (space: string, path: string) => Buffer.from((await layout.service.readFile('owner', space, path)).bytes).toString()
 
 const missingMedia = ['ffmpeg', 'ffprobe'].some(cmd => spawnSync(cmd, ['-version']).status !== 0)
+it('limits concurrent media jobs across users before reading storage', async () => {
+  const ports = { db, storage: layout.service }
+  const controller = new AbortController()
+  const run = (userId: string) => chatMedia(ports, { userId, conversationId: 'missing' },
+    { action: 'look', path: 'storage:missing/audio.wav' }, controller.signal)
+  const pending = Promise.allSettled([run('one'), run('two')])
+  await expect(run('three')).rejects.toThrow('занята')
+  controller.abort()
+  expect((await pending).every(result => result.status === 'rejected')).toBe(true)
+})
+
+it.skipIf(missingMedia)('bounds audio size and paginates timestamps from the requested offset', async () => {
+  await db.identity.createUser('owner', '', 'admin')
+  const { id } = await db.chat.createConversation('owner', 'Audio')
+  conversations.set(id, { title: 'Audio' })
+  const data = execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440',
+    '-t', '32', '-f', 'wav', 'pipe:1'], { maxBuffer: 4 * 1024 * 1024 })
+  storageQuota = 4 * 1024 * 1024
+  await layout.write('owner', id, 'voice.wav', data, { mimeType: 'audio/wav' }, 'attached')
+  const scope = { userId: 'owner', conversationId: id }
+  const start = vi.fn((_, event: (e: SttClientEvent) => void) => ({
+    write: vi.fn(), cancel: vi.fn(), end: () => {
+      event({ t: 'final', runId: 'audio-test', text: 'Example', segments: [] })
+      event({ t: 'completed' } as SttClientEvent)
+    }
+  }))
+  const ports = { db, storage: layout.service, speech: { stt: () => ({ start }) as unknown as SttClient } }
+  const run = (from: number) => chatMedia(ports, scope, { action: 'transcribe', from,
+    path: 'storage:conversation:' + id + '/attachments/voice.wav' }, new AbortController().signal)
+  try {
+    vi.stubEnv('VC_CHAT_MEDIA_MAX_MB', '1')
+    await expect(run(1)).rejects.toThrow('размера')
+    expect(start).not.toHaveBeenCalled()
+  } finally { vi.unstubAllEnvs() }
+  for (const from of [1, 31]) {
+    const first = (await run(from)).content[0]
+    if (first.type !== 'text') throw Error('missing metadata')
+    expect(JSON.parse(first.text)).toMatchObject({ nextFrom: from === 1 ? 31 : null,
+      segments: [{ startMs: from * 1000, endMs: from === 1 ? 31000 : 32000 }] })
+  }
+})
+
 it.skipIf(missingMedia).each(['mp4', 'webm', 'silent'])('processes scoped %s media and cleans up on cancellation', async mode => {
   await db.identity.createUser('owner', '', 'admin')
   const { id } = await db.chat.createConversation('owner', 'Media')

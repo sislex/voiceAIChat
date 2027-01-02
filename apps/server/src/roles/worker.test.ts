@@ -22,6 +22,15 @@ const base = {
 const workspace = { agentId: 'copy-agent', cwd: '/copy dir' }
 const writer = { ...stage, access: 'write' as const }
 
+it.each(['Посмотри видео', 'Проверь отчёт'])('limits media credentials to the requesting stage %s', async task => {
+  const { options, requests } = setup('Done')
+  const media = { url: 'https://example.org/media', paths: ['storage:conversation:one/clip.mp4'] }
+  await runWorker({ ...options, stage: { ...stage, task }, media })
+  const requested = task.includes('видео')
+  expect(requests[0].historyMcpUrl).toBe(requested ? media.url : undefined)
+  expect(requests[0].systemPrompt?.includes(media.paths[0])).toBe(requested)
+})
+
 it('preserves the serialized read request without a copy', () => {
   const ro = 'https://example.org/tools?token=abc&ro=1'
   expect(JSON.stringify(workerRequest(base, 'task', 'system'))).toBe(JSON.stringify({

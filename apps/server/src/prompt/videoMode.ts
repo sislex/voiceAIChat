@@ -9,7 +9,7 @@ export const VIDEO_MODE_TEXT = [
 
 export function withVideoMode(items: ChatInstruction[], conversation: Pick<Conversation, 'assistantKind' | 'assistantMode'> | null | undefined,
   builtin?: (id: string) => string) {
-  if (!conversation || conversation.assistantKind === 'make' || !['chat', 'workspace'].includes(conversation.assistantMode ?? 'workspace')) return items
+  if (!conversation || conversation.assistantKind === 'make' || conversation.assistantKind === 'console-reader' || !['chat', 'workspace'].includes(conversation.assistantMode ?? 'workspace')) return items
   return [...items, { id: 'video', title: 'Видео', enabled: true, description: 'Просмотр, расшифровка и разделение видео и звука.',
     text: builtin?.('builtin.mode.video') ?? VIDEO_MODE_TEXT }]
 }
