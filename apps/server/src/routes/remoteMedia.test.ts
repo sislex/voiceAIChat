@@ -92,8 +92,15 @@ it('revokes pending video with sound and never dispatches video to legacy agents
   expect(send).not.toHaveBeenCalled()
 })
 
+it.each(['camera', 'microphone', 'speaker'])('allows stop with only %s enabled', async grant => {
+  await policy({ ...MEDIA_OFF, [grant]: true })
+  expect((await action('stop')).json()).toEqual({ ok: true })
+  expect(frames.at(-1)).toMatchObject({ t: 'media.stop' })
+})
+
 it('requires explicit per-device grants and limits policy edits to owner and admin', async () => {
   expect((await h.db.machines.machinePolicy(id))?.policy.remoteMedia).toEqual(MEDIA_OFF)
+  expect((await action('stop')).statusCode).toBe(403)
   expect((await action('snapshot', {}, 'admin')).statusCode).toBe(403)
   expect((await policy(all, 'other')).statusCode).toBe(404)
   expect((await post(REST.agentPolicy(id), { policy: { remoteMedia: { camera: true } } })).statusCode).toBe(400)
@@ -103,7 +110,6 @@ it('requires explicit per-device grants and limits policy edits to owner and adm
   expect((await action('snapshot', {}, 'other')).statusCode).toBe(403)
   expect((await action('record', { seconds: 1 })).statusCode).toBe(403)
   expect((await action('play', audio)).statusCode).toBe(403)
-  expect((await action('stop')).statusCode).toBe(403)
   expect(frames.some(frame => frame.requestId)).toBe(false)
   const response = await action('snapshot', { cameraId: 'one' })
   expect(response.headers['content-type']).toBe('image/jpeg')
