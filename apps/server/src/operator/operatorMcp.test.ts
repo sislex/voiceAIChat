@@ -719,7 +719,9 @@ describe('operator mode tools', () => {
   it('keeps daemon and reuse events across the Core UI and train jobs', async () => {
     const { exec, status } = await shipFixture()
     const result = (data: object) => ({ exitCode: 0, timedOut: false, output: JSON.stringify({ id: '20261215-221500-42', ...data }) })
-    exec.mockResolvedValueOnce(result({ kind: 'core-ui' }))
+    exec.mockResolvedValueOnce({ timedOut: true, exitCode: 1, output: '' })
+      .mockImplementationOnce(async (...args: unknown[]) => result({ kind: 'core-ui',
+        recoveryId: String(args[1]).split(' ').pop(), running: 'true', exit: '' }))
       .mockResolvedValueOnce(result({ exit: '0', events: 'RELEASE docker started\nRELEASE reuse core-ui 1.5.213' }))
       .mockResolvedValueOnce(result({}))
       .mockResolvedValueOnce(result({ exit: '0', events: 'RELEASE reuse kanban 2.0.1\nRELEASE cli ci-pending aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nRELEASE docker retained' }))
@@ -1002,6 +1004,69 @@ describe('operator mode tools', () => {
     expect(JSON.stringify([result, await db.settings.listOperatorJournal(projectId, 10)])).not.toContain('private-output')
   })
 
+  it('recovers only the confirmed package launch and never republishes after timeout', async () => {
+    const id = '20261216-010000-1'
+    let found = false
+    let allowed = true
+    let key = ''
+    const exec = vi.fn(async (_agent: string, command: string) => {
+      if (command.includes(' core-ui ')) {
+        key = command.split(' ').pop()!
+        return { timedOut: true, exitCode: 1, output: 'private-output' }
+      }
+      const lookup = command.includes(' package-status ')
+      return { timedOut: false, exitCode: lookup && !found ? 2 : 0, output: JSON.stringify(
+        lookup && !found ? { error: 'not_found', tail: 'private-output' } :
+          { id, kind: 'core-ui', recoveryId: key, running: 'false', exit: '0', extra: 'private-output' }) }
+    })
+    await makeApp({ machines: { exec, canUse: async () => allowed } })
+    const args = { package: 'core-ui', summary: 'UI fixes', agentId: 'm6' }
+    await db.chat.addMessage(U, conversationId, 'u1', 'Выпусти Core UI', '10:00')
+    const { confirmationCode } = (await call('package_release', args)).json
+    expect(key).toBe('')
+    await db.chat.addMessage(U, conversationId, 'u1', 'да', '10:01')
+    const lost = await call('package_release', { ...args, confirmationCode })
+    expect(key).toMatch(/^[a-f0-9]{32}$/)
+    expect(lost.json).toMatchObject({ error: 'launcher_timeout', lookupError: 'train_not_found', recoveryId: key })
+    const status = (recoveryId: string, agentId?: string) => call('release_train_status', { recoveryId, agentId })
+    const count = exec.mock.calls.length
+    expect((await status('0'.repeat(32))).json.error).toBe('train_not_found')
+    expect((await status(key, 'm2')).json.error).toBe('machine_mismatch')
+    expect((await call('release_train_status', { trainId: id, agentId: 'm6' })).json.error).toBe('train_not_found')
+    allowed = false
+    expect((await status(key)).json.error).toBe('machine_forbidden')
+    expect(exec).toHaveBeenCalledTimes(count)
+    allowed = true
+    found = true
+    const recovered = await status(key)
+    expect(recovered.json).toMatchObject({ agentId: 'm6', trainId: id, recovered: true, exit: '0' })
+    expect((await call('release_train_status', { trainId: id, agentId: 'm2' })).json.error).toBe('machine_mismatch')
+    expect(exec.mock.calls.filter(([, command]) => command.includes(' core-ui '))).toHaveLength(1)
+    expect(JSON.stringify([lost, recovered, await db.settings.listOperatorJournal(projectId)])).not.toContain('private-output')
+  })
+
+  it('keeps concurrent package lookups distinct and rejects a different request in the reply', async () => {
+    const keys: string[] = []
+    const exec = vi.fn(async (_agent: string, command: string) => {
+      const key = command.split(' ').pop()!
+      if (command.includes(' core-ui ')) {
+        keys.push(key)
+        throw Error('private-output')
+      }
+      return { timedOut: false, exitCode: 0, output: JSON.stringify({ recoveryId: keys[0], kind: 'core-ui',
+        id: '20261216-010000-1', running: 'true', exit: '', tail: 'private-output' }) }
+    })
+    await makeApp({ requireConfirmations: false, machines: { exec, canUse: async () => true } })
+    const start = () => call('package_release', { package: 'core-ui', summary: 'UI fixes', agentId: 'm6' })
+    const results = await Promise.all([start(), start()])
+    expect(new Set(keys).size).toBe(2)
+    expect(results.map(r => r.json)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ recovered: true, running: 'true', trainId: '20261216-010000-1' }),
+      expect.objectContaining({ lookupError: 'launcher_invalid_response', recoveryId: keys[1] })
+    ]))
+    expect(JSON.stringify(results)).not.toContain('private-output')
+  })
+
   it('recovers the original package request across turns and launches only once with its code', async () => {
     const exec = vi.fn(async (_agent: string, command: string) => ({
       exitCode: 0, timedOut: false, output: command.includes(' core-ui ') ? '{"kind":"core-ui","id":"20261216-010000-1","extra":"private-output"}' : ''
@@ -1168,7 +1233,8 @@ esac`, { mode: 0o755 })
     expect(exec.mock.calls[0]).toMatchObject(['m2', expect.stringContaining('[ -x '), 20_000, expect.anything()])
     await db.chat.addMessage(U, conversationId, 'u1', 'да', '10:01')
     expect((await call('package_release', { package: 'core-ui', summary: 'Режим «Оператор»', agentId: 'm2', confirmationCode: String(asked.json.confirmationCode) })).json).toMatchObject({ kind: 'core-ui', trainId: '20261216-010000-1' })
-    expect(exec.mock.calls[1]![1]).toBe(`"$HOME/.sislexa/bin/sislexa-release-train-launcher" core-ui ${Buffer.from('Режим «Оператор»').toString('base64')}`)
+    expect(exec.mock.calls[1]![1].split(' ')).toEqual(['"$HOME/.sislexa/bin/sislexa-release-train-launcher"',
+      'core-ui', Buffer.from('Режим «Оператор»').toString('base64'), expect.stringMatching(/^[0-9a-f]{32}$/)])
     const sha = 'f'.repeat(40)
     // The build machine of the previous job is the default.
     const image = await call('image_build_push', { image: 'storage', commit: sha })

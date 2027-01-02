@@ -465,7 +465,7 @@ interface ShipState {
   deploy: boolean; activeTurns?: number; interruptedTurns?: number; cancelledBy?: string
   docker?: string; dockerStarted?: boolean; reused?: Record<string, string>
   cli?: { status: string; sha: string; keptPrevious: boolean }
-  trainId?: string; agentId?: string; version?: string; releaseId?: string; error?: string; detail?: string; updatedAt: number
+  trainId?: string; recoveryId?: string; agentId?: string; version?: string; releaseId?: string; error?: string; detail?: string; updatedAt: number
 }
 const ships = new Map<string, ShipState>()
 const SHIP_ACTIVE: ReadonlyArray<ShipState['stage']> = ['core-ui', 'building', 'waiting-turns', 'deploying']
@@ -668,12 +668,33 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     if (!await deps.machines.canUse(actor.userId, agentId, actor.projectId)) return reply({ error: 'machine_forbidden' }, true)
     return agentId
   }
-  const launcher = async (agentId: string, args: string[]) => {
-    const result = await deps.machines!.exec(agentId, [RELEASE_TRAIN_LAUNCHER, ...args].join(' '), 60_000,
+  const execLauncher = (agentId: string, args: string[]) =>
+    deps.machines!.exec(agentId, [RELEASE_TRAIN_LAUNCHER, ...args].join(' '), 60_000,
       { source: 'system', userId: actor.userId, conversationId: actor.conversationId }).catch(() => null)
-    if (!result) return reply({ agentId, error: 'launcher_unavailable' }, true)
-    if (result.timedOut) return reply({ agentId, error: 'launcher_timeout' }, true)
+  const recoverPackage = async (agentId: string, recoveryId: string, originalError?: string) => {
+    const failure = (error: string) => reply({ agentId, recoveryId, error: originalError ?? error,
+      ...(originalError ? { lookupError: error } : {}),
+      hint: 'Повтори только release_train_status с recoveryId. Не запускай выпуск повторно.' }, true)
+    const result = await execLauncher(agentId, ['package-status', recoveryId])
+    if (!result || result.timedOut) return failure(result ? 'launcher_timeout' : 'launcher_unavailable')
+    try {
+      const job = JSON.parse(result.output.trim())
+      if (job.error === 'not_found') return failure('train_not_found')
+      if (result.exitCode !== 0 || 'error' in job || job.kind !== 'core-ui' || job.recoveryId !== recoveryId ||
+          typeof job.id !== 'string' || !TRAIN_ID.test(job.id) || !['true', 'false'].includes(job.running) ||
+          !['', '0', '1'].includes(job.exit) || (job.running === 'true' && job.exit !== ''))
+        return failure('launcher_invalid_response')
+      return reply({ agentId, id: job.id, trainId: job.id, kind: 'core-ui', recovered: true, running: job.running, exit: job.exit })
+    } catch { return failure('launcher_invalid_response') }
+  }
+  const launcher = async (agentId: string, args: string[]) => {
     const packageRelease = args[0] === 'core-ui' || args[0] === 'ship-ui'
+    const recoveryId = packageRelease ? randomBytes(16).toString('hex') : undefined
+    const result = await execLauncher(agentId, recoveryId ? [...args, recoveryId] : args)
+    if (!result || result.timedOut) {
+      const error = result ? 'launcher_timeout' : 'launcher_unavailable'
+      return recoveryId ? recoverPackage(agentId, recoveryId, error) : reply({ agentId, error }, true)
+    }
     if (packageRelease && (result.exitCode === 126 || result.exitCode === 127))
       return packageFailure(agentId, result.exitCode)
     const invalid = () => reply({ agentId, error: 'launcher_invalid_response' }, true)
@@ -779,13 +800,26 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
   }, checkedBuild('image_build_push', checkImageBuilder, buildImage))
 
   server.registerTool('release_train_status', {
-    description: descriptionFor(server, 'builtin.tool.kb.release_train_status', 'Оператор: ход задания на машине сборки (поезд, выпуск пакета, сборка образа) по trainId (без него — последнее задание проекта) — идёт ли, код завершения и последние строки журнала без секретов. После поезда смотри release_list: готовую ветку выкладывает release_deploy.'),
-    inputSchema: { trainId: z.string().regex(TRAIN_ID).optional(), agentId: z.string().max(128).optional() }
+    description: descriptionFor(server, 'builtin.tool.kb.release_train_status', 'Оператор: ход задания на машине сборки (поезд, выпуск пакета, сборка образа) по trainId или recoveryId после потери ответа (без обоих — последнее задание проекта) — идёт ли, код завершения и последние строки журнала без секретов. После поезда смотри release_list: готовую ветку выкладывает release_deploy.'),
+    inputSchema: { trainId: z.string().regex(TRAIN_ID).optional(), recoveryId: z.string().regex(/^[0-9a-f]{32}$/).optional(), agentId: z.string().max(128).optional() }
   }, guarded('release_train_status', () => 'train status', async (args) => {
+    if (typeof args.recoveryId === 'string') {
+      if (args.trainId) return reply({ error: 'invalid_arguments' }, true)
+      const source = await deps.db.settings.packageRecoveryMachine(actor.projectId, actor.userId, actor.conversationId, args.recoveryId)
+      if (!source) return reply({ error: 'train_not_found' }, true)
+      if (args.agentId && args.agentId !== source) return reply({ error: 'machine_mismatch' }, true)
+      const machine = await buildMachine(source)
+      if (typeof machine !== 'string') return machine
+      const result = await recoverPackage(machine, args.recoveryId)
+      // Record the recovered start so subsequent trainId queries stay on this machine.
+      if (!result.isError) await guard.after('package_release', { agentId: machine, recoveryId: args.recoveryId }, result)
+      return result
+    }
     const latest = typeof args.trainId === 'string' ? null : await deps.db.settings.latestTrain(actor.projectId)
     const trainId = typeof args.trainId === 'string' ? args.trainId : latest?.id
     if (!trainId) return reply({ trains: 'none', note: 'Через инструменты оператора задания сборки в этом проекте не запускались. Готовые выпуски смотри в release_list.' })
-    const source = latest?.agentId ?? await deps.db.settings.trainMachine(actor.projectId, trainId)
+    const source = latest?.agentId ?? await deps.db.settings.trainMachine(actor.projectId, trainId, true)
+    if (!source) return reply({ error: 'train_not_found' }, true)
     const agentId = await buildMachine(args.agentId ?? source)
     if (typeof agentId !== 'string') return agentId
     if (source && source !== agentId) return reply({ error: 'machine_mismatch' }, true)
@@ -805,6 +839,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     const result = redact(await launcher(state.agentId!, command))
     await guard.after(tool, { ...args, agentId: state.agentId }, result)
     const job = jobOf(result)
+    if (typeof job.recoveryId === 'string') state.recoveryId = job.recoveryId
     if (result.isError || typeof job.id !== 'string') { shipFail(state, typeof job.error === 'string' ? job.error : 'launcher_unavailable'); return false }
     Object.assign(state, { trainId: job.id, updatedAt: Date.now() })
     return true

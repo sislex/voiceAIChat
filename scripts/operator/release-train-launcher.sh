@@ -61,6 +61,10 @@ launch() {
     print -r -- "$JOURNAL" > "$LOGS/$ID.resume" || exit 4
     print -r -- "$ID" > "$LOGS/$SOURCE.next" || exit 4
   fi
+  if [[ $kind == core-ui && -n ${REQUEST:-} ]]; then
+    # Reserve the exact request under the launch lock before detaching.
+    ( set -C; print -r -- "$ID" > "$LOGS/$REQUEST.package" ) || { json error launcher_busy; exit 3; }
+  fi
   ( "$@" && echo JOB-OK ) > "$LOGS/$ID.log" 2>&1 &!
   PID=$!
   echo $PID > "$LOGS/$ID.pid"
@@ -240,6 +244,9 @@ if len(ids) == 1: print(ids.pop())
     [ -s "$HOME/.sislexa/config/core/api.token" ] || { json error release_center_token_missing; exit 4; }
     launch resume resume_train "$JOURNAL" "$3" ;;
   core-ui|ship-ui)
+    REQUEST=${3:-}
+    if [[ $1 == ship-ui ]]; then REQUEST=${4:-}; fi
+    [[ -z $REQUEST || $REQUEST =~ '^[0-9a-f]{32}$' ]] || { json error usage; exit 2; }
     [[ ${#2} -ge 4 && ${#2} -le 2000 && ${2:-} =~ '^[A-Za-z0-9+/=]+$' ]] || { json error invalid_summary; exit 2; }
     SUMMARY=$(printf %s "$2" | base64 -d 2>/dev/null) && [ -n "$SUMMARY" ] || { json error invalid_summary; exit 2; }
     [ -x "$HOME/.local/bin/sislexa-core-ui-release-dev" ] || { json error core_ui_release_script_missing; exit 4; }
@@ -254,12 +261,23 @@ if len(ids) == 1: print(ids.pop())
   image)
     [[ ${2:-} == storage && ${3:-} =~ '^[0-9a-f]{40}$' ]] || { json error invalid_image; exit 2; }
     launch image image "$2" "$3" ;;
-  status)
+  package-status|status)
     ID=${2:-}
+    if [[ $1 == package-status ]]; then
+      REQUEST=$ID
+      [[ $REQUEST =~ '^[0-9a-f]{32}$' ]] || { json error invalid_id; exit 2; }
+      [[ -f "$LOGS/$REQUEST.package" ]] || { json error not_found; exit 2; }
+      ID=$(<"$LOGS/$REQUEST.package")
+    fi
     [[ $ID =~ '^[0-9]{8}-[0-9]{6}-[0-9]{1,5}$' ]] || { json error invalid_id; exit 2; }
     [ -f "$LOGS/$ID.log" ] || { json error not_found; exit 2; }
     RUNNING=false; [ ! -f "$LOGS/$ID.exit" ] && [ -f "$LOGS/$ID.pid" ] && kill -0 "$(cat $LOGS/$ID.pid)" 2>/dev/null && RUNNING=true
     EXIT=$(cat "$LOGS/$ID.exit" 2>/dev/null || echo)
+    if [[ $1 == package-status ]]; then
+      [[ -f "$LOGS/$ID.pid" && ( -z $EXIT || $EXIT == 0 || $EXIT == 1 ) ]] || { json error not_found; exit 2; }
+      json id "$ID" kind core-ui recoveryId "$REQUEST" running "$RUNNING" exit "$EXIT"
+      exit 0
+    fi
     if [[ -f "$LOGS/$ID.resume" ]]; then
       REASON=""
       if [[ $EXIT == 1 ]]; then

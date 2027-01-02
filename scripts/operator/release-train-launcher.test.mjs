@@ -113,6 +113,20 @@ for (const scenario of ['remote', 'local', 'fetched', 'retry-failure', 'network'
 }
 
 
+test('package-status selects the reserved job only and never returns logs', t => {
+  const { home, logs } = failedJob(t)
+  const key = 'a'.repeat(32)
+  const lookup = request => spawnSync('zsh', ['-f', launcher, 'package-status', request], {
+    env: { HOME: home, PATH: process.env.PATH }, encoding: 'utf8',
+  })
+  writeFileSync(join(logs, key + '.package'), id + '\n')
+  writeFileSync(join(logs, id + '.pid'), '12345')
+  writeFileSync(join(logs, '20261216-191339-1.log'), 'other job')
+  assert.deepEqual(JSON.parse(lookup(key).stdout), { id, recoveryId: key, kind: 'core-ui', running: 'false', exit: '1' })
+  assert.deepEqual(JSON.parse(lookup('b'.repeat(32)).stdout), { error: 'not_found' })
+  assert.deepEqual(JSON.parse(lookup('../' + key).stdout), { error: 'invalid_id' })
+})
+
 function failedJob(t) {
   const home = mkdtempSync(join(tmpdir(), 'operator-'))
   t.after(() => rmSync(home, { recursive: true, force: true }))

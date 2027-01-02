@@ -430,9 +430,24 @@ export class SettingsRepo extends BaseRepo {
       JSON.stringify(entry.args), entry.outcome, entry.result, entry.createdAt])
   }
 
-  async trainMachine(projectId: string, trainId: string): Promise<string | null> {
+  async packageRecoveryMachine(projectId: string, userId: string, conversationId: string | null, recoveryId: string): Promise<string | null> {
+    const rows = await this.sql.all(`SELECT result, conversation_id FROM operator_journal
+      WHERE project_id = ? AND user_id = ? AND tool = 'package_release' AND outcome = 'error'
+      AND result LIKE ?`, [projectId, userId, '%' + recoveryId + '%']) as Array<{ result: string; conversation_id: string | null }>
+    for (const row of rows) {
+      if (row.conversation_id !== conversationId) continue
+      try {
+        const job = JSON.parse(row.result)
+        if (job.recoveryId === recoveryId && typeof job.agentId === 'string') return job.agentId
+      } catch { /* Ignore truncated journal entries. */ }
+    }
+    return null
+  }
+
+  async trainMachine(projectId: string, trainId: string, forStatus = false): Promise<string | null> {
     const rows = await this.sql.all(`SELECT result FROM operator_journal
-      WHERE project_id = ? AND outcome = 'ok' AND tool IN ('release_train_start', 'release_train_resume')
+      WHERE project_id = ? AND outcome = 'ok' AND (tool IN ('release_train_start', 'release_train_resume')
+        ${forStatus ? "OR tool IN ('package_release', 'image_build_push')" : ''})
       AND result LIKE ?`, [projectId, '%' + trainId + '%']) as Array<{ result: string }>
     const agents = new Set<string>()
     for (const row of rows) {
