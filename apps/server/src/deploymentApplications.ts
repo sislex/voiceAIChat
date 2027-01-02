@@ -72,7 +72,6 @@ export function readApplicationRepositories(root = new URL('../../../', import.m
   const coreUi = record(find('@sislexa/core-ui'))
   const coreUiRepository = typeof coreUi.repository === 'string' ? coreUi.repository.replace(/^https:\/\/github\.com\//, '').replace(/\.git$/, '') : ''
   if (/^[\w.-]+\/[\w.-]+$/.test(coreUiRepository) && typeof coreUi.commit === 'string') {
-    for (const [id, value] of Object.entries(result)) if (value.repository === coreUiRepository) delete result[id]
     result['core-ui'] = { repository: coreUiRepository, commit: coreUi.commit }
   }
   return result
