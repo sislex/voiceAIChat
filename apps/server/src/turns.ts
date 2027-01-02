@@ -645,6 +645,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
   userTurns(operatorId: string): import('./operator/deployTurns.js').DeployTurn[]
   holdStarts(): () => void
   dispatchNext(userId: string, conversationId: string): Promise<void>
+  cancelOperatorChat(conversationId: string, messageId: string | null): Promise<void>
   busy(conversationId: string): boolean
   resumeDeploymentQueue(): Promise<void>
   notifyShip(userId: string, conversationId: string, text: string): Promise<void>
@@ -863,6 +864,20 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
     if (!account || account.blocked) {
       await rejectStart('Учётная запись недоступна.', true)
       return
+    }
+    if (req.fromQueue && req.messageId) {
+      const scopes = await deps.db.chat.operatorMessageScopes(userId, conversationId, req.messageId)
+      if (!scopes.length && 'operatorMessage' in req && req.operatorMessage) {
+        await rejectStart('Связь чатов оператора удалена.')
+        return
+      }
+      if (scopes.length) {
+        const projects = new Set(await deps.db.projects.listMemberProjectIds(userId))
+        if (scopes.some(s => !s.valid || !s.parent_project || !projects.has(s.parent_project) || !projects.has(s.project_id))) {
+          await rejectStart('Поручение оператора недоступно. Проверьте проект и мод беседы.')
+          return
+        }
+      }
     }
     const isolation = labEffects(conversationId)
     if (req.labRun && !isolation) throw Error('Missing lab sandbox')
@@ -1112,6 +1127,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
       }
       return
     }
+    // Stop can arrive after dequeue but before preparation has an AbortController.
+    const reservation = req.fromQueue && queueStarting.get(conversationId)
+    if (reservation && reservation.messageId === req.messageId && stoppedReservations.has(reservation)) return
     starting.set(conversationId, budget.cancellation)
     if ((deps.checkChatLimits || deps.siteTariffs) && !req.servicePaid) {
       let message = ''
@@ -3563,6 +3581,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
   const dispatching = new Set<string>()
   const dispatchAgain = new Set<string>()
   const queueStarting = new Map<string, TurnIdentity>()
+  const stoppedReservations = new WeakSet<TurnIdentity>()
   type DispatchOptions = { approvedId?: string; answerQuestion?: boolean; recovering?: boolean }
   async function dispatchNext(userId: string, conversationId: string, options: DispatchOptions = {}): Promise<void> {
     if (queueStarting.has(conversationId)) return
@@ -4067,6 +4086,11 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
     countUserTurns: operatorId => userTurns(operatorId).length,
     notifyShip,
     dispatchNext,
+    async cancelOperatorChat(id, messageId) {
+      const reservation = queueStarting.get(id)
+      if (reservation && messageId && reservation.messageId === messageId) stoppedReservations.add(reservation)
+      await cancel(id)
+    },
     busy: id => turns.has(id) || starting.has(id) || saving.has(id) || queueStarting.has(id) || preparing.has(id),
     resumeDeploymentQueue,
     holdStarts() {

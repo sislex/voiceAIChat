@@ -269,6 +269,20 @@ export class ChatRepo extends BaseRepo {
     return !!await this.sql.get('SELECT 1 FROM operator_chat_turns WHERE message_id = ? OR wake_id = ? LIMIT 1', [id, id])
   }
 
+  // A paused queue may outlive a project grant or a mode change.
+  async operatorMessageScopes(user: string, conversation: string, message: string) {
+    return this.sql.all<{ project_id: string; parent_project: string | null; valid: number }>(`
+      SELECT l.project_id, p.project_id AS parent_project,
+        CASE WHEN c.user_id = ? AND p.user_id = ? AND c.project_id = l.project_id
+          AND p.assistant_mode = 'operator' AND p.shared_mode_id = 'shared:sislexa-operator'
+          AND ((t.message_id = ? AND c.id = ? AND t.result IS NULL
+            AND c.assistant_mode = 'operator' AND c.shared_mode_id = p.shared_mode_id)
+            OR (t.wake_id = ? AND p.id = ?)) THEN 1 ELSE 0 END AS valid
+      FROM operator_chat_turns t JOIN operator_chats l ON l.child_id = t.child_id
+        JOIN conversations p ON p.id = l.parent_id JOIN conversations c ON c.id = l.child_id
+      WHERE t.message_id = ? OR t.wake_id = ?`, [user, user, message, conversation, message, conversation, message, message])
+  }
+
   async operatorParent(id: string) {
     return (await this.sql.get<{ parent_id: string }>('SELECT parent_id FROM operator_chats WHERE child_id = ?', [id]))?.parent_id
   }
@@ -362,7 +376,7 @@ export class ChatRepo extends BaseRepo {
       await this.lockOperatorParent(user, parent)
       if (await this.sql.get(`SELECT 1 FROM operator_chat_turns t JOIN operator_chats l ON l.child_id = t.child_id
         WHERE l.parent_id = ? AND (t.notified_at > ? OR EXISTS
-          (SELECT 1 FROM conversation_turn_queue q WHERE q.message_id = t.wake_id)) LIMIT 1`, [parent, this.now() - 60000])) return
+          (SELECT 1 FROM conversation_turn_queue q WHERE q.message_id = t.wake_id AND q.status = 'queued')) LIMIT 1`, [parent, this.now() - 60000])) return
       const rows = (await this.sql.all<{ child_id: string; title: string; message_id: string; result: string }>(
         `SELECT t.child_id, c.title, t.message_id, t.result FROM operator_chat_turns t
           JOIN operator_chats l ON t.child_id = l.child_id JOIN conversations c ON c.id = t.child_id

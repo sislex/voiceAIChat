@@ -100,6 +100,56 @@ it('recovers completed and pending turns, batches once and preserves the one min
   await expect(chats.assign(user, parent, { chatId: b.chatId, message: 'next' })).rejects.toThrow('operator_chat_budget')
 })
 
+it('rechecks the child mode on queue dispatch after a restart', async () => {
+  const { chatId } = await start('paused')
+  await db.chat.setConversationAssistantMode(user, chatId, 'operator')
+  await db.close()
+  open()
+  const send = vi.fn(() => ({ cancel() {} }))
+  const turns = createTurnManager({ db, claude: { send } })
+  await turns.dispatchNext(user, chatId)
+  await turns.idle()
+  expect(send).not.toHaveBeenCalled()
+  expect(await db.chat.listQueuedTurns(user, chatId)).toMatchObject([{ status: 'failed' }])
+})
+
+it('keeps three running directions independent of parent cancellation and stops just one', async () => {
+  await db.chat.setConversationProcessing(user, parent, 'normal')
+  const cancel = vi.fn()
+  const send = vi.fn(() => ({ cancel }))
+  const turns = createTurnManager({ db, claude: { send(request, handlers) {
+    if (!request.prompt.startsWith('Просьба пользователя:\n')) return send()
+    void handlers.onDone('{}')
+    return { cancel() {} }
+  } } })
+  chats = new OperatorChats(db, turns)
+  const [a] = await Promise.all(['a', 'b', 'c'].map(start))
+  await turns.idle()
+  await turns.cancel(parent)
+  expect(send).toHaveBeenCalledTimes(3)
+  expect(cancel).not.toHaveBeenCalled()
+  expect((await chats.status(user, parent)).chats.map(c => c.state)).toEqual(['running', 'running', 'running'])
+  await chats.stop(user, parent, a.chatId)
+  expect(cancel).toHaveBeenCalledTimes(1)
+  await turns.cancel()
+  await turns.idle()
+})
+
+it('does not let a failed wake suppress later batches', async () => {
+  const a = await start('a')
+  await answer(a.chatId, 'first')
+  await chats.tick()
+  const [wake] = await db.chat.listQueuedTurns(user, parent)
+  await db.chat.markQueuedTurnFailed(user, parent, wake.messageId, 'failed')
+  const b = await start('b')
+  await answer(b.chatId, 'second')
+  now += 60000
+  await chats.tick()
+  const next = await db.chat.takeQueuedTurn(user, parent)
+  expect(next?.message.text).toContain('second')
+  expect(next?.message.text).not.toContain('first')
+})
+
 it('uses the normal turn manager for the child and for exactly one parent wake', async () => {
   const turns = createTurnManager({ db, claude: { send(_request, handlers) {
     void handlers.onDone('готово')

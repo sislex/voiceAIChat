@@ -4,7 +4,7 @@ import type { VoiceChatDb } from '../db/database.js'
 import type { createTurnManager } from '../turns.js'
 import { conversationOperatorAllowed } from '../sharedModes/access.js'
 
-type Turns = Pick<ReturnType<typeof createTurnManager>, 'active' | 'busy' | 'dispatchNext' | 'cancel' | 'deleteQueued' | 'progress'>
+type Turns = Pick<ReturnType<typeof createTurnManager>, 'active' | 'busy' | 'dispatchNext' | 'cancelOperatorChat' | 'deleteQueued' | 'progress'>
 type Assignment = { title: string; direction: string; projectId?: string; requestId?: string } | { chatId: string; message: string }
 
 export class OperatorChats {
@@ -75,7 +75,7 @@ export class OperatorChats {
     if (!child) throw Error('operator_chat_forbidden')
     const queued = (await this.db.chat.listQueuedTurns(user, id)).find(q => q.messageId === child.pending)
     if (queued) await this.turns.deleteQueued(user, id, queued.id)
-    await this.turns.cancel(id)
+    await this.turns.cancelOperatorChat(id, child.pending)
     if (child.pending) await this.db.chat.finishOperatorChat(id, child.pending, 'Остановлено')
     return { chatId: id, stopped: true }
   }
