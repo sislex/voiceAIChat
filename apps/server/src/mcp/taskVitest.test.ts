@@ -28,7 +28,10 @@ for (const shell of ['/bin/bash', '/bin/zsh', '/bin/sh', '/bin/dash']) {
       mkdirSync(workspace, { recursive: true })
       writeFileSync(join(workspace, 'vitest.config.ts'), 'export default { test: { maxWorkers: 3 } }')
       expect(run()).toBe('3 1 3 1')
-      expect(run(print + '; echo executed; exit 7', { PATH: cwd }, 7)).toBe('executed')
+      const failingScan = print + '; echo executed; exit 7'
+      expect(run(failingScan, { PATH: cwd }, 7)).toBe('executed')
+      writeFileSync(join(cwd, 'awk'), '#!/bin/sh\necho 1\nexit 1\n', { mode: 0o755 })
+      expect(run(failingScan, { PATH: cwd + ':' + process.env.PATH }, 7)).toBe('executed')
     } finally {
       rmSync(cwd, { recursive: true, force: true })
     }

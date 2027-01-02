@@ -9,38 +9,38 @@ export function withVitestLimit(command: string, limit: number | undefined): str
     if (n > 0) cap = Math.min(cap, n)
   }
   return String.raw`if task_vitest_cap=$(
-  # Keep glob options and positional parameters inside this subshell.
   exec 2>/dev/null
-  if command -v setopt >/dev/null; then setopt NONOMATCH; fi
-  set -- /dev/null
-  for dir in . apps/* packages/*; do
-    for file in "$dir"/package.json "$dir"/vitest.config.* "$dir"/vite.config.*; do
-      if [ -f "$file" ] && [ ! -L "$file" ] && [ -r "$file" ]; then set -- "$@" "$file"; fi
-    done
-  done
-  for file in scripts/*vitest*.mjs; do
-    if [ -f "$file" ] && [ ! -L "$file" ] && [ -r "$file" ]; then set -- "$@" "$file"; fi
-  done
-  awk -v cap=${cap} '
-      function bound(value) {
-        if (value ~ /^[1-9][0-9]*$/ && value+0 < cap) cap = value+0
-      }
-      BEGIN {
-        bound(ENVIRON["VITEST_MAX_WORKERS"])
-        bound(ENVIRON["VITEST_MAX_THREADS"])
-        bound(ENVIRON["VITEST_MAX_FORKS"])
-      }
+  # Only descend into workspace roots and scripts. Pass paths directly to awk.
+  caps=$(find . -maxdepth 3 \
+    \( -type d ! -path . ! -path ./apps ! -path ./packages ! -path ./scripts \
+       ! -path './apps/*' ! -path './packages/*' -prune \) -o \
+    -type f \( -path './scripts/*vitest*.mjs' -o \
+      \( \( ! -path './*/*' -o -path './apps/*/*' -o -path './packages/*/*' \) \
+         \( -name package.json -o -name 'vitest.config.*' -o -name 'vite.config.*' \) \) \
+    \) -exec awk '
       {
         while (match($0, /(max-?([Ww]orkers|[Tt]hreads|[Ff]orks)|VITEST_MAX_(WORKERS|THREADS|FORKS))["\047]?[[:space:]]*([:=][[:space:]]*|[[:space:]]+)/)) {
           $0 = substr($0, RSTART + RLENGTH)
           sub(/^["\047]/, "")
           # Only literal positive integers bound the budget.
           if (match($0, /^[0-9]+/) && substr($0, RLENGTH + 1) ~ /^([[:space:],;}"\047)]|$)/)
-            bound(substr($0, 1, RLENGTH))
+            print substr($0, 1, RLENGTH)
         }
       }
-      END { print cap }
-    ' "$@"
+    ' {} +) || exit 1
+  # find may run several batches, or none in an empty checkout.
+  printf '%s\n' "$caps" | awk -v cap=${cap} '
+    function bound(value) {
+      if (value ~ /^[1-9][0-9]*$/ && value+0 < cap) cap = value+0
+    }
+    BEGIN {
+      bound(ENVIRON["VITEST_MAX_WORKERS"])
+      bound(ENVIRON["VITEST_MAX_THREADS"])
+      bound(ENVIRON["VITEST_MAX_FORKS"])
+    }
+    { bound($0) }
+    END { print cap }
+  '
 ); then
   case "$task_vitest_cap" in
     ''|0*|*[!0-9]*) ;;
