@@ -49,10 +49,30 @@ export type AgentRegister = Omit<OwnerAgentRegister, 'supervisor'> & Partial<Age
 export const AGENT_UPDATE_PHASES = ['download', 'verified', 'new_started', 'new_online', 'old_stopped', 'rolled_back', 'error'] as const
 export type AgentUpdatePhase = typeof AGENT_UPDATE_PHASES[number]
 export type AgentUpdateProgress = { t: 'agent.updateProgress'; phase: AgentUpdatePhase; message?: string }
-export type AgentUpdateOutcome = Extract<OwnerAgentToServer, { t: 'agent.updateResult' }>['status']
+// SA-57 (sislex/agent cc48bc8), pending adoption by the pinned archive.
+export const UPDATE_FAILURE_CODES = [
+  'unsupported_bundle_path', 'unsupported_runtime', 'invalid_update', 'update_pending',
+  'sha256_mismatch', 'handoff_timeout', 'candidate_exited', 'candidate_start_failed',
+  'candidate_disconnected', 'version_mismatch', 'download_failed', 'download_timeout',
+  'download_too_large', 'rollback_failed', 'update_failed'
+] as const
+export const UPDATE_FAILURE_STAGES = ['download', 'checksum', 'staging', 'syntax', 'handoff', 'rollback'] as const
+export interface AgentUpdateFailure {
+  code: typeof UPDATE_FAILURE_CODES[number]
+  stage: typeof UPDATE_FAILURE_STAGES[number]
+  /** Failure time in Unix milliseconds. */
+  at: number
+}
+
+export type AgentUpdateResult = Extract<OwnerAgentToServer, { t: 'agent.updateResult' }> & {
+  lastFailure?: AgentUpdateFailure
+  /** Earliest retry time in Unix milliseconds. */
+  nextRetryAt?: number
+}
+export type AgentUpdateOutcome = AgentUpdateResult['status']
 
 /** Last attempt on this machine. Only observed phases are included, in receipt order. */
-export interface AgentUpdateStatus {
+export interface AgentUpdateStatus extends Pick<AgentUpdateResult, 'code' | 'count' | 'lastFailure' | 'nextRetryAt'> {
   status: AgentUpdateOutcome | 'updating'
   message: string
   at: number
@@ -91,7 +111,8 @@ export type AgentUninstallResult = { t: 'agent.uninstallResult'; requestId: stri
 export interface AgentUninstallResponse { ok: true; message?: string; kept: string[]; adminRequired: string[] }
 
 /** Additive wire extensions until adopted by the pinned Agent owner archive. */
-export type AgentToServer = Exclude<OwnerAgentToServer, { t: 'agent.register' }>
+export type AgentToServer = Exclude<OwnerAgentToServer, { t: 'agent.register' | 'agent.updateResult' }>
+  | AgentUpdateResult
   | import('./remoteMedia').RemoteMediaResponse
   | import('./remoteScreen').RemoteScreenResponse
   | import('./github').GitRunResponseMessage

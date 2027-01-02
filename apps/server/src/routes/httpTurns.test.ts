@@ -540,6 +540,66 @@ function action(turnId: string, answer?: Record<string, unknown>, key = 'reply',
     payload: answer })
 }
 
+function urgent(turnId: string, key = 'urgent', bearer = token, payload = { text: 'срочно, останови' }, proto = 'https') {
+  return h.app.inject({ method: 'POST', url: REST.urgentConversationTurn(id, turnId), payload,
+    headers: { authorization: 'Bearer ' + bearer, 'idempotency-key': key, 'x-forwarded-proto': proto } })
+}
+
+it('interrupts a streaming operator once and continues the same turn ahead of queued work', async () => {
+  await h.db.chat.setConversationAssistantMode(h.U, id, 'operator')
+  const cancel = vi.fn()
+  send.mockImplementationOnce(() => ({ cancel, outcome: async () => undefined }))
+  const { turnId, handlers } = await startTurn()
+  handlers.onDelta('Working.\n')
+  const next = (await post('next', { text: 'Later' })).json().turnId
+  expect((await urgent(next)).statusCode).toBe(409)
+  const [first, retry] = await Promise.all([urgent(turnId), urgent(turnId)])
+  expect(first.statusCode, first.body).toBe(202)
+  expect(first.json().turnId).toBe(turnId)
+  expect(retry.json()).toEqual(first.json())
+  expect(cancel).toHaveBeenCalledOnce()
+  await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2))
+  const [request, replacement] = send.mock.calls[1]!
+  expect(request.prompt).toContain('срочно, останови')
+  expect(request.prompt).not.toContain('Later')
+  await handlers.onDone('Stale')
+  expect((await get(turnId)).json().status).toBe('running')
+  expect((await get(next)).json().status).toBe('queued')
+  await replacement.onDone('Stopped')
+  await vi.waitFor(async () => expect((await get(turnId)).json()).toMatchObject({ status: 'completed', text: 'Stopped' }))
+  expect((await urgent(turnId, 'late')).statusCode).toBe(409)
+  expect((await urgent(turnId)).json()).toEqual(first.json())
+  await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(3))
+  await send.mock.calls[2]![1].onDone('Finished')
+})
+
+it('rejects unauthorized, invalid and stale interruptions before stopping the operator', async () => {
+  await h.db.chat.setConversationAssistantMode(h.U, id, 'operator')
+  const cancel = vi.fn()
+  send.mockImplementationOnce(() => ({ cancel }))
+  const { turnId, handlers } = await startTurn()
+  await h.db.identity.createUser('other', '', 'developer')
+  for (const bearer of [await issue('read'), await issue('models')])
+    expect((await urgent(turnId, 'deny', bearer)).statusCode).toBe(403)
+  const other = signToken({ name: 'other', role: 'developer' }, h.SECRET)
+  expect((await urgent(turnId, 'deny', other)).statusCode).toBe(404)
+  expect((await urgent(turnId, 'deny', token, undefined, 'http')).statusCode).toBe(403)
+  expect((await urgent(turnId, 'bad', token, { text: ' ' })).statusCode).toBe(400)
+  expect((await urgent('missing')).statusCode).toBe(404)
+  expect(cancel).not.toHaveBeenCalled()
+  await handlers.onDone('Finished')
+})
+
+it('does not send a competing request when interruption fails', async () => {
+  await h.db.chat.setConversationAssistantMode(h.U, id, 'operator')
+  send.mockImplementationOnce(() => ({ cancel() { throw Error('offline') } }))
+  const { turnId, handlers } = await startTurn()
+  expect((await urgent(turnId)).json()).toEqual({ error: 'turn_interrupt_failed' })
+  expect(send).toHaveBeenCalledOnce()
+  await handlers.onDone('Finished')
+  expect((await get(turnId)).json().status).toBe('completed')
+})
+
 it('stops only the addressed run, persists partial text and safely replays after queue dispatch', async () => {
   const cancel = vi.fn()
   send.mockImplementationOnce(() => ({ cancel }))
