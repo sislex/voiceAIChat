@@ -405,6 +405,22 @@ describe('attachAgentWs — self-update (stand-https-v1 C01)', () => {
 
   const windows = { t: 'agent.telemetry', telemetry: { os: { platform: 'win32' } } }
 
+  it('filters untrusted diagnostics and replaces them on a legacy result', async () => {
+    const { s, registry, id } = await connect({ version: served.version })
+    const result = { t: 'agent.updateResult', status: 'rolled_back', message: 'rollback' }
+    const lastFailure = { code: 'candidate_exited', stage: 'handoff', at: 1700000000123 }
+    await s.message({ ...result, code: lastFailure.code, lastFailure, nextRetryAt: 1700003600000 })
+    expect(registry.updateStatusOf(id)).toMatchObject({ code: lastFailure.code, lastFailure, nextRetryAt: 1700003600000 })
+    for (const invalid of [{ code: 'private' }, { stage: '/private' }, { at: -1 }]) {
+      await s.message({ ...result, code: 'private', count: -2, nextRetryAt: 'later', lastFailure: { ...lastFailure, ...invalid } })
+      expect(registry.updateStatusOf(id)).toEqual({ status: 'rolled_back', message: 'rollback', at: expect.any(Number) })
+    }
+    await s.message({ ...result, code: 'exec_running', count: 2, status: 'failed' })
+    expect(registry.updateStatusOf(id)).toMatchObject({ code: 'exec_running', count: 2 })
+    await s.message(result)
+    expect(registry.updateStatusOf(id)).toEqual({ status: 'rolled_back', message: 'rollback', at: expect.any(Number) })
+  })
+
   it.each(['0.34.1', '0.35.9'])('offers Windows %s one update even after failure', async (version) => {
     const { s, db, registry, id, token } = await connect({ version })
     expect(s.sent.map(m => m.t)).toEqual(['agent.registered'])
