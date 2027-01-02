@@ -67,6 +67,7 @@ test('inspect container IDs, remove only unused tags and continue pruning after 
   const calls = [], errors = []
   cleanupDocker([api, api], (binary, args) => {
     calls.push([binary, ...args].join(' '))
+    if (args.includes('builder')) throw Error('prune failed')
     switch (args[0]) {
       case 'context': return 'unix:///Users/build/.colima/default/docker.sock'
       case 'ps': return 'container'
@@ -75,19 +76,46 @@ test('inspect container IDs, remove only unused tags and continue pruning after 
       case 'image': if (args[1] === 'ls') return ['4', '3', 'running', '1']
         .map(id => JSON.stringify(image(api, id))).join('\n')
         break
-      case 'builder': throw Error('prune failed')
     }
     return ''
   }, 'darwin', error => errors.push(error.message))
   assert.deepEqual(errors, ['prune failed'])
   assert.deepEqual(calls.slice(4), [
     'docker image rm ' + api + ':1',
-    'docker builder prune -f --keep-storage 10GB',
-    'docker container prune -f',
-    'docker image prune -f',
+    'docker --host unix:///Users/build/.colima/default/docker.sock builder prune -f --keep-storage 10GB',
+    'docker --host unix:///Users/build/.colima/default/docker.sock container prune -f',
+    'docker --host unix:///Users/build/.colima/default/docker.sock image prune -f',
     'colima ssh -- sudo fstrim -a'
   ])
 })
+
+for (const endpoint of [
+  'unix:///Users/dev/.docker/run/docker.sock',
+  'unix:///var/run/docker.sock',
+  'unix:///Users/dev/.colima/other/docker.sock',
+  'unix:///Users/dev/.colima/default/docker.sock.backup'
+]) {
+  test('only remove old release tags on ' + endpoint, () => {
+    const calls = []
+    cleanupDocker([api, 'ghcr.io/other/app'], (binary, args) => {
+      calls.push([binary, ...args].join(' '))
+      if (args[0] === 'context') return endpoint
+      if (args[0] === 'ps') return 'container'
+      if (args[0] === 'container') return 'running'
+      if (args[1] === 'ls') return [
+        image(api, '4'), image(api, '3'), image(api, 'running'), image(worker, '2'), image(api, '1')
+      ].map(row => JSON.stringify(row)).join('\n')
+      return ''
+    }, 'darwin', assert.fail)
+    assert.deepEqual(calls, [
+      'docker context inspect --format {{.Endpoints.docker.Host}}',
+      'docker ps -q --no-trunc',
+      'docker container inspect --format {{.Image}} container',
+      'docker image ls --no-trunc --format {{json .}} ' + api,
+      'docker image rm ' + api + ':1'
+    ])
+  })
+}
 
 test('skip remote Docker and fail closed on missing container inventory', () => {
   for (const endpoint of ['ssh://remote', 'unix:///var/run/docker.sock']) {
@@ -97,8 +125,7 @@ test('skip remote Docker and fail closed on missing container inventory', () => 
       if (args[0] === 'ps') throw Error('unavailable')
       return endpoint
     }, 'darwin', () => {})
-    assert.deepEqual(calls, endpoint.startsWith('ssh') ? ['context'] :
-      ['context', 'ps', 'builder', 'container', 'image'])
+    assert.deepEqual(calls, endpoint.startsWith('ssh') ? ['context'] : ['context', 'ps'])
   }
 })
 
