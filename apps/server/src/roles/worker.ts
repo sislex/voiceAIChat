@@ -69,6 +69,8 @@ export function searchBase<T extends LlmRequest>(base: T): T {
   return { ...cleanBase(base), previewMcpUrl: undefined, makeMcpUrl: url.href } as T
 }
 
+import { asksForMedia, VIDEO_MODE_TEXT } from '../prompt/videoMode.js'
+
 interface WorkerWorkspace { agentId: string; cwd: string }
 
 export function writableRemote(base: LlmRequest) {
@@ -117,6 +119,7 @@ export function workerRequest(base: LlmRequest, prompt: string, systemPrompt: st
 }
 
 interface WorkerOptions {
+  media?: { url: string; paths: string[] }
   base: LlmRequest & { userId: string }
   provider: LlmProvider
   client: LlmClient
@@ -225,6 +228,11 @@ export async function runWorker(options: WorkerOptions): Promise<WorkerRun> {
         ? workerRequest({ ...base, textOnly: true }, prompt, system)
         : workerRequest(base, prompt, system, stage.browser, stage.access, options.workspace)
       if (attempt === 1) system = await workerSystem(options, id, usage, remaining())
+      if (options.media && !repair && !stage.clean && (material || asksForMedia(stage.task))) {
+        request.historyMcpUrl = options.media.url
+        request.toolOnly = true
+        system += '\n' + VIDEO_MODE_TEXT + '\n' + JSON.stringify(options.media.paths)
+      }
       request.systemPrompt = system
       snapshot.composite = true
       snapshot.input = prompt

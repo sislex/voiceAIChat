@@ -7,6 +7,12 @@ import sharp from 'sharp'
 import type { RemoteMediaRpc } from '@voicechat/shared'
 
 const run = promisify(execFile)
+export async function mediaProcess(program: 'ffmpeg' | 'ffprobe', args: string[], maxBuffer: number, signal?: AbortSignal) {
+  const { stdout } = await run(program, ['-v', 'error', '-protocol_whitelist', 'file', '-max_streams', '8',
+    '-threads', '2', ...args], { encoding: 'buffer', timeout: 15_000, killSignal: 'SIGKILL', maxBuffer, signal })
+  return stdout
+}
+
 const width = 448, height = 252, frameBytes = width * height * 3
 
 /** A seekable input also handles MP4 with the index at the end. Decode audio separately so a bad track cannot discard frames. */
@@ -26,11 +32,9 @@ export async function videoPreview(video: RemoteMediaRpc['media.recordVideo'][1]
       return Buffer.alloc(0)
     }
     const decode = async (args: string[], maxBuffer: number) => {
-      const { stdout } = await run('ffmpeg', [
-        '-nostdin', '-v', 'error', '-protocol_whitelist', 'file', '-threads', '2',
+      return mediaProcess('ffmpeg', ['-nostdin',
         '-f', video.mimeType === 'video/mp4' ? 'mov' : 'matroska', '-i', file, ...args, 'pipe:1'
-      ], { encoding: 'buffer', timeout: 15_000, killSignal: 'SIGKILL', maxBuffer })
-      return stdout
+      ], maxBuffer)
     }
     const fps = 6000 / Math.min(30000, Math.max(1000, video.durationMs))
     const raw = await decode(['-an', '-vf', `fps=${fps}:start_time=0:round=up,scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2`,

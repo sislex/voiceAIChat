@@ -14,6 +14,11 @@ import type { MachinesService } from '../machines/service.js'
 import type { SttClient, SttClientEvent } from '../stt/client.js'
 import { registerHistoryMcp, historyTurnBroker, createHistoryTurnBroker } from '../mcp/historyMcp.js'
 import sharp from 'sharp'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { chatMedia } from '../mcp/chatMedia.js'
 
 let db: VoiceChatDb, raw: FileStorageService, layout: ChatLayout
 const conversations = new Map<string, {title: string; projectId?: string; assistantKind?: string}>()
@@ -38,6 +43,75 @@ beforeEach(async () => {
 afterEach(async () => { await db.close() })
 const write = (id: string, name = 'note.txt') => layout.write('owner', id, name, Buffer.from(id), { mimeType: 'text/plain' }, 'attached')
 const text = async (space: string, path: string) => Buffer.from((await layout.service.readFile('owner', space, path)).bytes).toString()
+
+const missingMedia = ['ffmpeg', 'ffprobe'].some(cmd => spawnSync(cmd, ['-version']).status !== 0)
+it.skipIf(missingMedia).each(['mp4', 'webm', 'silent'])('processes scoped %s media and cleans up on cancellation', async mode => {
+  await db.identity.createUser('owner', '', 'admin')
+  const { id } = await db.chat.createConversation('owner', 'Media')
+  conversations.set(id, { title: 'Media' })
+  const dir = await mkdtemp(join(tmpdir(), 'media-test-'))
+  const format = mode === 'webm' ? 'webm' : 'mp4'
+  const name = 'sample.' + format
+  const path = 'storage:conversation:' + id + '/attachments/' + name
+  const output: ChatOutput = { files: [], generate: vi.fn() }
+  const scope = { userId: 'owner', conversationId: id, output }
+  const ports = { db, storage: layout.service }
+  const signal = new AbortController().signal
+  try {
+    execFileSync('ffmpeg', ['-nostdin','-v','error','-f','lavfi','-i','color=blue:size=160x90:rate=10',
+      ...(mode === 'silent' ? [] : ['-f','lavfi','-i','sine=frequency=440','-c:a', format === 'mp4' ? 'aac' : 'libopus']),
+      '-t','2','-c:v',format === 'mp4' ? 'mpeg4' : 'libvpx',join(dir,name)])
+    const data = await readFile(join(dir,name))
+    if (format === 'mp4') expect(data.indexOf('moov')).toBeGreaterThan(data.indexOf('mdat'))
+    await layout.write('owner', id, name, data, { mimeType: 'video/' + format }, 'attached')
+    const look = { action: 'look' as const, path, at: [0, 0.5], region: { x: 0, y: 0, width: 80, height: 40 }, size: 800 }
+    const result = await chatMedia(ports, scope, look, signal)
+    expect(result.content).toHaveLength(5)
+    const frame = result.content[2]
+    if (frame.type !== 'image') throw Error('missing frame')
+    expect(await sharp(Buffer.from(frame.data, 'base64')).metadata()).toMatchObject({ width: 800, height: 400 })
+    const speech = { action: 'transcribe' as const, path }
+    const fallback = await chatMedia(ports, scope, speech, signal)
+    expect(fallback.content[0]).toMatchObject({ text: expect.stringContaining(mode === 'silent' ? 'нет звуковой' : 'недоступно') })
+    expect(fallback.content.some(block => block.type === 'image')).toBe(true)
+    if (mode !== 'mp4') return
+    const other = await db.chat.createConversation('owner', 'Other')
+    await expect(chatMedia(ports, { ...scope, conversationId: other.id }, look, signal)).rejects.toThrow('forbidden')
+    await expect(chatMedia(ports, scope, { ...look, at: Array(13).fill(0) }, signal)).rejects.toThrow()
+    vi.stubEnv('VC_CHAT_MEDIA_MAX_SECONDS', '1')
+    await expect(chatMedia(ports, scope, look, signal)).rejects.toThrow('длительности')
+    vi.unstubAllEnvs()
+    await write(id, 'broken.mp4')
+    await expect(chatMedia(ports, scope, { ...look, path: path.replace(name, 'broken.mp4') }, signal)).rejects.toThrow('целостность')
+    const controller = new AbortController()
+    const active = chatMedia(ports, scope, look, controller.signal)
+    await expect(chatMedia(ports, scope, look, signal)).rejects.toThrow('занята')
+    controller.abort()
+    await expect(active).rejects.toThrow()
+    for (const format of ['mp3', 'm4a', 'wav', 'video'] as const) {
+      await chatMedia(ports, scope, { action: 'convert', path, format, from: 0.25, to: 0.75 }, signal)
+    }
+    expect(output.files.map(file => file.name)).toEqual(['clip.mp3','clip.m4a','clip.wav','clip.mp4'])
+    const silent = await chatMedia(ports, scope, { ...speech, path: path.replace('attachments/sample', 'artifacts/clip') }, signal)
+    expect(silent.content[0]).toMatchObject({ text: expect.stringContaining('нет звуковой') })
+    const start = vi.fn((_, event: (e: SttClientEvent) => void) => ({
+      write: vi.fn(), cancel: vi.fn(), end: () => {
+        event({ t: 'final', text: 'Привет', segments: [{ startMs: 20, endMs: 500, speaker: 1, text: 'Привет' }] } as SttClientEvent)
+        event({ t: 'completed' } as SttClientEvent)
+      }
+    }))
+    const client = { ...ports, speech: { stt: () => ({ start }) as unknown as SttClient } }
+    for (const save of ['txt','srt','vtt'] as const) {
+      await chatMedia(client, scope, { ...speech, speakers: true, language: 'en', from: 0.25, save }, signal)
+      expect(await text('conversation:' + id, 'artifacts/transcript.' + save)).toContain('Спикер 1: Привет')
+    }
+    expect(start.mock.calls[0][0]).toMatchObject({ language: 'en', diarization: true })
+    expect(await text('conversation:' + id, 'artifacts/transcript.srt')).toContain('00:00:00,270 --> 00:00:00,750')
+    vi.spyOn(db.identity, 'getAccountAccess').mockResolvedValueOnce({ capabilities: [] } as never)
+    await expect(chatMedia(client, scope, speech, signal)).rejects.toThrow('тариф')
+    expect(start).toHaveBeenCalledTimes(3)
+  } finally { vi.unstubAllEnvs(); await rm(dir, { recursive: true, force: true }) }
+}, 30000)
 
 it.each(['available', 'missing', 'failed', 'silent', 'no-ffmpeg'])('attaches camera video and returns frames with STT %s', async mode => {
   await db.identity.createUser('owner', '', 'admin')
@@ -154,6 +228,35 @@ it('gives the drawing tool a conversation picture as the source of a change', as
   await expect(writeChatFile(ports, { userId: 'owner', conversationId: id }, output, { prompt: 'x', source: 'storage:conversation:other/attachments/photo.jpg' }, () => true))
     .rejects.toThrow(/forbidden|not_found/)
   expect(generate).toHaveBeenCalledTimes(1)
+})
+
+it.each(['chat','workspace','video','empty','disabled'])('grants media tools in %s', async mode => {
+  const userId = 'owner'
+  await db.identity.createUser(userId, '', 'admin')
+  const { id } = await db.chat.createConversation(userId, 'Media')
+  conversations.set(id, { title: 'Media' })
+  await db.chat.setConversationAssistantMode(userId, id, mode === 'workspace' ? 'workspace' : 'chat')
+  if (mode === 'video') {
+    await db.chat.setConversationContextEnabled(userId, id, 'required-only', false)
+    await db.chat.setConversationContextEnabled(userId, id, 'video-mode', false)
+  }
+  if (mode === 'disabled') await db.chat.setConversationContextEnabled(userId, id, 'instruction-video', false)
+  if (mode !== 'empty' && mode !== 'video') await write(id, 'test.mp4')
+  const broker = createHistoryTurnBroker()
+  let paths: string[] | undefined
+  let prompt = ''
+  const turns = createTurnManager({ db, historyTool: broker, historyMcpBaseUrl: 'http://local/mcp/history?k=key',
+    chatFileStorage: layout.service, claude: { send(request, handlers) {
+      prompt = (request.systemPrompt ?? '') + request.prompt
+      if (request.historyMcpUrl) paths = broker.get(new URL(request.historyMcpUrl).searchParams.get('turn')!)?.mediaPaths
+      void handlers.onDone('OK')
+      return { cancel() {} }
+    } }
+  })
+  await turns.start({ userId, conversationId: id, segments: [{ speakerId: 1, text: 'Посмотри видео' }] })
+  await turns.idle()
+  expect(paths).toEqual(['empty','disabled'].includes(mode) ? undefined : mode === 'video' ? [] : ['storage:conversation:' + id + '/attachments/test.mp4'])
+  expect(prompt.includes('Переводи сам по расшифровке')).toBe(mode !== 'disabled')
 })
 
 it('creates files on an empty minimal Chat turn and restores the answer from SQL', async () => {
