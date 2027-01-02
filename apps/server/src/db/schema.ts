@@ -129,6 +129,24 @@ CREATE INDEX IF NOT EXISTS idx_conversation_group_memberships_conversation
   ON conversation_group_memberships(conversation_id, group_id);
 
 
+CREATE TABLE IF NOT EXISTS operator_chats (
+  child_id TEXT PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE,
+  parent_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  project_id TEXT NOT NULL,
+  request_key TEXT NOT NULL,
+  UNIQUE(parent_id, request_key)
+);
+CREATE TABLE IF NOT EXISTS operator_chat_turns (
+  message_id TEXT PRIMARY KEY,
+  child_id TEXT NOT NULL REFERENCES operator_chats(child_id) ON DELETE CASCADE,
+  started_at INTEGER NOT NULL,
+  result TEXT,
+  wake_id TEXT,
+  notified_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_operator_chat_pending ON operator_chat_turns(wake_id, child_id);
+CREATE INDEX IF NOT EXISTS idx_operator_chat_child ON operator_chat_turns(child_id, started_at);
+
 CREATE TABLE IF NOT EXISTS conversation_draft_requests (
   user_id        TEXT NOT NULL,
   idempotency_key TEXT NOT NULL,

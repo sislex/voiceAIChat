@@ -156,6 +156,23 @@ describe('operator mode tools', () => {
     }
   }, 30000)
 
+  it('offers chat tools only to the built-in operator parent', async () => {
+    const { OperatorChats } = await import('./operatorChats.js')
+    const { createTurnManager } = await import('../turns.js')
+    const turns = createTurnManager({ db, claude: { send() { throw Error('unexpected dispatch') } } })
+    const chats = new OperatorChats(db, { ...turns, dispatchNext: async () => {} })
+    await makeApp({ chats: () => chats })
+    expect(await tools()).not.toContain('operator_chat_start')
+    await db.chat.setConversationProject(U, conversationId, projectId)
+    await db.chat.setConversationAssistantMode(U, conversationId, 'operator', 'shared:sislexa-operator')
+    expect(await tools()).toEqual(expect.arrayContaining(['operator_chat_start', 'operator_chat_status', 'operator_chat_send', 'operator_chat_stop', 'operator_chat_read']))
+    const started = await call('operator_chat_start', { title: 'Review', direction: 'Check the plan' })
+    expect(started.json.chatId).toBeTruthy()
+    expect((await call('operator_chat_status')).json.chats).toMatchObject([{ chatId: started.json.chatId }])
+    kbToolBroker.register(TURN, { userId: U, conversationId: String(started.json.chatId), projectId, turnId: 't2' })
+    expect(await tools()).not.toContain('operator_chat_start')
+  })
+
   it('offers operator tools only in an operator conversation of an admin project owner', async () => {
     await makeApp()
     expect(await tools()).toEqual(expect.arrayContaining(['prod_status', 'release_list', 'release_preflight', 'repo_changes', 'prod_smoke', 'operator_journal']))

@@ -644,6 +644,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
   countUserTurns(operatorId: string): number
   userTurns(operatorId: string): import('./operator/deployTurns.js').DeployTurn[]
   holdStarts(): () => void
+  dispatchNext(userId: string, conversationId: string): Promise<void>
+  busy(conversationId: string): boolean
   resumeDeploymentQueue(): Promise<void>
   notifyShip(userId: string, conversationId: string, text: string): Promise<void>
   interruptOperator(userId: string, conversationId: string, turnId: string): {
@@ -4064,6 +4066,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
     userTurns,
     countUserTurns: operatorId => userTurns(operatorId).length,
     notifyShip,
+    dispatchNext,
+    busy: id => turns.has(id) || starting.has(id) || saving.has(id) || queueStarting.has(id) || preparing.has(id),
     resumeDeploymentQueue,
     holdStarts() {
       deploymentHolds++
