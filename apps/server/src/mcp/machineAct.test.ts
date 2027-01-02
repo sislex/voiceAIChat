@@ -2,7 +2,7 @@ import sharp from 'sharp'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import type { VoiceChatDb } from '../db/database.js'
 import type { MachinesService } from '../machines/service.js'
-import { ACTS_PER_TURN, machineAct, type MachineStep } from './machineAct.js'
+import { ACTS_PER_TURN, keyChord, machineAct, type MachineStep } from './machineAct.js'
 import { machineLook, type LookScope } from './machineLook.js'
 
 let shot: string
@@ -13,6 +13,7 @@ function setup(mode = 'control') {
   const inputs: object[] = [], audit = vi.fn(async () => undefined)
   const remoteScreen = vi.fn(async (_id: string, command: { t: string }) => {
     if (command.t === 'screen.capture') return { mimeType: 'image/jpeg', data: shot, width: 2000, height: 1000 }
+    if (command.t === 'screen.capabilities') return { os: 'darwin', capture: 'granted', input: 'granted', hints: [] }
     const { t: _t, ...input } = command
     inputs.push(input)
     return { ok: true }
@@ -53,10 +54,27 @@ describe('machineAct', () => {
     expect(s.remoteScreen).not.toHaveBeenCalled()
   })
 
+  it('accepts the key names models write and refuses an unknown one before any step', async () => {
+    expect(['cmd+space', 'CTRL+Shift+C', 'return', 'Page Down', 'up', 'f5', 'Command + N'].map(keyChord))
+      .toEqual(['Meta+Space', 'Control+Shift+c', 'Enter', 'PageDown', 'ArrowUp', 'F5', 'Meta+n'])
+    const s = setup()
+    await expect(machineAct(s.ports, scope(), { steps: [{ do: 'text', text: 'x' }, { do: 'key', key: 'cmd+ж' }] }, live)).rejects.toThrow('Неизвестная клавиша «cmd+ж»')
+    expect(s.inputs).toEqual([])
+  })
+
+  it.each([['granted', 'Разрешение на ввод есть'], ['missing', 'Универсальный доступ']])('explains a refused step: input %s', async (input, reason) => {
+    const s = setup(), real = s.remoteScreen.getMockImplementation()!
+    s.remoteScreen.mockImplementation(async (id: string, command: { t: string }) => {
+      if (command.t === 'screen.input') throw new Error('refused')
+      return command.t === 'screen.capabilities' ? { os: 'darwin', capture: 'granted', input, hints: [] } as never : real(id, command)
+    })
+    await expect(machineAct(s.ports, scope(), { steps: [{ do: 'key', key: 'Enter' }] }, live)).rejects.toThrow(reason)
+  })
+
   it('checks every point before the first step', async () => {
     const s = setup(), turn = scope()
     await machineLook(s.ports, turn, { source: 'screen' })
-    await expect(machineAct(s.ports, turn, { steps: [{ do: 'key', key: 'A' }, { do: 'drag', x: 1, y: 1, toX: 1920, toY: 1 }] }, live)).rejects.toThrow('вне снимка')
+    await expect(machineAct(s.ports, turn, { steps: [{ do: 'key', key: 'a' }, { do: 'drag', x: 1, y: 1, toX: 1920, toY: 1 }] }, live)).rejects.toThrow('вне снимка')
     expect(s.inputs).toEqual([])
   })
 
@@ -64,18 +82,18 @@ describe('machineAct', () => {
     const s = setup(), turn = scope()
     await machineLook(s.ports, turn, { source: 'screen' })
     let left = 1
-    await expect(machineAct(s.ports, turn, { steps: [{ do: 'key', key: 'A' }, { do: 'key', key: 'B' }] }, () => left-- > 0)).rejects.toThrow('Выполнено шагов: 1 из 2. Ход остановлен.')
-    expect(s.inputs).toEqual([{ type: 'key', key: 'A' }])
+    await expect(machineAct(s.ports, turn, { steps: [{ do: 'key', key: 'a' }, { do: 'key', key: 'B' }] }, () => left-- > 0)).rejects.toThrow('Выполнено шагов: 1 из 2. Ход остановлен.')
+    expect(s.inputs).toEqual([{ type: 'key', key: 'a' }])
     expect(turn.screen).toBeUndefined()
     await machineLook(s.ports, turn, { source: 'screen' })
     const real = s.remoteScreen.getMockImplementation()!
     s.remoteScreen.mockImplementation(async (id, command) => { if ((command as { type?: string }).type === 'move') throw new Error('boom'); return real(id, command) })
-    await expect(machineAct(s.ports, turn, { steps: [{ do: 'drag', x: 0, y: 0, toX: 5, toY: 5 }] }, live)).rejects.toThrow('Универсальный доступ')
+    await expect(machineAct(s.ports, turn, { steps: [{ do: 'drag', x: 0, y: 0, toX: 5, toY: 5 }] }, live)).rejects.toThrow('Разрешение на ввод есть')
     expect(s.inputs.at(-1)).toMatchObject({ type: 'up' })
   })
 
   it('bounds a turn', async () => {
     const turn = { ...scope(), acts: ACTS_PER_TURN }
-    await expect(machineAct(setup().ports, turn, { steps: [{ do: 'key', key: 'A' }] }, live)).rejects.toThrow('Лимит хода')
+    await expect(machineAct(setup().ports, turn, { steps: [{ do: 'key', key: 'a' }] }, live)).rejects.toThrow('Лимит хода')
   })
 })
