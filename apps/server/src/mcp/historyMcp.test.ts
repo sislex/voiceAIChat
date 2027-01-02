@@ -24,6 +24,9 @@ describe('history MCP data adapter', () => {
     const app = Fastify()
     registerHistoryMcp(app, { db, secret: 'secret', storage: {
       listSpaces: async () => [{ id: 's', kind: 'chat', ownerId: 'alice', ref: conv.id }],
+      getSpace: async () => ({ id: 's', kind: 'chat', ownerId: 'alice', ref: conv.id }),
+      statFile: async () => ({ mimeType: 'image/png', size: 100 }),
+      readFile: async () => ({ bytes: await sharp({ create: { width: 10, height: 8, channels: 3, background: 'red' } }).png().toBuffer() }),
       listEntries: async () => ({ entries: [{ path: 'image.png', mimeType: 'image/png', size: 12 }] })
     } as unknown as FileStorageService })
     const url = await app.listen({ port: 0, host: '127.0.0.1' })
@@ -38,6 +41,11 @@ describe('history MCP data adapter', () => {
       expect((await call('tools/list')).result?.tools?.map(tool => tool.name).sort()).toEqual(['chat_files_list', 'chat_files_read', 'chat_files_write', 'chat_image_generate'])
       const listed = await call('tools/call', { name: 'chat_files_list', arguments: {} })
       expect(JSON.stringify(listed)).toContain('storage:s/image.png')
+      const detail = (zoom: number) => call('tools/call', { name: 'chat_files_read', arguments: {
+        path: 'storage:s/image.png', region: { left: 1, top: 2, width: 3, height: 4 }, zoom
+      } })
+      expect((await detail(3)).result?.content).toMatchObject([{ text: 'Оригинал 10×8, показано 9×12.' }, { type: 'image' }])
+      expect((await detail(9)).result?.isError).toBe(true)
       expect((await call('tools/call', { name: 'history_search', arguments: { query: 'secret' } })).result?.isError).toBe(true)
       const grant = historyTurnBroker.get('files-test')!
       grant.mediaPaths = []

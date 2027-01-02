@@ -238,6 +238,13 @@ export function registerKbMcp(app: FastifyInstance, opts: RegisterKbMcpOptions):
       const operatorGuard = operatorActor && opts.db && opts.operator
         ? registerOperatorTools(server, { ...opts.operator, localStandAttached: attached, db: opts.db, releaseBridge: opts.releaseBridge }, operatorActor)
         : undefined
+      if (operatorActor?.conversationId && !operatorActor.rehearsal && !stageReader && opts.operator?.chats && operatorGuard) {
+        const chats = opts.operator.chats()
+        if (await chats.available(operatorActor.userId, operatorActor.conversationId)) {
+          const { registerChatTools } = await import('../operator/chatTools.js')
+          registerChatTools(server, chats, operatorActor.userId, operatorActor.conversationId, operatorGuard)
+        }
+      }
       const canDeployRelease = registerReleaseTools(server, opts.db, entry, opts.releaseBridge, operatorGuard, opts.operator)
       server.registerTool('deploy_prod', {
         description:

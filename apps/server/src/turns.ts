@@ -72,7 +72,7 @@ import { studioDispatch } from './studio/routing.js'
 import { dispatchCapabilities, dispatcherApplies, dispatcherModel, dispatcherNotice, dispatchSkipDecision } from './prompt/dispatcher.js'
 import { DEFAULT_SETTINGS, type CapabilitySelection, type PlanForecast, type TurnDispatch, type TurnPlan } from '@voicechat/shared'
 import { asksToWait, forecastPlan, namesPlan } from './roles/forecast.js'
-import { WEB_INSTRUCTION_CONTEXT_ID, SISLEXA_OPERATOR_MODE_ID, outlineText, skillText, MACHINE_STAND_HINT, resolveModeGraph, CLAUDE_MODELS, CODEX_MODELS, type ChatStorageBinding, codexTurnUsage, codexTurnCostUsd, effectiveChatInstructions, stripDisabledInstructionBlocks, parseTaskLaunchRequest, resumeSessionIdFor, buildPrompt, designPromptLines, makeDesignPreviewUrl, firstAllowedProvider, isProviderAllowed, modelChosen, claudeModelAlias, normalizeClaudeModel, parseImages, type ActiveTurn, type ClaudeInitInfo, type ClaudeLogEntry, type Message, type ServerMessage, type SttSegmentWire, type TurnMeta, type TurnRequestInfo, type TurnUsage, type LlmAttachment, type LlmProvider, type WidgetAssistantContext, toolNameForContextId, instructionContextId, effectiveDisabledContext, REQUIRED_ONLY_CONTEXT_ID, isChromiumReaderConversation, type Conversation, isWorkspaceAssistantMode, sharedModeAvailable } from '@voicechat/shared'
+import { SISLEXA_OPERATOR_MODE_ID, outlineText, skillText, MACHINE_STAND_HINT, resolveModeGraph, CLAUDE_MODELS, CODEX_MODELS, type ChatStorageBinding, codexTurnUsage, codexTurnCostUsd, effectiveChatInstructions, stripDisabledInstructionBlocks, parseTaskLaunchRequest, resumeSessionIdFor, buildPrompt, designPromptLines, makeDesignPreviewUrl, firstAllowedProvider, isProviderAllowed, modelChosen, claudeModelAlias, normalizeClaudeModel, parseImages, type ActiveTurn, type ClaudeInitInfo, type ClaudeLogEntry, type Message, type ServerMessage, type SttSegmentWire, type TurnMeta, type TurnRequestInfo, type TurnUsage, type LlmAttachment, type LlmProvider, type WidgetAssistantContext, toolNameForContextId, instructionContextId, effectiveDisabledContext, REQUIRED_ONLY_CONTEXT_ID, isChromiumReaderConversation, type Conversation, isWorkspaceAssistantMode, sharedModeAvailable } from '@voicechat/shared'
 import { type AgentPolicy } from '@sislexa/agent-contracts'
 import { followsMakePlan, shouldAutoPlanMake, stripMakeContext, OPERATOR_WITHOUT_PROJECT_NOTE, toolOnlyPermissionMode } from './turnGuards.js'
 import type { VoiceChatDb } from './db/database.js'
@@ -85,8 +85,9 @@ import { buildKbAutoContext, kbAutoContextEnabled } from './kb/autoContext.js'
 import type { KbUsageTracker } from './kb/usage.js'
 import { WEB_RULE, type WebGrantFactory } from './mcp/webMcp.js'
 import { VIDEO_INSTRUCTION_CONTEXT_ID, VIDEO_MODE_CONTEXT_ID } from '@voicechat/shared'
-import { applyVideoMode, asksForMedia, withVideoMode } from './prompt/videoMode.js'
-import { applyWebMode, withWebMode } from './prompt/webMode.js'
+import { asksForMedia, withVideoMode } from './prompt/videoMode.js'
+import { needsComputerTools, withComputerMode } from './prompt/computerMode.js'
+import { applyChatModes, withChatModes } from './prompt/webMode.js'
 import { ACCOUNTING_PENDING_MESSAGE, type ChatAccounting } from './billing/chatAccounting.js'
 import type { LlmBillingSession } from '@voicechat/shared'
 import { schemaDependencies } from './studio/freshness.js'
@@ -646,6 +647,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
   countUserTurns(operatorId: string): number
   userTurns(operatorId: string): import('./operator/deployTurns.js').DeployTurn[]
   holdStarts(): () => void
+  dispatchNext(userId: string, conversationId: string): Promise<void>
+  cancelOperatorChat(conversationId: string, messageId: string | null): Promise<void>
+  busy(conversationId: string): boolean
   resumeDeploymentQueue(): Promise<void>
   notifyShip(userId: string, conversationId: string, text: string): Promise<void>
   interruptOperator(userId: string, conversationId: string, turnId: string): {
@@ -863,6 +867,20 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
     if (!account || account.blocked) {
       await rejectStart('Учётная запись недоступна.', true)
       return
+    }
+    if (req.fromQueue && req.messageId) {
+      const scopes = await deps.db.chat.operatorMessageScopes(userId, conversationId, req.messageId)
+      if (!scopes.length && 'operatorMessage' in req && req.operatorMessage) {
+        await rejectStart('Связь чатов оператора удалена.')
+        return
+      }
+      if (scopes.length) {
+        const projects = new Set(await deps.db.projects.listMemberProjectIds(userId))
+        if (scopes.some(s => !s.valid || !s.parent_project || !projects.has(s.parent_project) || !projects.has(s.project_id))) {
+          await rejectStart('Поручение оператора недоступно. Проверьте проект и мод беседы.')
+          return
+        }
+      }
     }
     const isolation = labEffects(conversationId)
     if (req.labRun && !isolation) throw Error('Missing lab sandbox')
@@ -1112,6 +1130,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
       }
       return
     }
+    // Stop can arrive after dequeue but before preparation has an AbortController.
+    const reservation = req.fromQueue && queueStarting.get(conversationId)
+    if (reservation && reservation.messageId === req.messageId && stoppedReservations.has(reservation)) return
     starting.set(conversationId, budget.cancellation)
     if ((deps.checkChatLimits || deps.siteTariffs) && !req.servicePaid) {
       let message = ''
@@ -1347,7 +1368,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
       otherModes = conv?.sharedModeId ? [] : modes.filter(mode => !mode.archived && mode.id !== SISLEXA_OPERATOR_MODE_ID && mode.assistantMode !== 'operator'
         && mode.assistantMode === (conv?.assistantMode ?? 'workspace') && sharedModeAvailable(mode, viewer))
       return variables.mask({
-        request: dispatchText, recent: before.slice(-4), messages: before.length, attachments: req.attachments?.length ?? 0, limits: userLimits(before),
+        make: conv?.assistantKind === 'make', request: dispatchText, recent: before.slice(-4), messages: before.length, attachments: req.attachments?.length ?? 0, limits: userLimits(before),
         style: ownWishes,
         mode: turnSharedMode ? { name: turnSharedMode.name, capabilities: dispatchCapabilitiesOf } : undefined, modePinned: !!conv?.sharedModeId,
         modes: otherModes.map(({ id, name, description, capabilities }) => ({ id, name, description, capabilities }))
@@ -1738,8 +1759,10 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
       for (const id of leanOmissions(flow, settings.chatInstructions, requiredContext)) disabledContext.add(id)
     }
     applyRequiredOnly(disabledContext, requiredContext, settings.chatInstructions)
-    applyVideoMode(disabledContext, disabledContext.has(REQUIRED_ONLY_CONTEXT_ID) && !requiredContext.has(VIDEO_INSTRUCTION_CONTEXT_ID))
-    applyWebMode(disabledContext, disabledContext.has(REQUIRED_ONLY_CONTEXT_ID) && !requiredContext.has(WEB_INSTRUCTION_CONTEXT_ID))
+    applyChatModes(disabledContext, disabledContext.has(REQUIRED_ONLY_CONTEXT_ID), requiredContext)
+    const computer = chatFilesEnabled && conv?.assistantMode === 'chat' && needsComputerTools(disabledContext, conversationPrompt,
+      req.segments.map(segment => segment.text).join('\n'),
+      !!(await deps.db.chat.computerContext(userId, conversationId))?.computer_agent_id)
     const textOnlyTurn = !workspaceMode || !!deps.chatTextOnly || Boolean(req.delegation && !deps.delegation!.referenceTicket(req.delegation))
     // Build Core instructions independently of the conversation for tool-free turns.
     const webEnabled = !replay && !req.delegation && !disabledContext.has('mcp-web') && !!(deps.webGrant || deps.modelApiWeb)
@@ -1749,7 +1772,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
       : TOOL_FREE_TURN_HINT
     let basePrompt = textOnlyTurn && webEnabled
       ? 'Используй только предоставленные инструменты. Shell и локальные файлы недоступны.'
-      : textOnlyTurn ? (conv?.assistantKind === 'make' ? '' : chatFilesEnabled ? 'Разрешены только инструменты файлов и изображений текущей беседы. Shell, сеть и рабочие инструменты недоступны.' : noTools) : conversationPrompt.trim() ? `${messageMark}\n\n${conversationPrompt}` : conversationPrompt
+      : textOnlyTurn ? (conv?.assistantKind === 'make' ? '' : chatFilesEnabled ? 'Используй только предоставленные инструменты текущей беседы. Shell, сеть и рабочие инструменты недоступны.' : noTools) : conversationPrompt.trim() ? `${messageMark}\n\n${conversationPrompt}` : conversationPrompt
     const prefixEnd = basePrompt.length
     const kbMode = workspaceMode && !disabledContext.has('knowledge-mode') ? (conv?.kbContextMode ?? 'auto') : 'off'
     // Chat намеренно не передаёт навыки: этот режим остаётся чистым диалогом.
@@ -1875,11 +1898,11 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
     // не будет. Канбан-ассистент с «Автопилотом» действует сам — task-launch
     // ему не даём (`turnChatInstructions`).
     const instructions = turnChatInstructions(
-      effectiveChatInstructions(replay || req.delegation ? [] : flow ? personalInstructions : withVideoMode(withWebMode(instructionsForMakeTesting(personalInstructions, conv, turnSharedMode, await operatorUnavailableReason(deps.db, userId, conv),
+      effectiveChatInstructions(replay || req.delegation ? [] : flow ? personalInstructions : withVideoMode(withComputerMode(withChatModes(instructionsForMakeTesting(personalInstructions, conv, turnSharedMode, await operatorUnavailableReason(deps.db, userId, conv),
         // Without a dispatcher choice the roles turn still gets the short catalog: full texts load by id.
         capabilitySelection ?? (useRoles ? { skillIds: [], instructionsOff: [] } : null), builtins.text,
         // The dispatcher has already read every description: the model needs only the ids to reach the rest.
-        !!capabilitySelection), conv, webEnabled, disabledContext, builtins.text), conv, builtins.text), disabledContext),
+        !!capabilitySelection), conv, webEnabled, disabledContext, builtins.text), chatFilesEnabled ? conv : null, builtins.text), conv, builtins.text), disabledContext),
       conv,
       kanbanTurn,
       !!deps.chatTextOnly
@@ -2104,7 +2127,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
       historyToolGrantId = randomUUID()
       historyMcpUrl = `${deps.historyMcpBaseUrl}&turn=${encodeURIComponent(historyToolGrantId)}`
       deps.historyTool!.register(historyToolGrantId, { userId, conversationId,
-        ...(mediaEnabled && { mediaPaths, cancelMedia, output: chatOutput }), ...(chatFilesEnabled ? { filesOnly: true, output: chatOutput }
+        ...(mediaEnabled && { mediaPaths, cancelMedia, output: chatOutput }), ...(chatFilesEnabled ? { filesOnly: true, output: chatOutput, computer }
         : conv?.assistantMode === 'operator' ? { look: true, output: chatOutput } : {}) })
     }
     // Инструменты веб-превью (mcp__browser__*) — вне ветки `remote`: действия
@@ -3215,6 +3238,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
           onSpend: spent => { addSpend(usage, spent); common.onSpend({ ...usage }) },
           mode: dispatcher && dispatchCapabilitiesOf ? { capabilities: dispatchCapabilitiesOf, dispatcher, allowed: usable } : undefined, ...more })
         const hints: string[] = []
+        if (makeChat && dispatched && choice?.format === 'code_change') {
+          hints.push('Если пользователь сообщает о неверной работе страницы или данных проекта беседы, исправь дефект и проверь результат. Соблюдай ограничения пользователя. На вопрос о смысле или назначении, просьбу лишь объяснить, проверить без правок или составить план отвечай без изменений.')
+        }
         let pageTool: StageToolHandle | undefined
         if (planBrowser) {
           pageTool = tool('check', pageCheckStage(openPage && variables.mask(openPage), variables.mask(limits)),
@@ -3585,6 +3611,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
   const dispatching = new Set<string>()
   const dispatchAgain = new Set<string>()
   const queueStarting = new Map<string, TurnIdentity>()
+  const stoppedReservations = new WeakSet<TurnIdentity>()
   type DispatchOptions = { approvedId?: string; answerQuestion?: boolean; recovering?: boolean }
   async function dispatchNext(userId: string, conversationId: string, options: DispatchOptions = {}): Promise<void> {
     if (queueStarting.has(conversationId)) return
@@ -4088,6 +4115,13 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
     userTurns,
     countUserTurns: operatorId => userTurns(operatorId).length,
     notifyShip,
+    dispatchNext,
+    async cancelOperatorChat(id, messageId) {
+      const reservation = queueStarting.get(id)
+      if (reservation && messageId && reservation.messageId === messageId) stoppedReservations.add(reservation)
+      await cancel(id)
+    },
+    busy: id => turns.has(id) || starting.has(id) || saving.has(id) || queueStarting.has(id) || preparing.has(id),
     resumeDeploymentQueue,
     holdStarts() {
       deploymentHolds++

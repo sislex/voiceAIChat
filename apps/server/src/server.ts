@@ -217,6 +217,7 @@ import { KbResearchManager } from './kb/research.js'
 import type { KnowledgeBaseService } from './kb/types.js'
 import { createKbUsageTracker, type KbUsageTracker } from './kb/usage.js'
 import { ReleaseBridge } from './kb/releaseMcp.js'
+import { OperatorChats } from './operator/operatorChats.js'
 import { OperatorConfirmations, type OperatorDeps } from './operator/operatorMcp.js'
 import { registerKbMcp, kbToolBroker, KB_MCP_PATH } from './kb/kbMcp.js'
 import { registerStudioRuns } from './routes/studioRuns.js'
@@ -1569,6 +1570,7 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     },
     deployTrigger,
     operator: {
+      chats: () => operatorChats,
       confirmations: operatorConfirmations,
       userTurns: operatorId => turnManager.userTurns(operatorId),
       holdStarts: () => turnManager.holdStarts(),
@@ -2549,6 +2551,15 @@ export async function buildServer(opts: BuildOptions): Promise<FastifyInstance> 
     return { sid, ...(billingSession ? { billingSession } : {}) }
   } })
   registerIntegrationIngress(app, db, { kanbanUrl: kanbanRemote ? opts.config.kanbanUrl : undefined, internalToken: opts.config.internalToken })
+  const operatorChats = new OperatorChats(db, turnManager)
+  let operatorSweep: NodeJS.Timeout | undefined
+  app.addHook('onListen', async () => {
+    const sweep = () => operatorChats.tick().catch(error => app.log.warn(error))
+    operatorSweep = setInterval(sweep, 5000)
+    operatorSweep.unref()
+    await sweep()
+  })
+  app.addHook('onClose', async () => { clearInterval(operatorSweep) })
   const planChanges = registerPlanChanges(app, { db, turns: turnManager, runtime: agentRegistry, gate: commandGate })
   await planChanges.maintain()
   const planSweep = setInterval(() => {
