@@ -1,3 +1,4 @@
+import { launcherProbe, launcherSync } from './releaseLauncher.js'
 import { descriptionFor } from '../prompt/builtinItems.js'
 import { labEffects } from '../lab/effects.js'
 import { allowLabCommand, recordLabCall, rehearsalResult } from '../lab/rehearsal.js'
@@ -506,7 +507,15 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     inputSchema: { agentId: z.string().min(1).max(128).regex(/^[\w-]+$/).optional() }
   }, guarded('release_preflight', () => 'release preflight', async (args) => {
     if (!deps.releaseBridge) return reply({ error: 'kanban_unavailable' }, true)
-    return reply(await deps.releaseBridge.preflight(actor, typeof args.agentId === 'string' ? args.agentId : undefined))
+    const requested = typeof args.agentId === 'string' ? args.agentId : undefined
+    const readiness = await deps.releaseBridge.preflight(actor, requested)
+    const fields = readiness && typeof readiness === 'object' ? readiness : { readiness }
+    const agentId = await buildMachine(requested ?? ('agentId' in fields ? fields.agentId : undefined))
+    if (typeof agentId !== 'string') return reply({ ...fields, launcherMatches: null })
+    const probe = await deps.machines!.exec(agentId, launcherProbe, 20_000,
+      { source: 'system', userId: actor.userId, conversationId: actor.conversationId }).catch(() => null)
+    const value = probe && !probe.timedOut && probe.exitCode === 0 ? probe.output.trim() : ''
+    return reply({ ...fields, launcherAgentId: agentId, launcherMatches: value === 'match' ? true : value === 'mismatch' ? false : null })
   }))
 
   server.registerTool('repo_changes', {
@@ -669,7 +678,8 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     return agentId
   }
   const execLauncher = (agentId: string, args: string[]) =>
-    deps.machines!.exec(agentId, [RELEASE_TRAIN_LAUNCHER, ...args].join(' '), 60_000,
+    deps.machines!.exec(agentId, (args[0] === 'status' || args[0] === 'package-status' ? '' : launcherSync)
+      + [RELEASE_TRAIN_LAUNCHER, ...args].join(' '), 60_000,
       { source: 'system', userId: actor.userId, conversationId: actor.conversationId }).catch(() => null)
   const recoverPackage = async (agentId: string, recoveryId: string, originalError?: string) => {
     const failure = (error: string) => reply({ agentId, recoveryId, error: originalError ?? error,
@@ -694,6 +704,12 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     if (!result || result.timedOut) {
       const error = result ? 'launcher_timeout' : 'launcher_unavailable'
       return recoveryId ? recoverPackage(agentId, recoveryId, error) : reply({ agentId, error }, true)
+    }
+    if (args[0] !== 'status') {
+      if (result.exitCode === 73) return reply({ agentId, error: 'launcher_update_failed',
+        hint: 'Не удалось записать или проверить ~/.sislexa/bin/sislexa-release-train-launcher. Проверь права записи, свободное место и zsh. Публикация не начата.' }, true)
+      if (result.exitCode === 75 || result.exitCode === 76)
+        return reply({ agentId, error: result.exitCode === 75 ? 'launcher_busy' : 'job_running' }, true)
     }
     if (packageRelease && (result.exitCode === 126 || result.exitCode === 127))
       return packageFailure(agentId, result.exitCode)
@@ -840,7 +856,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     await guard.after(tool, { ...args, agentId: state.agentId }, result)
     const job = jobOf(result)
     if (typeof job.recoveryId === 'string') state.recoveryId = job.recoveryId
-    if (result.isError || typeof job.id !== 'string') { shipFail(state, typeof job.error === 'string' ? job.error : 'launcher_unavailable'); return false }
+    if (result.isError || typeof job.id !== 'string') { shipFail(state, typeof job.error === 'string' ? job.error : 'launcher_unavailable', job.hint); return false }
     Object.assign(state, { trainId: job.id, updatedAt: Date.now() })
     return true
   }

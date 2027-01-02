@@ -12,6 +12,7 @@ import { GithubError } from '../github/security.js'
 import { VoiceChatDb } from '../db/database.js'
 import { createKbUsageTracker } from '../kb/usage.js'
 import { registerKbMcp, kbToolBroker, KB_MCP_PATH } from '../kb/kbMcp.js'
+import { launcherProbe, launcherSync } from './releaseLauncher.js'
 import { ReleaseBridge } from '../kb/releaseMcp.js'
 import type { KnowledgeBaseService } from '../kb/types.js'
 import { OperatorConfirmations, redact, resetOperatorShips, standGitScript, standSyncScript, OPERATOR_INSTRUCTIONS, operatorUnavailableReason, type OperatorDeps } from './operatorMcp.js'
@@ -557,7 +558,7 @@ describe('operator mode tools', () => {
     expect(exec).not.toHaveBeenCalled()
     const started = await resume({ confirmationCode })
     expect(started.json).toMatchObject({ trainId: next, agentId: 'm2', resumedFrom: trainId })
-    expect(exec.mock.calls[0]!.slice(0, 2)).toEqual(['m2', `"$HOME/.sislexa/bin/sislexa-release-train-launcher" resume ${trainId} ${projectId}`])
+    expect(exec.mock.calls[0]!.slice(0, 2)).toEqual(['m2', launcherSync + `"$HOME/.sislexa/bin/sislexa-release-train-launcher" resume ${trainId} ${projectId}`])
     expect((await resume({ confirmationCode })).json.confirmation_required).toBe(true)
     expect(exec).toHaveBeenCalledTimes(1)
     const status = await call('release_train_status', { trainId: next })
@@ -592,7 +593,7 @@ describe('operator mode tools', () => {
     expect(exec).not.toHaveBeenCalled()
     const started = await call('release_train_start', { ...args, applications: expected.split(','), confirmationCode: again.json.confirmationCode })
     expect(started.json).toMatchObject({ agentId: 'm2', id: '20261215-221500-42' })
-    expect(exec).toHaveBeenCalledWith('m2', `"$HOME/.sislexa/bin/sislexa-release-train-launcher" start ${expected}`, 60_000, expect.objectContaining({ source: 'system', userId: U }))
+    expect(exec).toHaveBeenCalledWith('m2', launcherSync + `"$HOME/.sislexa/bin/sislexa-release-train-launcher" start ${expected}`, 60_000, expect.objectContaining({ source: 'system', userId: U }))
     expect((await call('release_train_status', { trainId: '20261215-221500-42', agentId: 'm2' })).json).toMatchObject({ exit: '0', running: 'false' })
     expect((await call('release_train_status', { trainId: '20261215-221500-42', agentId: 'foreign' })).json).toMatchObject({ error: 'machine_forbidden' })
     // Without agentId the machine of the last started train is used.
@@ -1238,8 +1239,27 @@ esac`, { mode: 0o755 })
     expect(confirmations.redeem(code, actor, tool, args, 'after')).toBe(false)
   })
 
+  it.each(['match', 'mismatch', 'unknown'])('reports launcher version in read-only preflight (%s)', async output => {
+    const exec = vi.fn(async () => ({ exitCode: 0, output, timedOut: false }))
+    await makeApp({ machines: { exec, canUse: async () => true } },
+      new ReleaseBridge(db, 'http://kanban', async () => Response.json({ ready: true })))
+    expect((await call('release_preflight', { agentId: 'm6' })).json).toMatchObject({
+      ready: true, launcherAgentId: 'm6', launcherMatches: output === 'unknown' ? null : output === 'match'
+    })
+    expect(exec).toHaveBeenCalledWith('m6', launcherProbe, 20_000, expect.anything())
+  })
+
+  it('stops the train with an actionable error when writing the launcher fails', async () => {
+    const exec = vi.fn(async () => ({ exitCode: 73, output: 'private', timedOut: false }))
+    await makeApp({ requireConfirmations: false, machines: { exec, canUse: async () => true } })
+    expect(await call('release_train_start', { applications: ['core'], agentId: 'm6' })).toMatchObject({
+      isError: true, json: { error: 'launcher_update_failed', hint: expect.stringContaining('права записи') }
+    })
+    expect(exec).toHaveBeenCalledTimes(1)
+  })
+
   it('releases Core UI and builds images on the build machine after confirmation', async () => {
-    const exec = vi.fn(async (_agent: string, command: string) => ({ exitCode: 0, timedOut: false, output: `{"id": "20261216-010000-1", "kind": "${command.split(' ')[1]}"}` }))
+    const exec = vi.fn(async (_agent: string, command: string) => ({ exitCode: 0, timedOut: false, output: `{"id": "20261216-010000-1", "kind": "${command.slice(launcherSync.length).split(' ')[1]}"}` }))
     await makeApp({ machines: { exec, canUse: async () => true } })
     await db.chat.addMessage(U, conversationId, 'u1', 'Выпусти Core UI', '10:00')
     const asked = await call('package_release', { package: 'core-ui', summary: 'Режим «Оператор»', agentId: 'm2' })
@@ -1247,7 +1267,7 @@ esac`, { mode: 0o755 })
     expect(exec.mock.calls[0]).toMatchObject(['m2', expect.stringContaining('[ -x '), 20_000, expect.anything()])
     await db.chat.addMessage(U, conversationId, 'u1', 'да', '10:01')
     expect((await call('package_release', { package: 'core-ui', summary: 'Режим «Оператор»', agentId: 'm2', confirmationCode: String(asked.json.confirmationCode) })).json).toMatchObject({ kind: 'core-ui', trainId: '20261216-010000-1' })
-    expect(exec.mock.calls[1]![1].split(' ')).toEqual(['"$HOME/.sislexa/bin/sislexa-release-train-launcher"',
+    expect(exec.mock.calls[1]![1].split(' ')).toEqual([...(launcherSync + '"$HOME/.sislexa/bin/sislexa-release-train-launcher"').split(' '),
       'core-ui', Buffer.from('Режим «Оператор»').toString('base64'), expect.stringMatching(/^[0-9a-f]{32}$/)])
     const sha = 'f'.repeat(40)
     // The build machine of the previous job is the default.
@@ -1255,7 +1275,7 @@ esac`, { mode: 0o755 })
     await db.chat.addMessage(U, conversationId, 'u1', 'Да, собери образ', '10:02')
     expect((await call('image_build_push', { image: 'storage', commit: sha, confirmationCode: String(image.json.confirmationCode) })).json).toMatchObject({ agentId: 'm2', kind: 'image' })
     expect(exec.mock.calls[2]).toMatchObject(['m2', expect.stringContaining('docker info'), 20_000, expect.anything()])
-    expect(exec.mock.calls[3]![1]).toBe(`"$HOME/.sislexa/bin/sislexa-release-train-launcher" image storage ${sha}`)
+    expect(exec.mock.calls[3]![1]).toBe(launcherSync + `"$HOME/.sislexa/bin/sislexa-release-train-launcher" image storage ${sha}`)
   })
 
   it('keeps operator notes per project and lists expiring component tokens', async () => {
