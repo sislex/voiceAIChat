@@ -49,6 +49,8 @@ export async function cancelRunJobs(machines: MachinesService, run: string) {
   }))
 }
 
+/** Below the idle limits of MCP clients. */
+const STATUS_WAIT_MS = 60_000
 const reply = (text: string, isError = false) => ({ content: [{ type: 'text' as const, text }], isError })
 const hint = 'Не запускай команду повторно. Проверь queue_status по jobId на той же машине.'
 
@@ -61,8 +63,24 @@ export function queueClient(machines: MachinesService, id: string, context: Queu
     const log = outputTail ? '\n' + trimToolOutput(mask(outputTail), limit).text : ''
     return reply(mask(JSON.stringify(summary)) + log + (active ? '\n' + hint : ''), !active && !success)
   }
+  /**
+   * Hold the tool call while the job is active: every early answer costs the model a whole extra turn.
+   * An agent that answers at once without a change is stopping, so do not spin on it.
+   */
+  async function settle(jobId: string, waitMs: number, signal?: AbortSignal) {
+    const deadline = Date.now() + waitMs
+    let current = status.parse(await send({ action: 'status', jobId }))
+    while (pending(current.state) && Date.now() < deadline && !signal?.aborted) {
+      const { revision } = current
+      const asked = Date.now()
+      current = status.parse(await send({ action: 'wait', jobId, revision, waitMs: Math.min(20_000, deadline - asked) }))
+      if (revision === current.revision && Date.now() - asked < 1000) break
+    }
+    return current
+  }
   async function inspect(action: 'status' | 'cancel' | 'output', jobId: string, position?: number) {
-    if (action !== 'output') return report(status.parse(await send({ action, jobId })))
+    if (action === 'status') return report(await settle(jobId, STATUS_WAIT_MS))
+    if (action === 'cancel') return report(status.parse(await send({ action, jobId })))
     const page = output.parse(await send({ action, jobId, position }))
     // The agent's cursor counts bytes. Keep UTF-16 surrogate pairs together.
     let end = limit
@@ -72,23 +90,20 @@ export function queueClient(machines: MachinesService, id: string, context: Queu
     const next = more ? page.position + Buffer.byteLength(data) : page.next
     return reply(JSON.stringify({ ...page, data: mask(data), next, done: page.done && !more }))
   }
-  async function run(job: QueueRun, waitMs: number, cancelled?: () => Promise<boolean>) {
-    const deadline = Date.now() + waitMs
+  /** `signal` belongs to the caller that waits for the result: when it goes away, so does the job. */
+  async function run(job: QueueRun, waitMs: number, cancelled?: () => Promise<boolean>, signal?: AbortSignal) {
     if (await cancelled?.()) return reply('Ран отменён. Команда не запущена.', true)
     const { jobId } = identity.parse(await send({ action: 'run', job }))
+    const abort = () => void send({ action: 'cancel', jobId }).catch(() => undefined)
+    signal?.addEventListener('abort', abort, { once: true })
+    if (signal?.aborted) abort()
     try {
       // A cancellation frame can race submission, including across a Core restart.
       if (await cancelled?.()) return await inspect('cancel', jobId)
-      let current = status.parse(await send({ action: 'status', jobId }))
-      while (pending(current.state) && Date.now() < deadline) {
-        const previous = current.revision
-        current = status.parse(await send({ action: 'wait', jobId, revision: previous, waitMs: Math.max(0, deadline - Date.now()) }))
-        if (previous === current.revision) break
-      }
-      return report(current)
+      return report(await settle(jobId, waitMs, signal))
     } catch {
       return reply(JSON.stringify({ jobId, state: 'unknown' }) + '\n' + hint, true)
-    }
+    } finally { signal?.removeEventListener('abort', abort) }
   }
   return { run, inspect }
 }

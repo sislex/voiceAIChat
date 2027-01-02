@@ -601,13 +601,16 @@ export function registerRemoteBashMcp(
               const kind = queueKind(command)
               const enqueue = tool === 'queue_run'
               if (enqueue && !supportsQueue(target.agentId)) throw new Error('Очередь на машине недоступна')
-              if (hasQueue && supportsQueue(target.agentId) && (enqueue || kind || args.priority !== undefined || args.exclusive !== undefined)) {
+              // The queue keeps commands on disk, so a command with a substituted secret runs directly.
+              if (enqueue && variables.sensitive) throw new Error('Команда с секретной переменной в очередь не ставится. Используй bash.')
+              if (hasQueue && !variables.sensitive && supportsQueue(target.agentId) && (enqueue || kind || args.priority !== undefined || args.exclusive !== undefined)) {
                 const runId = req.query.run
                 return await queued(target.agentId).run({
                   command, cwd: cwd ?? '.', timeoutMs, priority: args.priority,
                   exclusive: kind === 'exclusive' || args.exclusive
-                }, enqueue ? 0 : Math.min(timeoutMs, 20_000),
-                runId && context ? async () => (await context.db.ci.getCiRunRaw(runId))?.status === 'cancelled' : undefined)
+                }, enqueue ? 0 : timeoutMs,
+                runId && context ? async () => (await context.db.ci.getCiRunRaw(runId))?.status === 'cancelled' : undefined,
+                enqueue ? undefined : abort.signal)
               }
               // Kanban supplies ownership; policy/file-read checks above still inspect the original command.
               const processRoot = cwd && req.query.run && target.agentId === agentId ? processTaskRoot(cwd) : null

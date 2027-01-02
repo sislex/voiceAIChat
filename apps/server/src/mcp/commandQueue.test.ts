@@ -118,3 +118,33 @@ it('cancels only active jobs in the cancelled run on capable agents', async () =
     ['m5', runContext('r'), { action: 'cancel', jobId: 'job' }]
   ])
 })
+
+it('holds the call through an unchanged wait and answers only when the job ends', async () => {
+  vi.useFakeTimers()
+  try {
+    const registry = new AgentRegistry()
+    let waits = 0
+    const queue = vi.spyOn(registry, 'queue').mockImplementation(async (_id, _context, action) => {
+      if (action.action === 'run') return { jobId: 'job' }
+      if (action.action !== 'wait') return active
+      await new Promise(resolve => setTimeout(resolve, action.waitMs))
+      return ++waits < 3 ? active : { ...active, state: 'completed', exitCode: 0, revision: 2 }
+    })
+    const result = queueClient(registry, 'm5', runContext('r'), 100, s => s).run({ command: 'npm test', cwd: '/r', timeoutMs: 300_000 }, 300_000)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect((await result).content[0].text).toContain('completed')
+    expect(queue.mock.calls.filter(call => call[2].action === 'wait')).toHaveLength(3)
+  } finally { vi.useRealTimers() }
+})
+
+it('cancels the job when the waiting caller goes away', async () => {
+  const registry = new AgentRegistry()
+  const abort = new AbortController()
+  const queue = vi.spyOn(registry, 'queue').mockImplementation(async (_id, _context, action) => {
+    if (action.action === 'run') return { jobId: 'job' }
+    if (action.action === 'wait') abort.abort()
+    return active
+  })
+  await queueClient(registry, 'm5', runContext('r'), 100, s => s).run({ command: 'npm test', cwd: '/r', timeoutMs: 1000 }, 1000, undefined, abort.signal)
+  expect(queue).toHaveBeenCalledWith('m5', runContext('r'), { action: 'cancel', jobId: 'job' })
+})
