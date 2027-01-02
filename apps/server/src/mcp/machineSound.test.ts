@@ -21,10 +21,10 @@ function setup(options: { events?: object[]; media?: object; capabilities?: stri
     : options.media ?? { mimeType: 'audio/wav', data: wav([1, 2, 3]).toString('base64'), durationMs: 1000 })
   const policy = options.policy ?? { remoteMedia: { camera: false, microphone: true, speaker: true } }
   const db = {
-    chat: { getConversation: async () => ({ tenantId: 't' }) },
+    chat: { computerContext: async () => ({ project_id: null, computer_agent_id: null }), selectComputer: async () => {}, getConversation: async () => ({ tenantId: 't' }) },
     identity: { getUser: async () => ({ blocked: false }), getAccountAccess: async () => ({ capabilities: options.capabilities ?? ['voice.stt', 'voice.tts'] }) },
     settings: { getSettings: async () => ({ voice: 'ruslan' }) },
-    machines: { listAgents: async () => [{ id: 'a', name: 'Ноутбук', policy }], machinePolicy: async () => ({ owner: 'alice', policy }), addMachineCommand: audit }
+    machines: { listUsableAgents: async () => [{ userId: 'alice', id: 'a', name: 'Ноутбук', policy }], machinePolicy: async () => ({ owner: 'alice', policy }), addMachineCommand: audit }
   } as unknown as VoiceChatDb
   const start = vi.fn((_input: { language: string }, onEvent: (event: SttClientEvent) => void) => ({
     write: (pcm: Int16Array) => { written.push(...pcm) }, cancel,

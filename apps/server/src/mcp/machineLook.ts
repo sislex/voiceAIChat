@@ -1,13 +1,11 @@
+import { machineWith, machine, type Ports } from './chatComputers.js'
 // "Look" for an ordinary chat: one photo or one screenshot from the user's own computer.
 // The agent takes the picture and its policy decides; there are no commands, input or files here.
 import sharp from 'sharp'
 import { z } from 'zod'
-import { allowsRemoteScreen } from '@voicechat/shared'
 import { executeMedia } from '../agents/remoteMedia.js'
 import { MediaFailure } from '../agents/mediaError.js'
 import { executeScreen } from '../agents/remoteScreen.js'
-import type { VoiceChatDb } from '../db/database.js'
-import type { MachinesService } from '../machines/service.js'
 
 export const LOOKS_PER_TURN = 12
 /** Tool results of one turn travel through the model API: keep a picture under one mebibyte. */
@@ -16,14 +14,12 @@ const SIDES = { camera: [1280, 1024, 768], screen: [1920, 1600, 1280, 1024] } as
 
 export const machineLookInput = {
   source: z.enum(['camera', 'screen']),
-  machine: z.string().trim().min(1).max(200).optional()
+  machine
 }
 export type MachineLook = { source: 'camera' | 'screen'; machine?: string }
 /** The last screenshot of the turn: what the model saw and the agent frame behind it. */
 export interface SeenScreen { agentId: string; width: number; height: number; frameWidth: number; frameHeight: number }
-export interface LookScope { userId: string; conversationId: string; looks?: number; acts?: number; screen?: SeenScreen }
-
-const label = { camera: 'камере', screen: 'просмотру экрана', microphone: 'микрофону', speaker: 'динамикам', control: 'управлению мышью и клавиатурой' } as const
+export interface LookScope { userId: string; conversationId: string; looks?: number; acts?: number; screen?: SeenScreen; batchScreens?: Map<string, SeenScreen> }
 
 /** Reasons a person can act on; the model repeats them in its answer. */
 export const senseReasons: Record<string, string> = {
@@ -51,37 +47,15 @@ async function reduce(data: string, source: MachineLook['source']) {
   throw new Error('Снимок слишком большой.')
 }
 
-export type Ports = { db: VoiceChatDb; registry: MachinesService }
-export type Sense = 'camera' | 'screen' | 'microphone' | 'speaker' | 'control'
-
-/** Only machines the user owns take part, an administrator included. */
-export async function machineWith({ db, registry }: Ports, userId: string, sense: Sense, machine?: string) {
-  const user = await db.identity.getUser(userId)
-  if (!user || user.blocked) throw new Error('forbidden')
-  const own = await db.machines.listAgents(userId)
-  const wanted = machine?.toLocaleLowerCase()
-  const named = wanted ? own.filter(agent => agent.name.toLocaleLowerCase() === wanted) : own
-  if (!own.length) throw new Error('Компьютер не подключён. Пользователю нужно установить агент Sislexa и подключить свой компьютер.')
-  if (!named.length) throw new Error('Нет такого компьютера. Подключены: ' + own.map(agent => agent.name).join(', ') + '.')
-  const online = named.filter(agent => registry.isOnline(agent.id))
-  if (!online.length) throw new Error(senseReasons.agent_offline)
-  const allowed = online.filter(agent => sense === 'screen' || sense === 'control'
-    ? allowsRemoteScreen(agent.policy.remoteScreen ?? 'off', sense === 'screen' ? 'screen.capture' : 'screen.input') : agent.policy.remoteMedia?.[sense] === true)
-  if (!allowed.length) {
-    throw new Error(`Доступ к ${label[sense]} выключен (${online.map(agent => agent.name).join(', ')}). ` +
-      'Владелец включает его в настройках подключённого компьютера.')
-  }
-  if (allowed.length > 1) throw new Error('Подключено несколько компьютеров: ' + allowed.map(agent => agent.name).join(', ') + '. Уточни, какой нужен, и передай имя в machine.')
-  return allowed[0]
-}
-
 /** Takes a screenshot and remembers its size, so that a later click can be placed on it. */
-export async function shootScreen({ db, registry }: Ports, scope: LookScope, agentId: string): Promise<Buffer> {
+export async function shootScreen(ports: Ports, scope: LookScope, agentId: string): Promise<Buffer> {
+  const { db, registry } = ports
   const frame = await executeScreen(db, registry, { userId: scope.userId, conversationId: scope.conversationId, admin: false },
     agentId, 'screen.capture', { format: 'jpeg', quality: 85, maxWidth: 1920 })
   if (!('width' in frame)) throw new Error('screen_failed')
   const { bytes, width, height } = await reduce(frame.data, 'screen')
   scope.screen = { agentId, width, height, frameWidth: frame.width, frameHeight: frame.height }
+  if (ports.batchAgentId || scope.batchScreens) (scope.batchScreens ??= new Map()).set(agentId, scope.screen)
   return bytes
 }
 
@@ -99,7 +73,7 @@ export async function machineLook(ports: Ports, scope: LookScope,
   input: MachineLook): Promise<{ machine: string; image: Buffer; warning?: string }> {
   const { db, registry } = ports
   if ((scope.looks ?? 0) >= LOOKS_PER_TURN) throw new Error(`Лимит хода — ${LOOKS_PER_TURN} снимков.`)
-  const agent = await machineWith(ports, scope.userId, input.source, input.machine)
+  const agent = await machineWith(ports, scope, input.source, input.machine)
   scope.looks = (scope.looks ?? 0) + 1
   // The administrator flag stays off: ownership is what grants the look.
   const actor = { userId: scope.userId, conversationId: scope.conversationId, admin: false }

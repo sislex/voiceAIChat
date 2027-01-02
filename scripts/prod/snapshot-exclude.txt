@@ -15,6 +15,8 @@ login_enrollments
 machine_commands
 machine_events
 machine_vpn_networks
+operator_chat_turns
+operator_chats
 password_reset_tokens
 public_client_access
 public_client_codes

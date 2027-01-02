@@ -38,7 +38,7 @@ import { deploymentModel, deploymentModelAccess, type ChatModelPolicy } from './
 import { conversationThreadCost, makeThreadRolloverDue, makeThreadRolloverNote, makeThreadRolloverTokens, resetConversationThread, ThreadResetError } from './conversationThread.js'
 import { llmImageStudioGenerator } from './imageStudioBridge/generator.js'
 import { renameChatSpaces } from './fileStorage/chatSpace.js'
-import { type ChatOutput, chatFilesPrompt, chatInputImages, SCREENSHOT_SIDES, listChatFiles, readChatFile } from './fileStorage/chatRead.js'
+import { type ChatOutput, chatFilesPrompt, chatInputImages, isChatMedia, SCREENSHOT_SIDES, listChatFiles, readChatFile } from './fileStorage/chatRead.js'
 import type { FileStorageService } from '../../../packages/file-storage/src/service.js'
 import { coldStartPrompt, chosenConversation, conversationHistory } from './prompt/coldStart.js'
 import { attachmentsExceedExecutorBudget, inlineAttachmentsPrompt } from './prompt/inlineAttachments.js'
@@ -72,7 +72,7 @@ import { studioDispatch } from './studio/routing.js'
 import { dispatchCapabilities, dispatcherApplies, dispatcherModel, dispatcherNotice, dispatchSkipDecision } from './prompt/dispatcher.js'
 import { DEFAULT_SETTINGS, type CapabilitySelection, type PlanForecast, type TurnDispatch, type TurnPlan } from '@voicechat/shared'
 import { asksToWait, forecastPlan, namesPlan } from './roles/forecast.js'
-import { WEB_INSTRUCTION_CONTEXT_ID, SISLEXA_OPERATOR_MODE_ID, outlineText, skillText, MACHINE_STAND_HINT, resolveModeGraph, CLAUDE_MODELS, CODEX_MODELS, type ChatStorageBinding, codexTurnUsage, codexTurnCostUsd, effectiveChatInstructions, stripDisabledInstructionBlocks, parseTaskLaunchRequest, resumeSessionIdFor, buildPrompt, designPromptLines, makeDesignPreviewUrl, firstAllowedProvider, isProviderAllowed, modelChosen, claudeModelAlias, normalizeClaudeModel, parseImages, type ActiveTurn, type ClaudeInitInfo, type ClaudeLogEntry, type Message, type ServerMessage, type SttSegmentWire, type TurnMeta, type TurnRequestInfo, type TurnUsage, type LlmAttachment, type LlmProvider, type WidgetAssistantContext, toolNameForContextId, instructionContextId, effectiveDisabledContext, REQUIRED_ONLY_CONTEXT_ID, isChromiumReaderConversation, type Conversation, isWorkspaceAssistantMode, sharedModeAvailable } from '@voicechat/shared'
+import { SISLEXA_OPERATOR_MODE_ID, outlineText, skillText, MACHINE_STAND_HINT, resolveModeGraph, CLAUDE_MODELS, CODEX_MODELS, type ChatStorageBinding, codexTurnUsage, codexTurnCostUsd, effectiveChatInstructions, stripDisabledInstructionBlocks, parseTaskLaunchRequest, resumeSessionIdFor, buildPrompt, designPromptLines, makeDesignPreviewUrl, firstAllowedProvider, isProviderAllowed, modelChosen, claudeModelAlias, normalizeClaudeModel, parseImages, type ActiveTurn, type ClaudeInitInfo, type ClaudeLogEntry, type Message, type ServerMessage, type SttSegmentWire, type TurnMeta, type TurnRequestInfo, type TurnUsage, type LlmAttachment, type LlmProvider, type WidgetAssistantContext, toolNameForContextId, instructionContextId, effectiveDisabledContext, REQUIRED_ONLY_CONTEXT_ID, isChromiumReaderConversation, type Conversation, isWorkspaceAssistantMode, sharedModeAvailable } from '@voicechat/shared'
 import { type AgentPolicy } from '@sislexa/agent-contracts'
 import { followsMakePlan, shouldAutoPlanMake, stripMakeContext, OPERATOR_WITHOUT_PROJECT_NOTE, toolOnlyPermissionMode } from './turnGuards.js'
 import type { VoiceChatDb } from './db/database.js'
@@ -85,7 +85,10 @@ import { buildKbAutoContext, kbAutoContextEnabled } from './kb/autoContext.js'
 import type { KbUsageTracker } from './kb/usage.js'
 import { WebApprovals } from './mcp/webRequest.js'
 import { WEB_RULE, type WebGrantFactory } from './mcp/webMcp.js'
-import { applyWebMode, withWebMode } from './prompt/webMode.js'
+import { VIDEO_INSTRUCTION_CONTEXT_ID, VIDEO_MODE_CONTEXT_ID } from '@voicechat/shared'
+import { asksForMedia, withVideoMode } from './prompt/videoMode.js'
+import { needsComputerTools, withComputerMode } from './prompt/computerMode.js'
+import { applyChatModes, withChatModes } from './prompt/webMode.js'
 import { ACCOUNTING_PENDING_MESSAGE, type ChatAccounting } from './billing/chatAccounting.js'
 import type { LlmBillingSession } from '@voicechat/shared'
 import { schemaDependencies } from './studio/freshness.js'
@@ -645,6 +648,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
   countUserTurns(operatorId: string): number
   userTurns(operatorId: string): import('./operator/deployTurns.js').DeployTurn[]
   holdStarts(): () => void
+  dispatchNext(userId: string, conversationId: string): Promise<void>
+  cancelOperatorChat(conversationId: string, messageId: string | null): Promise<void>
+  busy(conversationId: string): boolean
   resumeDeploymentQueue(): Promise<void>
   notifyShip(userId: string, conversationId: string, text: string): Promise<void>
   interruptOperator(userId: string, conversationId: string, turnId: string): {
@@ -863,6 +869,20 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
     if (!account || account.blocked) {
       await rejectStart('Учётная запись недоступна.', true)
       return
+    }
+    if (req.fromQueue && req.messageId) {
+      const scopes = await deps.db.chat.operatorMessageScopes(userId, conversationId, req.messageId)
+      if (!scopes.length && 'operatorMessage' in req && req.operatorMessage) {
+        await rejectStart('Связь чатов оператора удалена.')
+        return
+      }
+      if (scopes.length) {
+        const projects = new Set(await deps.db.projects.listMemberProjectIds(userId))
+        if (scopes.some(s => !s.valid || !s.parent_project || !projects.has(s.parent_project) || !projects.has(s.project_id))) {
+          await rejectStart('Поручение оператора недоступно. Проверьте проект и мод беседы.')
+          return
+        }
+      }
     }
     const isolation = labEffects(conversationId)
     if (req.labRun && !isolation) throw Error('Missing lab sandbox')
@@ -1112,6 +1132,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
       }
       return
     }
+    // Stop can arrive after dequeue but before preparation has an AbortController.
+    const reservation = req.fromQueue && queueStarting.get(conversationId)
+    if (reservation && reservation.messageId === req.messageId && stoppedReservations.has(reservation)) return
     starting.set(conversationId, budget.cancellation)
     if ((deps.checkChatLimits || deps.siteTariffs) && !req.servicePaid) {
       let message = ''
@@ -1525,7 +1548,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
       turnSharedMode = variables.template(turnMode(conv, picked, builtins))
       dispatchCapabilitiesOf = turnSharedMode?.capabilities
     }
-    const directAnswer = choice?.path === 'answer' && !choice.unsure ? choice.answer : undefined
+    const mediaRequest = (chatFilesEnabled || workspaceMode) && conv?.assistantKind !== 'make' && asksForMedia(dispatchText)
+    const directAnswer = !mediaRequest && choice?.path === 'answer' && !choice.unsure ? choice.answer : undefined
     // The words of the question lead the search as well: the dispatcher only adds what the old message may say.
     const finding = choice && !directAnswer && choice.path !== 'plan' && choice.history === 'search' ? { ...choice, find: dispatchText.slice(0, 300) + ' ' + choice.find } : undefined
     const chosen = choice && !directAnswer && choice.path !== 'plan' ? chooseHistory(before, finding ?? choice) : undefined
@@ -1638,7 +1662,9 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
       ? await prepare('исходное сообщение', deps.db.chat.getMessage(userId, conversationId, req.messageId)) : undefined
     const roleSource = immediate && immediate.role !== 'ai' ? immediate : undefined
     const uploadIds = roleSource && !attachmentSource ? roleSource.attachments?.flatMap(a => a.uploadId ? [a.uploadId] : []) : req.attachments
-    const storedChatFiles = chatFilesEnabled
+    const workspaceMedia = workspaceMode && !isolation && !req.delegation && conv?.assistantKind !== 'make'
+      && conv?.assistantKind !== 'console-reader' && (conv?.assistantMode ?? 'workspace') === 'workspace' && !!deps.chatFileStorage
+    const storedChatFiles = chatFilesEnabled || workspaceMedia
       ? await prepare('файлы чата', listChatFiles({ db: deps.db, storage: deps.chatFileStorage! }, { userId, conversationId }).catch(() => []))
       : []
     const loadedAttachments = httpFiles ?? await readAttachments(uploadIds)
@@ -1720,6 +1746,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
     if ((shortHistory || chosen) && coldHistory?.truncated && !useSegments) conversationPrompt = SHORT_HISTORY_HINT + '\n\n' + conversationPrompt
     const plannerHistory = conversationPrompt
     if (inputImages.length) conversationPrompt += '\n\nИзображения переданы как визуальные входы запроса: ' + inputImages.map(image => JSON.stringify(image.serverPath)).join(', ') + '. Рассмотри их перед ответом; не выдумывай невидимые детали.'
+    const mediaPaths = storedChatFiles.filter(file => isChatMedia(file.path)).map(file => file.path)
+    if (workspaceMedia && mediaPaths.length) conversationPrompt += '\nМедиа беседы (данные): ' + JSON.stringify(mediaPaths.slice(0, 100))
     if (storedFilesText) conversationPrompt += '\n\n' + storedFilesText
     if (inlineAttachmentText) conversationPrompt = conversationPrompt ? `${conversationPrompt}\n\n${inlineAttachmentText}` : inlineAttachmentText
     // Режимы БЗ разговора (одно место на все три ветки):
@@ -1733,7 +1761,10 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
       for (const id of leanOmissions(flow, settings.chatInstructions, requiredContext)) disabledContext.add(id)
     }
     applyRequiredOnly(disabledContext, requiredContext, settings.chatInstructions)
-    applyWebMode(disabledContext, disabledContext.has(REQUIRED_ONLY_CONTEXT_ID) && !requiredContext.has(WEB_INSTRUCTION_CONTEXT_ID))
+    applyChatModes(disabledContext, disabledContext.has(REQUIRED_ONLY_CONTEXT_ID), requiredContext)
+    const computer = chatFilesEnabled && conv?.assistantMode === 'chat' && needsComputerTools(disabledContext, conversationPrompt,
+      req.segments.map(segment => segment.text).join('\n'),
+      !!(await deps.db.chat.computerContext(userId, conversationId))?.computer_agent_id)
     const textOnlyTurn = !workspaceMode || !!deps.chatTextOnly || Boolean(req.delegation && !deps.delegation!.referenceTicket(req.delegation))
     // Build Core instructions independently of the conversation for tool-free turns.
     const webEnabled = !replay && !req.delegation && !disabledContext.has('mcp-web') && !!(deps.webGrant || deps.modelApiWeb)
@@ -1743,7 +1774,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
       : TOOL_FREE_TURN_HINT
     let basePrompt = textOnlyTurn && webEnabled
       ? 'Используй только предоставленные инструменты. Shell и локальные файлы недоступны.'
-      : textOnlyTurn ? (conv?.assistantKind === 'make' ? '' : chatFilesEnabled ? 'Разрешены только инструменты файлов и изображений текущей беседы. Shell, сеть и рабочие инструменты недоступны.' : noTools) : conversationPrompt.trim() ? `${messageMark}\n\n${conversationPrompt}` : conversationPrompt
+      : textOnlyTurn ? (conv?.assistantKind === 'make' ? '' : chatFilesEnabled ? 'Используй только предоставленные инструменты текущей беседы. Shell, сеть и рабочие инструменты недоступны.' : noTools) : conversationPrompt.trim() ? `${messageMark}\n\n${conversationPrompt}` : conversationPrompt
     const prefixEnd = basePrompt.length
     const kbMode = workspaceMode && !disabledContext.has('knowledge-mode') ? (conv?.kbContextMode ?? 'auto') : 'off'
     // Chat намеренно не передаёт навыки: этот режим остаётся чистым диалогом.
@@ -1869,11 +1900,11 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
     // не будет. Канбан-ассистент с «Автопилотом» действует сам — task-launch
     // ему не даём (`turnChatInstructions`).
     const instructions = turnChatInstructions(
-      effectiveChatInstructions(replay || req.delegation ? [] : flow ? personalInstructions : withWebMode(instructionsForMakeTesting(personalInstructions, conv, turnSharedMode, await operatorUnavailableReason(deps.db, userId, conv),
+      effectiveChatInstructions(replay || req.delegation ? [] : flow ? personalInstructions : withVideoMode(withComputerMode(withChatModes(instructionsForMakeTesting(personalInstructions, conv, turnSharedMode, await operatorUnavailableReason(deps.db, userId, conv),
         // Without a dispatcher choice the roles turn still gets the short catalog: full texts load by id.
         capabilitySelection ?? (useRoles ? { skillIds: [], instructionsOff: [] } : null), builtins.text,
         // The dispatcher has already read every description: the model needs only the ids to reach the rest.
-        !!capabilitySelection), conv, webEnabled, disabledContext, builtins.text), disabledContext),
+        !!capabilitySelection), conv, webEnabled, disabledContext, builtins.text), chatFilesEnabled ? conv : null, builtins.text), conv, builtins.text), disabledContext),
       conv,
       kanbanTurn,
       !!deps.chatTextOnly
@@ -2091,10 +2122,14 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
         } finally { chatOutput.cancel = undefined }
       }
     }
+    const mediaEnabled = (chatFilesEnabled || (workspaceMedia && historyEnabled)) && !disabledContext.has(VIDEO_INSTRUCTION_CONTEXT_ID)
+      && (mediaPaths.length > 0 || disabledContext.has(VIDEO_MODE_CONTEXT_ID))
+    const cancelMedia = new AbortController()
     if (historyEnabled || chatFilesEnabled) {
       historyToolGrantId = randomUUID()
       historyMcpUrl = `${deps.historyMcpBaseUrl}&turn=${encodeURIComponent(historyToolGrantId)}`
-      deps.historyTool!.register(historyToolGrantId, { userId, conversationId, ...(chatFilesEnabled ? { filesOnly: true, output: chatOutput }
+      deps.historyTool!.register(historyToolGrantId, { userId, conversationId,
+        ...(mediaEnabled && { mediaPaths, cancelMedia, output: chatOutput }), ...(chatFilesEnabled ? { filesOnly: true, output: chatOutput, computer }
         : conv?.assistantMode === 'operator' ? { look: true, output: chatOutput } : {}) })
     }
     // Инструменты веб-превью (mcp__browser__*) — вне ветки `remote`: действия
@@ -2521,6 +2556,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
       }
     }) : undefined
     turn.closeWeb = () => {
+      cancelMedia.abort()
       try { chatOutput.cancel?.() } catch { /* Already closed. */ }
       web?.close()
     }
@@ -3153,7 +3189,20 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
         }
         turn.journal = new PlanJournal(deps.db.chat, userId, conversationId, turnId,
           req.runPlan ? randomUUID() : source.sourceMessageId, turn.execTarget)
-        turn.planWork = runPlanTurn({ material, hasUploads: attachments.length > 0,
+        const wantsMedia = mediaRequest || source.plan.stages.some(stage => asksForMedia(stage.task))
+          || attachments.some(file => isChatMedia(file.serverPath))
+        const stageToken = mediaEnabled && wantsMedia ? randomUUID() : undefined
+        const current = mediaPaths.filter(path => attachmentPaths.includes(path))
+        const paths = current.length ? current : mediaPaths
+        if (stageToken) {
+          const stageCancel = new AbortController()
+          if (cancelMedia.signal.aborted) stageCancel.abort()
+          else cancelMedia.signal.addEventListener('abort', () => stageCancel.abort(), { signal: stageCancel.signal })
+          deps.historyTool!.register(stageToken, { userId, conversationId, mediaOnly: true, filesOnly: true,
+            mediaPaths: [...paths], output: chatOutput, cancelMedia: stageCancel })
+        }
+        turn.planWork = runPlanTurn({ material,
+          media: stageToken ? { url: deps.historyMcpBaseUrl + '&turn=' + stageToken, paths } : undefined, hasUploads: attachments.length > 0,
           writeAccess, browser: planBrowser,
           workerIdleMs: TURN_START_TIMEOUT_MS, ...common, ...source, journal: turn.journal,
           target: planner, readTarget: readTarget(deps, planner, usable, accounted), base: outbound, usage: routing?.usage ?? {}, parallel: deps.rolesParallel,
@@ -3165,7 +3214,8 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
             broadcast({ t: 'claude.plan', conversationId, turnId, run }, userId)
           }
         })
-        routing = await turn.planWork
+        try { routing = await turn.planWork }
+        finally { if (stageToken) deps.historyTool!.unregister(stageToken) }
         // Without the conversation the request was unclear: answer it the ordinary way, with the history.
         if (!saved && source.plan.stages[0].clean && routing.planRun?.stages[0]?.status === 'needs_input' && !turn.done && !budget.stopped) {
           await turn.journal.drop()
@@ -3223,7 +3273,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
         turn.closeStageTools = () => { pageTool?.close(); research?.close() }
         // One question with one kind of source needs no tool loop: a cheap model looks, the chosen one answers in one call.
         const only = (...sources: string[]) => choice!.data.length > 0 && choice!.data.every(item => sources.includes(item))
-        if (dispatched && !directChange && !choice!.scenario && choice!.format !== 'code_change' && !attachments.length && process.env.VC_CODE_ANSWER !== '0') {
+        if (!mediaRequest && dispatched && !directChange && !choice!.scenario && choice!.format !== 'code_change' && !attachments.length && process.env.VC_CODE_ANSWER !== '0') {
           const said = [...(limits.length ? ['Ограничения и разрешения пользователя, более поздние отменяют ранние:\n' + limits.map(item => '- ' + item).join('\n')] : []),
             ...(chosen?.length ? [(choice!.history === 'search' ? 'Отрывки переписки, найденные поиском (это не вся переписка: если решения, причины или правила из просьбы в них нет, не утверждай, что его не было, — нужны данные), и последние сообщения:' : 'Из переписки:') + '\n' + chosen.map(item => (item.role === 'ai' ? 'Ассистент: ' : 'Пользователь: ') + item.text).join('\n\n')] : [])].join('\n\n')
           const shared = { ...common, history: variables.mask(said), style: variables.mask(ownWishes), stands: outbound.makeMcpUrl ? await (editable || editableStands(outbound.makeMcpUrl)).catch(() => []) : [], editor: planner,
@@ -3570,6 +3620,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
   const dispatching = new Set<string>()
   const dispatchAgain = new Set<string>()
   const queueStarting = new Map<string, TurnIdentity>()
+  const stoppedReservations = new WeakSet<TurnIdentity>()
   type DispatchOptions = { approvedId?: string; answerQuestion?: boolean; recovering?: boolean }
   async function dispatchNext(userId: string, conversationId: string, options: DispatchOptions = {}): Promise<void> {
     if (queueStarting.has(conversationId)) return
@@ -4073,6 +4124,13 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
     userTurns,
     countUserTurns: operatorId => userTurns(operatorId).length,
     notifyShip,
+    dispatchNext,
+    async cancelOperatorChat(id, messageId) {
+      const reservation = queueStarting.get(id)
+      if (reservation && messageId && reservation.messageId === messageId) stoppedReservations.add(reservation)
+      await cancel(id)
+    },
+    busy: id => turns.has(id) || starting.has(id) || saving.has(id) || queueStarting.has(id) || preparing.has(id),
     resumeDeploymentQueue,
     holdStarts() {
       deploymentHolds++

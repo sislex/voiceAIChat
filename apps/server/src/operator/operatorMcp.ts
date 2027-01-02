@@ -112,6 +112,7 @@ export interface OperatorGuard {
 }
 
 export interface OperatorDeps extends DeployTurnOptions {
+  chats?: () => import('./operatorChats.js').OperatorChats
   localStandAttached?: boolean
   db: VoiceChatDb
   confirmations: OperatorConfirmations
@@ -303,6 +304,8 @@ export function operatorGuard(deps: OperatorDeps, actor: { userId: string; proje
       if (!exactOnly && (operatorToolLevel(tool) !== 'confirm' || !(actor.confirmations ?? deps.requireConfirmations ?? false))) return null
       const code = typeof args.confirmationCode === 'string' ? args.confirmationCode : ''
       const lastUserMessage = actor.conversationId ? await deps.db.chat.lastUserMessageId(actor.userId, actor.conversationId) : undefined
+      if (lastUserMessage && await deps.db.chat.operatorGeneratedMessage(lastUserMessage))
+        return reply({ confirmation_required: true, awaiting_user: true, summary })
       let deployInstruction: string | undefined
       if (canResume(tool)) {
         if (!actor.conversationId || !lastUserMessage) return reply({ confirmation_required: true, awaiting_user: true, summary })
