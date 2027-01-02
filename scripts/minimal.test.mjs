@@ -1,4 +1,5 @@
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
@@ -9,6 +10,54 @@ import { join, resolve } from 'node:path'
 import { COMPONENTS, dependencyFingerprint, startDev, ensureCredentials, install, installedFromLock, main, withModelApi, modelApiDefaults, syncToDev, workspaceOf } from './minimal.mjs'
 
 import { devWorkspace, sislexaRoot } from './sislexa-paths.mjs'
+
+import { devServices } from './public-build.mjs'
+
+for (const name of ['billing', 'identity']) {
+  test(`public:dev validates private paths for pinned ${name} outside the Core workspace`, t => {
+    const root = mkdtempSync(join(tmpdir(), 'minimal-peer-'))
+    t.after(() => rmSync(root, { recursive: true, force: true }))
+    const owner = fileURLToPath(new URL('../node_modules/@sislexa/' + name, import.meta.url))
+    const { packages } = JSON.parse(readFileSync(join(owner, 'dependency-snapshots.json'), 'utf8'))
+    const contract = join(owner, name === 'identity' ? 'apps/server' : '', 'component-contract.json')
+    const source = process.env[`MINIMAL_TEST_${name.toUpperCase()}_DIR`]
+    if (source) {
+      // Check the actual npm ci installation against the pinned release snapshots.
+      const installed = JSON.parse(readFileSync(join(source, 'node_modules/.package-lock.json'), 'utf8'))
+      for (const id of ['@voicechat/shared', '@sislexa/component-runtime']) {
+        assert.equal(installed.packages['node_modules/' + id].integrity, packages[id].integrity)
+      }
+    } else {
+      // Without owner checkouts, isolate the peer so Core workspace links cannot mask a missing redirect.
+      mkdirSync(join(root, 'node_modules'))
+      symlinkSync(fileURLToPath(new URL('../node_modules/tsx', import.meta.url)), join(root, 'node_modules/tsx'), 'junction')
+    }
+    writeFileSync(join(root, 'model-api-ca.crt'), '')
+    const { services } = devServices({}, { state: root, ports: {} }, { storage: root, [name]: source ?? root }, {})
+    const { cmd, cwd } = services.find(service => service.name === name)
+    const probe = String.raw`
+      import assert from 'node:assert/strict'
+      import { readFileSync, writeFileSync } from 'node:fs'
+      import { parseComponentConfig, parseComponentContract } from '@voicechat/shared'
+      import { loadComponentConfiguration, protectWindowsDirectory } from '@sislexa/component-runtime'
+      assert.equal(typeof protectWindowsDirectory, 'function')
+      const [file, configFile] = process.argv.slice(1)
+      const contract = parseComponentContract(JSON.parse(readFileSync(file, 'utf8')))
+      for (const tokenFile of ['C:\\Private Files\\service.token', '/private/service.token', 'relative/token', 'C:token']) {
+        const config = {
+          schemaVersion: 1, environmentId: 'public', grants: [], legacyScopes: [], registryDirectory: '/private/provider',
+          dependencies: contract.dependencies.map(({ applicationId }) => ({ applicationId, url: 'http://localhost', tokenFile }))
+        }
+        writeFileSync(configFile, JSON.stringify(config))
+        for (const parse of [() => parseComponentConfig(config, contract), () => loadComponentConfiguration(file, configFile).config]) {
+          if (tokenFile.startsWith('C:\\') || tokenFile.startsWith('/')) assert.equal(parse().dependencies[0].tokenFile, tokenFile)
+          else assert.throws(parse, /absolute private file path/)
+        }
+      }
+    `
+    execFileSync(cmd[0], [...cmd.slice(1, -1), '--input-type=module', '-e', probe, contract, join(root, 'config.json')], { cwd })
+  })
+}
 
 // Run the actual CLI with no installed packages and no npm/git/docker on PATH.
 function recoveryFixture(t, modules = false) {
