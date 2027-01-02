@@ -83,6 +83,7 @@ import type { KnowledgeBaseService } from './kb/types.js'
 import { kbViewOf } from './kb/access.js'
 import { buildKbAutoContext, kbAutoContextEnabled } from './kb/autoContext.js'
 import type { KbUsageTracker } from './kb/usage.js'
+import { WebApprovals } from './mcp/webRequest.js'
 import { WEB_RULE, type WebGrantFactory } from './mcp/webMcp.js'
 import { applyWebMode, withWebMode } from './prompt/webMode.js'
 import { ACCOUNTING_PENDING_MESSAGE, type ChatAccounting } from './billing/chatAccounting.js'
@@ -652,6 +653,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
   cancelActive(userId: string, conversationId: string, turnId: string): Promise<void>
 } {
   const listeners = new Set<(m: ServerMessage, ownerUserId: string) => void>()
+  const webApprovals = new WebApprovals()
   const turns = new Map<string, TurnState>()
   // Закрывает async-окно подготовки prompt/вложений до появления TurnState.
   const starting = new Map<string, AbortController | null>()
@@ -2498,7 +2500,13 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
     const webClient = countRun(webEnabled && deps.webGrant && accountedTurn ? deps.accounting!.wrap(deps.claude, {
       login: userId, session: req.billingSession, originModuleId: billingOriginForConversation(conv)
     }) : deps.claude)
+    const webRequest = webEnabled && deps.webGrant && !isolation && !req.labRun
+      ? webApprovals.turn(userId, conversationId, req.messageId
+        ? await prepare('сообщение для Web', deps.db.chat.getMessage(userId, conversationId, req.messageId))
+        : undefined, answeredQuestion)
+      : undefined
     const web = webEnabled && deps.webGrant ? deps.webGrant({
+      webRequest,
       userId, conversationId, model: model ?? '',
       client: {
         send(request, output) {
@@ -2801,7 +2809,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
           if (chatOutput.files.length && !taskLaunch.text.trim()) taskLaunch.text = 'Файлы сохранены.'
           // An unreachable Make prompt section means the model was never told about file blocks.
           if (!roleAnswer && makeText && makeTextBlock) taskLaunch.text = await applyMakeFileBlocks(makeText.call, taskLaunch.text, makeText.readOnly)
-          taskLaunch.text = variables.mask(taskLaunch.text)
+          taskLaunch.text = webRequest?.form() ?? variables.mask(taskLaunch.text)
           if (taskLaunch.request) merged.taskLaunch = taskLaunch.request
           if (taskLaunch.requests) merged.taskLaunches = taskLaunch.requests
 
@@ -2847,6 +2855,7 @@ export function createTurnManager(deps: TurnManagerDeps): TurnManager & {
               roleAnswer && directChange ? undefined : conversationContextUsage(answerProvider, merged.model ?? resolvedModel, merged, now()) ?? null,
               req.messageId
             )
+            webRequest?.published(message)
             if (direct && !disabledContext.has('personalization')) {
               await rememberPreferences(deps.db, userId, conversationId, req.messageId,
                 req.segments.map(segment => segment.text).join('\n'))
