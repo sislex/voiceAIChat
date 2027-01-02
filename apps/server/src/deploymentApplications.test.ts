@@ -26,7 +26,7 @@ describe('deployment application matrix', () => {
     }
   })
 
-  it('compares Core UI from its own pin instead of the stale chat-app pin of the same repository', () => {
+  it('keeps separate chat and Core UI pins for the same repository', () => {
     const dir = mkdtempSync(join(tmpdir(), 'application-repositories-'))
     try {
       mkdirSync(join(dir, 'deploy'))
@@ -37,6 +37,7 @@ describe('deployment application matrix', () => {
         { name: '@sislexa/core-ui', repository: 'https://github.com/sislex/sislexa-core-ui.git', commit: 'core-ui-sha' },
       ] }))
       expect(readApplicationRepositories(pathToFileURL(dir + '/'))).toEqual({
+        chat: { repository: 'sislex/sislexa-core-ui', commit: 'rewritten-sha' },
         make: { repository: 'sislex/make', commit: 'make-sha' },
         'core-ui': { repository: 'sislex/sislexa-core-ui', commit: 'core-ui-sha' },
       })

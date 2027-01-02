@@ -379,12 +379,26 @@ describe('operator mode tools', () => {
     expect(deploy).toHaveBeenCalledTimes(1)
   })
 
-  it('explains a missing pinned commit instead of a bare GitHub 404', async () => {
-    const fetchMock = vi.fn(async () => new Response('{}', { status: 404 }))
-    await makeApp({ fetch: fetchMock as unknown as typeof fetch, github: { readToken: async () => ({ token: 't' }) },
-      repositories: () => ({ chat: { repository: 'sislex/sislexa-core-ui', commit: 'a'.repeat(40) } }) })
-    const { json } = await call('repo_changes', { applications: ['chat'] })
-    expect(json).toEqual([expect.objectContaining({ id: 'chat', error: 'github_404', hint: expect.stringContaining('закреплённого коммита') })])
+  it('explains a missing chat pin and still compares Core UI in the same repository', async () => {
+    const repository = 'sislex/sislexa-core-ui'
+    const compare = `https://api.github.com/repos/${repository}/compare/`
+    await makeApp({
+      github: { readToken: async () => ({ token: 't' }) },
+      repositories: () => ({
+        chat: { repository, commit: 'chat-sha' },
+        'core-ui': { repository, commit: 'core-ui-sha' },
+      }),
+      fetch: async url => {
+        if (String(url) === compare + 'chat-sha...dev') return new Response('{}', { status: 404 })
+        if (String(url) === compare + 'core-ui-sha...dev') return Response.json({ ahead_by: 2 })
+        throw new Error('Unexpected compare URL')
+      },
+    })
+    const { json } = await call('repo_changes', { applications: ['chat', 'core-ui'] })
+    expect(json).toEqual([
+      { id: 'chat', repository, base: 'chat-sha', error: 'github_404', hint: expect.stringContaining('закреплённого коммита') },
+      { id: 'core-ui', repository, base: 'core-ui-sha', aheadBy: 2, commits: [] },
+    ])
   })
 
   it('syncs clean stand copies with POSIX sh and aborts conflicting merges without losing work', () => {
