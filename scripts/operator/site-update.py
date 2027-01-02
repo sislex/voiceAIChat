@@ -9,7 +9,7 @@ downloads only changed layers. A failed update returns the previous version.
   sislexa-by-update --status   one JSON line about the last update
 Installed as ~/.sislexa/bin/sislexa-by-update; the operator of Sislexa and the release chain call it.
 """
-import base64, fcntl, json, os, re, ssl, subprocess, sys, time, urllib.request
+import base64, fcntl, json, os, re, shutil, ssl, subprocess, sys, time, urllib.request
 PROJECT = 'e3dea006-b6f7-45ea-8fa3-97502501456d'
 SITE = 'd2c87da8-9def-499d-bc66-f098a3c5e647'
 LOG = os.path.expanduser('~/.sislexa/worktrees/site-update.log')
@@ -48,7 +48,7 @@ def job(agent, name, command, minutes):
 
 def build(version, commit, api, data, target):
     """The same commit as production, built here: the registry key of production may only read."""
-    env = dict(os.environ, PATH=os.path.expanduser('~/.local/bin') + ':/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin')
+    env = dict(os.environ, PATH=os.path.expanduser('~/.local/bin') + ':/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin')
     repo, tree = os.path.expanduser('~/.sislexa/worktrees/core-pub'), os.path.expanduser('~/.sislexa/worktrees/site-image')
     log = open(os.path.expanduser('~/.sislexa/worktrees/site-image.log'), 'w')
     def sh(*command, cwd=repo, ok=False, minutes=20):
@@ -56,12 +56,14 @@ def build(version, commit, api, data, target):
         if code and not ok: raise RuntimeError(f'{" ".join(command[:3])} failed, see site-image.log')
         return code == 0
     if sh('docker', 'manifest', 'inspect', target, ok=True): return
-    started = not sh('colima', 'status', ok=True)  # Docker stays off between jobs (owner, 2026-12-27).
+    has_colima = shutil.which('colima', path=env['PATH']) is not None
+    started = has_colima and not sh('colima', 'status', ok=True)
     if started: sh('colima', 'start')
     try:
-        # amd64 runs under Rosetta; QEMU crashes at random.
-        sh('colima', 'ssh', '--', 'sudo', 'sh', '-c', '[ -e /proc/sys/fs/binfmt_misc/rosetta ] && [ -x /mnt/lima-rosetta/rosetta ] && '
-           '[ -e /proc/sys/fs/binfmt_misc/qemu-x86_64 ] && echo -1 > /proc/sys/fs/binfmt_misc/qemu-x86_64; true', ok=True)
+        if has_colima:
+            # amd64 runs under Rosetta; QEMU crashes at random.
+            sh('colima', 'ssh', '--', 'sudo', 'sh', '-c', '[ -e /proc/sys/fs/binfmt_misc/rosetta ] && [ -x /mnt/lima-rosetta/rosetta ] && '
+               '[ -e /proc/sys/fs/binfmt_misc/qemu-x86_64 ] && echo -1 > /proc/sys/fs/binfmt_misc/qemu-x86_64; true', ok=True)
         sh('git', 'fetch', '-q', 'origin', commit)
         sh('git', 'worktree', 'remove', '--force', tree, ok=True)
         sh('git', 'worktree', 'add', '-q', '--detach', tree, commit)
