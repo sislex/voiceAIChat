@@ -69,12 +69,12 @@ export type RemoteMediaResponse = { t: 'media.result'; requestId: string } & (
 export function allowsRemoteMedia(policy: RemoteMediaPolicy | undefined, method: RemoteMediaMethod, audio = true): boolean {
   if (!isMediaPolicy(policy)) return false
   switch (method) {
+    case 'media.stop':
     case 'media.devices': return policy.camera || policy.microphone || policy.speaker
     case 'media.snapshot': return policy.camera
     case 'media.recordVideo': return policy.camera && (audio === false || policy.microphone)
     case 'media.record': return policy.microphone
-    case 'media.play':
-    case 'media.stop': return policy.speaker
+    case 'media.play': return policy.speaker
     default: return false
   }
 }
