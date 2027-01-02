@@ -9,8 +9,9 @@ import type { QaRunStage, ReleaseStatus, ServerMessage } from '@voicechat/shared
 export interface KanbanRunFeed {
   /** Кадры ранов (`ci.*`, `qa.*`, …) с владельцем — сессия отдаёт их только своему пользователю. */
   subscribe(listener: (m: ServerMessage, ownerUserId: string) => void): () => void
-  /** Снимок рана при подписке клиента `ci.subscribe`. */
+  /** Current machine budget, absent when Kanban cannot supply it. */
   vitestLimit?(machineId: string): Promise<number | undefined>
+  /** Снимок рана при подписке клиента `ci.subscribe`. */
   snapshot(userId: string, runId: string): Promise<void | ServerMessage>
 }
 

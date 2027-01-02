@@ -353,6 +353,10 @@ it.skipIf(process.platform === 'win32')('limits Vitest only for task chats on th
     expect(vitestLimit).toHaveBeenCalledWith('m5')
     expect(await run('task', 'true --maxWorkers=2 && ' + print)).toBe('2 1 2 1')
     expect(await run('task', 'export VITEST_MAX_THREADS=3 && ' + print)).toBe('3 1 3 1')
+    expect(await run('task', 'true --poolOptions.forks.maxForks 4 && ' + print)).toBe('4 1 4 1')
+    expect(await run('task', 'true --max-workers=3 && ' + print)).toBe('3 1 3 1')
+    writeFileSync(join(cwd, 'package.json'), JSON.stringify({ scripts: { test: 'vitest --maxWorkers 4' } }))
+    expect(await run('task')).toBe('4 1 4 1')
     writeFileSync(join(cwd, 'vitest.config.ts'), 'export default { test: { maxWorkers: 2 } }')
     expect(await run('task')).toBe('2 1 2 1')
     for (const limit of [undefined, 0, -1, 1.5]) {

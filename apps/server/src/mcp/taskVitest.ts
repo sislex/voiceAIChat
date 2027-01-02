@@ -2,7 +2,7 @@
 // Inspect the checkout on the target without evaluating repository code.
 export function withVitestLimit(command: string, limit: number | undefined): string {
   if (!limit || !Number.isSafeInteger(limit) || limit < 1) return command
-  const maxima = /(?:--(?:poolOptions\.\w+\.)?max(?:Workers|Threads|Forks)|\bVITEST_MAX_(?:WORKERS|THREADS|FORKS))[=\s]+["']?(\d+)/gi
+  const maxima = /(?:--(?:poolOptions\.\w+\.)?max-?(?:Workers|Threads|Forks)|\bVITEST_MAX_(?:WORKERS|THREADS|FORKS))[=\s]+["']?(\d+)/gi
   let cap = limit
   for (const match of command.matchAll(maxima)) {
     const n = Number(match[1])
@@ -10,8 +10,8 @@ export function withVitestLimit(command: string, limit: number | undefined): str
   }
   return String.raw`task_vitest_env() {
   local file cap=${cap}
-  for file in package.json vitest.config.* vite.config.* apps/*/vitest.config.* packages/*/vitest.config.* scripts/*vitest*.mjs; do
-    if [ -f "$file" ] && [ -r "$file" ]; then set -- "$@" "$file"; fi
+  for file in package.json vitest.config.* vite.config.* {apps,packages}/*/{package.json,vitest.config.*,vite.config.*} scripts/*vitest*.mjs; do
+    if [ -f "$file" ] && [ ! -L "$file" ] && [ -r "$file" ]; then set -- "$@" "$file"; fi
   done
   local value
   for value in "$VITEST_MAX_WORKERS" "$VITEST_MAX_THREADS" "$VITEST_MAX_FORKS"; do
@@ -20,10 +20,12 @@ export function withVitestLimit(command: string, limit: number | undefined): str
   if [ "$#" -gt 0 ]; then
     value=$(awk -v cap="$cap" '
       {
-        while (match($0, /max(Workers|Threads|Forks)["\047]?[[:space:]]*([:=][[:space:]]*|[[:space:]]+)/)) {
+        while (match($0, /(max-?(Workers|Threads|Forks)|VITEST_MAX_(WORKERS|THREADS|FORKS))["\047]?[[:space:]]*([:=][[:space:]]*|[[:space:]]+)/)) {
           $0 = substr($0, RSTART + RLENGTH)
+          sub(/^["\047]/, "")
+          # Dynamic settings can resolve to a single worker.
           n = $0 + 0
-          if (n < 1) n = 1
+          if (n < 1 || n != int(n)) n = 1
           if (n < cap) cap = n
         }
       }
