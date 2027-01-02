@@ -2,7 +2,7 @@ import {
   estimateCostUsd, planRunStatus, ROLE_LIMITS, type PlanRunState, type PlanStage,
   type PlanStageState, type TurnPlan, type WorkerResult
 } from '@voicechat/shared'
-import { redact } from '../operator/operatorMcp.js'
+import { redact } from '../util/redact.js'
 import type { TurnBudget } from '../turnRecovery.js'
 
 type Answer = Extract<WorkerResult, { kind: 'result' }>

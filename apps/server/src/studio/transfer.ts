@@ -1,7 +1,7 @@
 import { labToolName, type LabRun, type StudioMeasurement, type StudioSkillCall, type StudioTransfer } from '@voicechat/shared'
 import type { VoiceChatDb } from '../db/database.js'
 import { toolEvidence } from '../lab/behavioral.js'
-import { redact } from '../operator/operatorMcp.js'
+import { redact } from '../util/redact.js'
 
 function verified(run: LabRun) {
   const { checks, claimCheck } = run.result

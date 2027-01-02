@@ -3,7 +3,7 @@ import {
   type McpServer, toolNameForContextId
 } from '@voicechat/shared'
 import { labEffect } from '../lab/effects.js'
-import { redact } from '../operator/operatorMcp.js'
+import { redact } from '../util/redact.js'
 import { toolDefaults } from '../prompt/builtinTools.js'
 import type { Builtins } from '../prompt/builtinItems.js'
 import { toolItemId } from '../studioUsage.js'

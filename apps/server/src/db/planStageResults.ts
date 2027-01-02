@@ -1,5 +1,5 @@
 import type { PlanStageState, StageDataType } from '@voicechat/shared'
-import { redact } from '../operator/operatorMcp.js'
+import { redact } from '../util/redact.js'
 
 export interface PlanStageResult extends Pick<PlanStageState,
   'attempt' | 'status' | 'summary' | 'missing' | 'error' | 'costUsd' | 'startedAt' | 'durationMs'> {

@@ -6,7 +6,7 @@ import { instructionContextId, instructionText, skillText, capabilityText,
   type TurnSnapshotBefore, type TurnSnapshotAfter, type TurnSnapshotDiff, type TurnStage,
   type TurnStageSnapshot, type TurnMeta, type SnapshotToolSchema } from '@voicechat/shared'
 import { sourceRevision } from './llm/catalogSize.js'
-import { redact } from './operator/operatorMcp.js'
+import { redact } from './util/redact.js'
 import { stageSnapshotLimits } from './config.js'
 import { buildStageSnapshot, type SnapshotDraft } from './turnStageSnapshots.js'
 

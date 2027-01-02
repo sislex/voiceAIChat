@@ -7,7 +7,7 @@ import { bindBuiltinTools, descriptionFor } from '../prompt/builtinItems.js'
 // эндпоинт выполняет команды и не должен быть открыт даже на LAN.
 
 import { allowLabCommand, recordLabCall, rehearsalResult } from '../lab/rehearsal.js'
-import { redact } from '../operator/operatorMcp.js'
+import { redact } from '../util/redact.js'
 import { labEffects } from '../lab/effects.js'
 import { z } from 'zod'
 import { registerScreenTools, type ScreenTurn } from './remoteScreenMcp.js'

@@ -15,7 +15,7 @@ import { BUSY_PAUSE_MS, addSpend, repeatRequest, roleRunLimit, roleMeta, withRol
 import { TOOL_TRANSIT_UNAVAILABLE_MESSAGE } from './llm/remoteClient.js'
 import { ModelAvailability, type ModelAttempt } from './llm/modelAvailability.js'
 import { TurnBudget, claudeTurnCost, errorReason, modelUnavailableMessage, preparationErrors, recoveryDecision, type ResumeTurn } from './turnRecovery.js'
-import { redact } from './operator/operatorMcp.js'
+import { redact } from './util/redact.js'
 import { labEffects } from './lab/effects.js'
 import { afterTurn } from './lab/attemptFiles.js'
 import { pendingReplay } from './lab/stageReplay.js'

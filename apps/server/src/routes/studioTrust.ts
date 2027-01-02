@@ -11,7 +11,7 @@ import { trustReports, confirmed, type TrustEvidence } from '../studio/confirmat
 import { StudioFreshnessService } from '../studio/freshness.js'
 import { thresholds, minimumGroupSize } from '../studio/trustLevels.js'
 import { digest, snapshotItems } from '../turnSnapshots.js'
-import { redact } from '../operator/operatorMcp.js'
+import { redact } from '../util/redact.js'
 import { labSavings } from '../studioUsageSavings.js'
 
 const selector = z.string().min(1).max(512).optional()

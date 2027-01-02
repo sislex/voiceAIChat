@@ -65,7 +65,8 @@ import { registerTurnActionRoutes } from './turnActions.js'
 import { registerStudioModeRoutes } from './studioModes.js'
 import { registerSharedModeRoutes } from './sharedModes.js'
 import { activeSharedMode, conversationOperatorAllowed, operatorModeAllowed, sharedModeViewer } from '../sharedModes/access.js'
-import { operatorUnavailableReason, redact } from '../operator/operatorMcp.js'
+import { redact } from '../util/redact.js'
+import { operatorUnavailableReason } from '../operator/operatorMcp.js'
 
 /**
  * Порог замечания о размере постоянной части промпта (в приблизительных

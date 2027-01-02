@@ -3,8 +3,9 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, s
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { launcherProbe, launcherSync } from './releaseLauncher.js'
+import * as launcherSource from './releaseLauncher.js'
 
+const { probe: launcherProbe, sync: launcherSync } = launcherSource.releaseLauncher()!
 const name = 'sislexa-release-train-launcher'
 const source = readFileSync(new URL('../../../../scripts/operator/release-train-launcher.sh', import.meta.url), 'utf8')
 let home: string, bin: string, file: string, logs: string

@@ -1,4 +1,4 @@
-import { redact } from './operator/operatorMcp.js'
+import { redact } from './util/redact.js'
 import { errorReason } from './turnRecovery.js'
 import { runUsage } from './llm/runUsage.js'
 import type { TurnStages } from './turnStages.js'

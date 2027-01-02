@@ -5,7 +5,7 @@ import {
 import { runUsage } from '../llm/runUsage.js'
 import { dispatcherCleanText, plannerBrowserText, plannerNoBrowserText, plannerReadBrowserText } from './prompts.js'
 import { dispatcherModel } from '../prompt/dispatcher.js'
-import { redact } from '../operator/operatorMcp.js'
+import { redact } from '../util/redact.js'
 import { errorReason, type TurnBudget } from '../turnRecovery.js'
 import type { TurnStages } from '../turnStages.js'
 import type { StartTurnRequest, TurnManagerDeps } from '../turns.js'

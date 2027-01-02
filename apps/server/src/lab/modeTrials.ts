@@ -6,7 +6,7 @@ import {
 } from '@voicechat/shared'
 import type { VoiceChatDb } from '../db/database.js'
 import { runUsage } from '../llm/runUsage.js'
-import { redact } from '../operator/operatorMcp.js'
+import { redact } from '../util/redact.js'
 import { taskFromConversation } from '../turnActions.js'
 import type { checkLabSpec } from '../routes/lab.js'
 import { labEffects } from './effects.js'

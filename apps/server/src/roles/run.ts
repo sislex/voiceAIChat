@@ -5,7 +5,7 @@ import {
   parseRolePlan, type Conversation, type PlanRunState, type TurnPlan, type TurnMeta, type LlmRequest
 } from '@voicechat/shared'
 import type { StartTurnRequest, TurnManagerDeps } from '../turns.js'
-import { redact } from '../operator/operatorMcp.js'
+import { redact } from '../util/redact.js'
 import { addSpend, type RoleCallOptions, type RoleRoute, type Target } from './route.js'
 import { PlanWorkspace, type PlanLocation } from './workspace.js'
 import { executePlan, type PlanExecution } from './execute.js'

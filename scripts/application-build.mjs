@@ -117,6 +117,12 @@ export function createApplicationBuildContext(
         !source.endsWith('.tsbuildinfo') &&
         !/(?:^|\/)\.env(?:$|\.(?!example$|sample$))/.test(source)
     })
+  if (applicationId === 'core') {
+    const dir = 'scripts/operator'
+    mkdirSync(join(output, dir), { recursive: true })
+    for (const file of ['release-train-launcher.sh', 'sync-release-launcher.py'])
+      cpSync(join(repo, dir, file), join(output, dir, file))
+  }
   if (app.frontend) {
     mkdirSync(join(output, 'scripts'), { recursive: true })
     for (const script of [

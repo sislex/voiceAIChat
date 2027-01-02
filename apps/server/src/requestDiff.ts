@@ -3,7 +3,7 @@ import { instructionContextId, normalizeClaudeModel, toolNameForContextId, type 
 import { sourceRevision } from './llm/catalogSize.js'
 import type { TurnMode } from './prompt/capabilitySource.js'
 import { contextGroup } from './prompt/requestOrder.js'
-import { redact } from './operator/operatorMcp.js'
+import { redact } from './util/redact.js'
 
 interface CurrentRequest {
   accessRevoked: boolean

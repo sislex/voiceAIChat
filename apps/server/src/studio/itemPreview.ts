@@ -2,7 +2,7 @@ import { instructionContextId, effectiveChatInstructions, effectiveDisabledConte
   isWorkspaceAssistantMode, designPromptLines, makeDesignPreviewUrl, type Conversation,
   type StudioBlockPreview, type TurnSnapshotBefore } from '@voicechat/shared'
 import { digest, snapshotItems } from '../turnSnapshots.js'
-import { redact } from '../operator/operatorMcp.js'
+import { redact } from '../util/redact.js'
 import type { VoiceChatDb } from '../db/database.js'
 import { compileContext, taskContextBlock, answerPreferences } from '../prompt/contextBlocks.js'
 import { applyRequiredOnly, contextGroup, fixedSources, previewAssembly } from '../prompt/modeAssembly.js'

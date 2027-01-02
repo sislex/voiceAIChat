@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { choosePair, summarizePairs, type ModePairInput } from '@voicechat/shared'
 import type { VoiceChatDb } from '../db/database.js'
-import { redact } from '../operator/operatorMcp.js'
+import { redact } from '../util/redact.js'
 import { uid } from '@sislexa/identity/server/users/auth'
 
 const text = (max: number) => z.string().trim().min(1).max(max)

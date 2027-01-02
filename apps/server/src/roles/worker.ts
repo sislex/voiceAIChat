@@ -3,7 +3,7 @@ import {
   type LlmClient, type LlmProvider, type LlmRequest, type ModeCapabilities, type PlanStage,
   type TurnErrorReason, type TurnMeta, type WorkerResult
 } from '@voicechat/shared'
-import { redact } from '../operator/operatorMcp.js'
+import { redact } from '../util/redact.js'
 import { uiTestingInstructions } from '../prompt/chatInstructionFilter.js'
 import { dispatcherApplies, dispatchCapabilities } from '../prompt/dispatcher.js'
 import { errorReason, type TurnBudget } from '../turnRecovery.js'

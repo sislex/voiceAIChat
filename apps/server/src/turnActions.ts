@@ -3,7 +3,7 @@ import { LAB_LIMITS, sharedModeEditable, type LabTask, type TurnActionReason, ty
   type TurnActionsResponse, type TurnActionState, type TurnSnapshotRef } from '@voicechat/shared'
 import type { VoiceChatDb } from './db/database.js'
 import { replayInput } from './lab/stageReplay.js'
-import { redact } from './operator/operatorMcp.js'
+import { redact } from './util/redact.js'
 import { sharedModeViewer } from './sharedModes/access.js'
 
 export async function taskFromConversation(db: VoiceChatDb, userId: string, conversationId: string, messageId: string) {

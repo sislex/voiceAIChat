@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import type { TurnBudget } from './turnRecovery.js'
 import { estimateCostUsd, type TurnErrorReason, type RecoveryDecision } from '@voicechat/shared'
 import { checkActionClaims, type ClaimTool } from './actionClaims.js'
-import { redact } from './operator/operatorMcp.js'
+import { redact } from './util/redact.js'
 import { buildStageSnapshot, toolPayload, type SnapshotDraft } from './turnStageSnapshots.js'
 import type { ClaudeLogEntry, LlmClient, TurnStage, TurnStageKind, TurnStageStatus, TurnMeta } from '@voicechat/shared'
 

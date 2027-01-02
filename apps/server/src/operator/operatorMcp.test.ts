@@ -12,12 +12,14 @@ import { GithubError } from '../github/security.js'
 import { VoiceChatDb } from '../db/database.js'
 import { createKbUsageTracker } from '../kb/usage.js'
 import { registerKbMcp, kbToolBroker, KB_MCP_PATH } from '../kb/kbMcp.js'
-import { launcherProbe, launcherSync } from './releaseLauncher.js'
+import * as launcherSource from './releaseLauncher.js'
 import { ReleaseBridge } from '../kb/releaseMcp.js'
 import type { KnowledgeBaseService } from '../kb/types.js'
-import { OperatorConfirmations, redact, resetOperatorShips, standGitScript, standSyncScript, OPERATOR_INSTRUCTIONS, operatorUnavailableReason, type OperatorDeps } from './operatorMcp.js'
+import { redact } from '../util/redact.js'
+import { OperatorConfirmations, resetOperatorShips, standGitScript, standSyncScript, OPERATOR_INSTRUCTIONS, operatorUnavailableReason, type OperatorDeps } from './operatorMcp.js'
 import { instructionsForMakeTesting } from '../prompt/chatInstructionFilter.js'
 
+const { probe: launcherProbe, sync: launcherSync } = launcherSource.releaseLauncher()!
 const SECRET = 'operator-secret'
 const TURN = 'operator-turn'
 const U = 'admin'
@@ -1237,6 +1239,22 @@ esac`, { mode: 0o755 })
     now = 10 * 60_000
     expect(Boolean(confirmations.resume(actor, tool, args, 'after'))).toBe(false)
     expect(confirmations.redeem(code, actor, tool, args, 'after')).toBe(false)
+  })
+
+  it('reports missing Core launcher sources before running build commands', async () => {
+    const exec = vi.fn()
+    await makeApp({ requireConfirmations: false, machines: { exec, canUse: async () => true } },
+      new ReleaseBridge(db, 'http://kanban', async () => Response.json({ ready: true })))
+    const source = vi.spyOn(launcherSource, 'releaseLauncher').mockReturnValue(null)
+    try {
+      const expected = { isError: true, json: { error: 'launcher_source_missing', hint: expect.stringContaining('scripts/operator/') } }
+      const args = { agentId: 'm6', applications: ['core'] }
+      expect(await call('release_preflight', { agentId: 'm6' })).toMatchObject(expected)
+      expect(await call('release_train_start', args)).toMatchObject(expected)
+      expect(await call('release_ship', args)).toMatchObject(expected)
+      expect(await call('package_release', { agentId: 'm6', package: 'core-ui', summary: 'Test' })).toMatchObject(expected)
+      expect(exec).not.toHaveBeenCalled()
+    } finally { source.mockRestore() }
   })
 
   it.each(['match', 'mismatch', 'unknown'])('reports launcher version in read-only preflight (%s)', async output => {

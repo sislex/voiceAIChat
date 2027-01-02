@@ -2,7 +2,7 @@ import { instructionContextId, type ClaudeLogEntry, type ContextPromptBlock,
   type SnapshotBlock, type SnapshotContent, type SnapshotField, type TurnStage,
   type TurnStageSnapshot } from '@voicechat/shared'
 import { stageSnapshotLimits } from './config.js'
-import { redact } from './operator/operatorMcp.js'
+import { redact } from './util/redact.js'
 
 export interface SnapshotDraft {
   input?: string

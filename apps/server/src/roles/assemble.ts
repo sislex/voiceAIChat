@@ -1,7 +1,7 @@
 import {
   parseCheckResult, ROLE_LIMITS, type CheckResult, type PlanRunState, type PlanStage, type TurnMeta, type TurnPlan
 } from '@voicechat/shared'
-import { redact } from '../operator/operatorMcp.js'
+import { redact } from '../util/redact.js'
 import { errorReason } from '../turnRecovery.js'
 import { callRole, finishRole, type RoleCallOptions, type Target } from './route.js'
 

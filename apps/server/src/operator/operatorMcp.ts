@@ -1,4 +1,5 @@
-import { launcherProbe, launcherSync } from './releaseLauncher.js'
+import { releaseLauncher } from './releaseLauncher.js'
+import { redact } from '../util/redact.js'
 import { descriptionFor } from '../prompt/builtinItems.js'
 import { labEffects } from '../lab/effects.js'
 import { allowLabCommand, recordLabCall, rehearsalResult } from '../lab/rehearsal.js'
@@ -16,6 +17,11 @@ import type { ReleaseBridge } from '../kb/releaseMcp.js'
 type Reply = { content: Array<{ type: 'text'; text: string }>; isError?: boolean }
 const reply = (data: unknown, isError = false): Reply => ({ content: [{ type: 'text', text: JSON.stringify(data, null, 2) }], isError })
 
+const missingLauncher = () => reply({
+  error: 'launcher_source_missing',
+  hint: 'Пересоберите образ Core с файлами scripts/operator/release-train-launcher.sh и scripts/operator/sync-release-launcher.py и перезапустите Core.'
+}, true)
+
 function githubTokenFailure(error: unknown) {
   if (!(error instanceof GithubError) || error.code !== 'github_token_unavailable') return
   return {
@@ -24,14 +30,8 @@ function githubTokenFailure(error: unknown) {
   }
 }
 
-/** Values that look like credentials never reach the journal or a tool answer. */
-const SECRET = /(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9-]{20,}|Bearer\s+[A-Za-z0-9._~+/-]{16,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})/g
 /** A standing owner decision, permission or fact the operator keeps for one project. */
 export interface OperatorNote { id: string; kind: 'decision' | 'permission' | 'fact'; text: string; userId: string; updatedAt: number }
-
-export function redact<T>(value: T): T {
-  return JSON.parse(JSON.stringify(value ?? null).replace(SECRET, '<hidden>')) as T
-}
 
 interface OperatorActor { userId: string; conversationId: string | null; projectId: string }
 interface PendingConfirmation extends OperatorActor { tool: string; argsHash: string; expires: number; userMessageId?: string }
@@ -512,7 +512,9 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     const fields = readiness && typeof readiness === 'object' ? readiness : { readiness }
     const agentId = await buildMachine(requested ?? ('agentId' in fields ? fields.agentId : undefined))
     if (typeof agentId !== 'string') return reply({ ...fields, launcherMatches: null })
-    const probe = await deps.machines!.exec(agentId, launcherProbe, 20_000,
+    const source = releaseLauncher()
+    if (!source) return missingLauncher()
+    const probe = await deps.machines!.exec(agentId, source.probe, 20_000,
       { source: 'system', userId: actor.userId, conversationId: actor.conversationId }).catch(() => null)
     const value = probe && !probe.timedOut && probe.exitCode === 0 ? probe.output.trim() : ''
     return reply({ ...fields, launcherAgentId: agentId, launcherMatches: value === 'match' ? true : value === 'mismatch' ? false : null })
@@ -677,8 +679,8 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     if (!await deps.machines.canUse(actor.userId, agentId, actor.projectId)) return reply({ error: 'machine_forbidden' }, true)
     return agentId
   }
-  const execLauncher = (agentId: string, args: string[]) =>
-    deps.machines!.exec(agentId, (args[0] === 'status' || args[0] === 'package-status' ? '' : launcherSync)
+  const execLauncher = (agentId: string, args: string[], sync = '') =>
+    deps.machines!.exec(agentId, sync
       + [RELEASE_TRAIN_LAUNCHER, ...args].join(' '), 60_000,
       { source: 'system', userId: actor.userId, conversationId: actor.conversationId }).catch(() => null)
   const recoverPackage = async (agentId: string, recoveryId: string, originalError?: string) => {
@@ -698,9 +700,11 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     } catch { return failure('launcher_invalid_response') }
   }
   const launcher = async (agentId: string, args: string[]) => {
+    const sync = args[0] === 'status' ? '' : releaseLauncher()?.sync
+    if (sync === undefined) return missingLauncher()
     const packageRelease = args[0] === 'core-ui' || args[0] === 'ship-ui'
     const recoveryId = packageRelease ? randomBytes(16).toString('hex') : undefined
-    const result = await execLauncher(agentId, recoveryId ? [...args, recoveryId] : args)
+    const result = await execLauncher(agentId, recoveryId ? [...args, recoveryId] : args, sync)
     if (!result || result.timedOut) {
       const error = result ? 'launcher_timeout' : 'launcher_unavailable'
       return recoveryId ? recoverPackage(agentId, recoveryId, error) : reply({ agentId, error }, true)
@@ -785,6 +789,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     run: (args: Record<string, unknown>) => Promise<Reply>) => async (args: { agentId?: string; confirmationCode?: string }) => {
     const agentId = await buildMachine(args.agentId)
     if (typeof agentId !== 'string') return agentId
+    if (!releaseLauncher()) return missingLauncher()
     // Bind the confirmation to the probed machine even when the caller uses the journal default.
     const request = { ...args, agentId }
     if (!args.confirmationCode) {
@@ -952,6 +957,7 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     if (typeof agentId !== 'string') return agentId
     const running = ships.get(actor.projectId)
     if (running && SHIP_ACTIVE.includes(running.stage)) return reply({ error: 'ship_running', ...shipView(running) }, true)
+    if (!releaseLauncher()) return missingLauncher()
     const state: ShipState = { shipId: randomUUID(), projectId: actor.projectId, startedAt: Date.now(), applications, coreUi: args.coreUi === true,
       deploy: args.deploy !== false, stage: args.coreUi ? 'core-ui' : 'building', agentId, updatedAt: Date.now() }
     ships.set(actor.projectId, state)

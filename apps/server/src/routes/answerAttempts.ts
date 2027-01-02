@@ -5,7 +5,7 @@ import { buildTurnTrace, parseModeCapabilities, type AnswerAttempt, type AnswerA
 import { uid } from '@sislexa/identity/server/users/auth'
 import type { VoiceChatDb } from '../db/database.js'
 import { rolesUnavailable, type Lab } from '../lab/runner.js'
-import { redact } from '../operator/operatorMcp.js'
+import { redact } from '../util/redact.js'
 import { taskFromConversation } from '../turnActions.js'
 import type { checkLabSpec } from './lab.js'
 

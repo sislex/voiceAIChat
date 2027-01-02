@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { uid } from '@sislexa/identity/server/users/auth'
 import type { OpenTurnInStudioResponse, SaveTurnRequest, SaveTurnResponse } from '@voicechat/shared'
 import type { VoiceChatDb } from '../db/database.js'
-import { redact } from '../operator/operatorMcp.js'
+import { redact } from '../util/redact.js'
 import { canDraft, taskFromConversation, turnActions, turnSource } from '../turnActions.js'
 
 const id = z.string().trim().min(1).max(200)

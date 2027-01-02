@@ -126,6 +126,19 @@ test('Kanban Compose service consumes an owner image instead of building Core so
 })
 
 
+test('Core packages both launcher sources unchanged', () => {
+  const output = mkdtempSync(join(tmpdir(), 'core-launcher-'))
+  try {
+    createApplicationBuildContext('core', output, { commit: 'a'.repeat(40) })
+    for (const name of ['release-train-launcher.sh', 'sync-release-launcher.py']) {
+      const path = join('scripts/operator', name)
+      assert.deepEqual(readFileSync(join(output, path)), readFileSync(new URL('../' + path, import.meta.url)))
+    }
+  } finally {
+    rmSync(output, { recursive: true, force: true })
+  }
+})
+
 test('Core build closure contains no extracted application workspace', () => {
   const paths = applicationBuildPaths('core')
   assert.ok(paths.includes('apps/server'))

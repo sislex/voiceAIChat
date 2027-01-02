@@ -1,5 +1,5 @@
 import { modelDecision, skippedDispatch } from './dispatchRanking.js'
-import { redact } from '../operator/operatorMcp.js'
+import { redact } from '../util/redact.js'
 import { errorReason } from '../turnRecovery.js'
 import { runUsage } from '../llm/runUsage.js'
 import type { TurnErrorReason } from '@voicechat/shared'

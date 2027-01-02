@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { Readable } from 'node:stream'
 import type { FastifyInstance } from 'fastify'
 import { CAPABILITY_LOAD_TOOL, operatorToolLevel, type LabIsolation, type LabToolEffect, type LlmRequest } from '@voicechat/shared'
-import { redact } from '../operator/operatorMcp.js'
+import { redact } from '../util/redact.js'
 import { recordLabCall, rehearsalResult } from './rehearsal.js'
 import { LabSandbox, UnsafeLabPath } from './sandbox.js'
 
