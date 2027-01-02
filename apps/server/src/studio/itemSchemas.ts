@@ -78,6 +78,7 @@ const shapes: Record<string, z.ZodRawShape> = {
   prod_logs: { service: z.string().regex(SERVICE), lines: z.number().int().min(1).max(300).optional() },
   prod_db_query: { query: z.enum(PROD_QUERIES) },
   prod_db_select: { sql: z.string().trim().min(8).max(4000) },
+  prod_storage_switch: { target: z.enum(['m6', 'local']), confirmationCode: z.string().max(32).optional() },
   prod_service_switch: { service: z.string().regex(SERVICE), image: z.string().regex(IMAGE), confirmationCode: z.string().max(32).optional() },
   component_tokens: { days: z.number().int().min(1).max(60).optional() },
   operator_notes: { query: z.string().max(200).optional() },

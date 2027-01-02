@@ -32,6 +32,7 @@ export const OPERATOR_TOOL_POLICY = {
   prod_logs: 'read',
   prod_db_query: 'read',
   prod_db_select: 'read',
+  prod_storage_switch: 'confirm',
   prod_service_switch: 'confirm',
   package_release: 'confirm',
   component_tokens: 'read',

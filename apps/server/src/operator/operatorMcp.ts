@@ -36,7 +36,7 @@ export interface OperatorNote { id: string; kind: 'decision' | 'permission' | 'f
 
 interface OperatorActor { userId: string; conversationId: string | null; projectId: string }
 interface PendingConfirmation extends OperatorActor { tool: string; argsHash: string; expires: number; userMessageId?: string }
-const RESUMABLE_TOOLS = new Set(['operator_machine_media', 'package_release', 'image_build_push', 'release_train_start', 'release_train_resume', 'release_deploy', 'prod_service_switch'])
+const RESUMABLE_TOOLS = new Set(['operator_machine_media', 'package_release', 'image_build_push', 'release_train_start', 'release_train_resume', 'release_deploy', 'prod_storage_switch', 'prod_service_switch'])
 const canResume = (tool: string) => RESUMABLE_TOOLS.has(tool)
 // Accept only complete affirmative replies, never a prefix followed by conditions or a refusal.
 const APPROVAL = /^(?:да(?:,? подтверждаю)?|подтверждаю|yes)[.!]*$/iu
@@ -292,8 +292,14 @@ export function operatorGuard(deps: OperatorDeps, actor: { userId: string; proje
         recordLabCall(actor.conversationId, 'mcp__kb__' + tool)
         return reply(rehearsalResult(tool, redact(safeArgs), summary))
       }
-      const media = tool === 'operator_machine_media'
-      if (!media && (operatorToolLevel(tool) !== 'confirm' || !(actor.confirmations ?? deps.requireConfirmations ?? false))) return null
+      const storageSwitch = tool === 'prod_storage_switch'
+      if (storageSwitch) {
+        const user = await deps.db.identity.getUser(actor.userId)
+        if (user?.role !== 'admin' || user.blocked || !await deps.db.projects.isProjectOwner(actor.userId, actor.projectId))
+          return reply({ error: 'project_owner_required' }, true)
+      }
+      const exactOnly = storageSwitch || tool === 'operator_machine_media'
+      if (!exactOnly && (operatorToolLevel(tool) !== 'confirm' || !(actor.confirmations ?? deps.requireConfirmations ?? false))) return null
       const code = typeof args.confirmationCode === 'string' ? args.confirmationCode : ''
       const lastUserMessage = actor.conversationId ? await deps.db.chat.lastUserMessageId(actor.userId, actor.conversationId) : undefined
       let deployInstruction: string | undefined
@@ -304,9 +310,9 @@ export function operatorGuard(deps: OperatorDeps, actor: { userId: string; proje
           ? `Да, подтверждаю деплой ${args.version}` : undefined
         const competing = deps.confirmations.hasCompetingRequest(actor, tool, args, deployAnswer ? undefined : lastUserMessage)
         const exactAnswer = 'Подтверждаю: ' + summary
-        if (media) deployInstruction = `Попроси владельца ответить отдельным сообщением «${exactAnswer}». Только затем повтори вызов с теми же аргументами и confirmationCode.`
+        if (exactOnly) deployInstruction = `Попроси владельца ответить отдельным сообщением «${exactAnswer}». Только затем повтори вызов с теми же аргументами и confirmationCode.`
         const approved = answer === exactAnswer
-          || (!media && !args.forceReason && !competing && (APPROVAL.test(answer) || answer === deployAnswer))
+          || (!exactOnly && !args.forceReason && !competing && (APPROVAL.test(answer) || answer === deployAnswer))
           || (tool === 'image_build_push' && !APPROVAL.test(answer) && IMAGE_APPROVAL.test(answer))
         if (deployAnswer) {
           deployInstruction = `Покажи выпуск и попроси владельца ответить отдельным сообщением «${competing || args.forceReason ? exactAnswer : deployAnswer}». Только после ответа повтори вызов с тем же releaseId и confirmationCode.`
@@ -1141,6 +1147,12 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
       return { body, exitCode: result.exitCode, timedOut: result.timedOut }
     }
     let result = await run([PROD_OPS, ...args].join(' '))
+    if (args[0] === 'storage-switch') {
+      if (result.timedOut) return reply({ error: 'prod_ops_timeout' }, true)
+      if (result.body.error) return reply(result.body, true)
+      if (result.exitCode !== 0 || result.body.target !== args[1] || result.body.verified !== true)
+        return reply({ error: 'storage_switch_unverified' }, true)
+    }
     if (args[0] !== 'disk') return reply(result.body, Boolean(result.body.error))
 
     const legacy = !result.timedOut && result.body.error === 'usage'
@@ -1184,6 +1196,12 @@ export function registerOperatorTools(server: McpServer, deps: OperatorDeps, act
     if (!/^\s*(select|with)\s/i.test(sql) || /[;\\]/.test(sql)) return reply({ error: 'invalid_select', hint: 'Одна команда SELECT или WITH без точки с запятой.' }, true)
     return prodOps(['select', Buffer.from(sql, 'utf8').toString('base64')])
   }))
+
+  server.registerTool('prod_storage_switch', {
+    description: descriptionFor(server, 'builtin.tool.kb.prod_storage_switch', 'Оператор: переключить хранилище файлов прода между m6 и локальным (local). Данные не переносятся, файлы могут стать недоступны. Всегда запроси отдельное подтверждение владельца по instruction.'),
+    inputSchema: { target: z.enum(['m6', 'local']), confirmationCode: z.string().max(32).optional() }
+  }, guarded('prod_storage_switch', args => `Переключить хранилище файлов прода на ${args.target === 'local' ? 'локальное' : 'm6'} без переноса данных`,
+    async args => prodOps(['storage-switch', String(args.target)], 300_000)))
 
   server.registerTool('prod_service_switch', {
     description: descriptionFor(server, 'builtin.tool.kb.prod_service_switch', 'Оператор: переключить образ одного сервиса прода (ghcr.io/sislex/…) — меняет закреплённый образ в активной конфигурации Compose (с копией в /root/backups) и пересоздаёт только этот сервис. Требует подтверждения. После — prod_containers и prod_smoke.'),

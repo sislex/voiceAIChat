@@ -667,6 +667,57 @@ describe('operator mode tools', () => {
     expect(bad.isError).toBe(true)
   })
 
+  it('requires a separate exact storage approval even with confirmations disabled', async () => {
+    const exec = vi.fn(async () => ({ exitCode: 0, timedOut: false, output: '{"verified":true,"target":"local"}' }))
+    const canUse = vi.fn(async () => true)
+    await makeApp({ requireConfirmations: false, prodAgentId: 'prod', machines: { exec, canUse } })
+    const tool = 'prod_storage_switch'
+    await db.chat.addMessage(U, conversationId, 'u1', 'Переключи файлы', '10:00')
+    const asked = (await call(tool, { target: 'local' })).json
+    expect(asked.confirmation_required).toBe(true)
+    const args = { target: 'local', confirmationCode: asked.confirmationCode }
+    for (const answer of ['нет', 'да']) {
+      await db.chat.addMessage(U, conversationId, 'u1', answer, '10:01')
+      expect((await call(tool, args)).json.awaiting_user).toBe(true)
+    }
+    await db.chat.addMessage(U, conversationId, 'u1', 'Подтверждаю: ' + String(asked.summary), '10:02')
+    expect((await call(tool, { ...args, target: 'm6' })).json.awaiting_user).toBe(true)
+    expect(exec).not.toHaveBeenCalled()
+    expect((await call(tool, args)).json.verified).toBe(true)
+    expect(exec).toHaveBeenCalledWith('prod', '/usr/local/lib/voicechat/prod-ops.sh storage-switch local', 300_000, expect.anything())
+    expect((await call(tool, args)).json.confirmation_required).toBe(true)
+    expect(exec).toHaveBeenCalledTimes(1)
+  })
+
+  it('rejects a helper response verifying a different storage target', async () => {
+    const exec = vi.fn(async () => ({ exitCode: 0, timedOut: false, output: '{"verified":true,"target":"local"}' }))
+    await makeApp({ prodAgentId: 'prod', machines: { exec, canUse: async () => true } })
+    const name = 'prod_storage_switch'
+    await db.chat.addMessage(U, conversationId, 'u1', 'На m6', '10:00')
+    const asked = (await call(name, { target: 'm6' })).json
+    await db.chat.addMessage(U, conversationId, 'u1', 'Подтверждаю: ' + String(asked.summary), '10:01')
+    const result = await call(name, { target: 'm6', confirmationCode: asked.confirmationCode })
+    expect(result.isError).toBe(true)
+    expect(result.json.error).toBe('storage_switch_unverified')
+  })
+
+  it('rejects invalid targets and rechecks owner and production machine access', async () => {
+    const exec = vi.fn(async () => ({ exitCode: 0, timedOut: false, output: '{}' }))
+    await makeApp({ prodAgentId: 'prod', machines: { exec, canUse: async () => false } })
+    const name = 'prod_storage_switch'
+    const invalid = await rpc({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: { target: 'other' } } })
+    expect(invalid.result.isError).toBe(true)
+    await db.chat.addMessage(U, conversationId, 'u1', 'На m6', '10:00')
+    const asked = (await call(name, { target: 'm6' })).json
+    await db.chat.addMessage(U, conversationId, 'u1', 'Подтверждаю: ' + String(asked.summary), '10:01')
+    const args = { target: 'm6', confirmationCode: asked.confirmationCode }
+    const owner = vi.spyOn(db.projects, 'isProjectOwner').mockResolvedValueOnce(true).mockResolvedValueOnce(false)
+    expect((await call(name, args)).json.error).toBe('project_owner_required')
+    owner.mockRestore()
+    expect((await call(name, args)).json.error).toBe('machine_forbidden')
+    expect(exec).not.toHaveBeenCalled()
+  })
+
   const actions = [
     { tool: 'release_train_start', args: { applications: ['core'], agentId: 'm2' }, change: { applications: ['billing'] } },
     { tool: 'release_deploy', args: { releaseId: 'r1' }, change: { releaseId: 'r2' } },

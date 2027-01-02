@@ -8,6 +8,7 @@
 #   prod-ops.sh logs <service> <lines>     # last lines (≤ 300) of one service, without secrets
 #   prod-ops.sh query <name>               # one of the fixed read-only queries below
 #   prod-ops.sh select <base64 sql>        # one read-only SELECT or WITH statement, 200 rows at most
+#   prod-ops.sh storage-switch <m6|local> # change only Core and Caddy storage endpoints
 #   prod-ops.sh switch <service> <image>   # pin a service image in the running Compose chain and recreate it
 #   prod-ops.sh tokens <days>              # component tokens expiring within <days> (dry run) and the last nightly renewal
 set -u
@@ -71,9 +72,14 @@ print(json.dumps({"freeBytes": usage.free, "usedBytes": usage.used, "dockerImage
     out=$(docker exec -i -e PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=15000' "$(container postgres)" \
       sh -c 'psql -X -U "$POSTGRES_USER" -d "$POSTGRES_DB" -A -F " | " -P footer=off -v ON_ERROR_STOP=1' <<<"select * from ($sql) as operator_select limit 200" 2>&1 | redact | cut -c1-2000 | head -201)
     json rows "$out" ;;
-  switch)
-    service=${2:-}; image=${3:-}
-    [[ $service =~ $SERVICE && $image =~ $IMAGE ]] || { json error invalid_arguments; exit 2; }
+  switch|storage-switch)
+    if [[ $1 == storage-switch ]]; then
+      [[ $# == 2 && $2 =~ ^(m6|local)$ ]] || { json error invalid_arguments; exit 2; }
+      service=voicechat; image=$2
+    else
+      service=${2:-}; image=${3:-}
+      [[ $service =~ $SERVICE && $image =~ $IMAGE ]] || { json error invalid_arguments; exit 2; }
+    fi
     python3 - "$PROJECT" "$service" "$image" "$OVERRIDES" "$ENV_FILE" "$BACKUPS" <<'PY'
 import fcntl, json, os, re, subprocess, sys, tempfile, time
 from pathlib import Path
@@ -111,11 +117,134 @@ def compose(*command, candidate=None):
                "compose", settings, *args, *command, cwd=wd)
 
 
-def config(candidate=None):
+def configuration(candidate=None):
     result = compose("config", "--format", "json", candidate=candidate)
     if result.returncode:
         fail("compose_config_failed")
-    return json.loads(result.stdout)["services"]
+    return json.loads(result.stdout)
+
+
+def config(candidate=None):
+    return configuration(candidate)["services"]
+
+
+# Keep storage-local behind its existing profile. Resume its provisioned
+# containers by name, without changing their images, data or configuration.
+endpoints = {
+    "local": ("storage:8799", "storage-node:8795"),
+    "m6": ("100.109.148.61:28799", "100.109.148.61:28795"),
+}
+
+
+def runtime(name):
+    result = run("docker", "inspect", f"{project}-{name}-1")
+    if result.returncode:
+        raise ValueError()
+    item, = json.loads(result.stdout)
+    cfg = item["Config"]
+    tags = cfg["Labels"]
+    for key in ("project", "project.config_files", "project.working_dir"):
+        label = "com.docker.compose." + key
+        if tags[label] != labels[label]:
+            raise ValueError()
+    if tags["com.docker.compose.service"] != name or not item["State"]["Running"]:
+        raise ValueError()
+    return cfg["Image"], dict(pair.split("=", 1) for pair in cfg["Env"])
+
+
+def check_runtime(model):
+    for name in ("voicechat", "caddy"):
+        reference, values = runtime(name)
+        spec = model["services"][name]
+        if reference != spec["image"] or any(values.get(k) != v for k, v in spec["environment"].items()):
+            raise ValueError()
+
+
+def expected_storage(model, target):
+    core = model["services"]["voicechat"]["environment"]
+    proxy = model["services"]["caddy"]["environment"]
+    nodes = json.loads(core["VC_FILE_STORAGE_NODES"])
+    if not isinstance(nodes, list) or len(nodes) != 1 or not isinstance(nodes[0], dict):
+        fail("invalid_storage_nodes")
+    addresses = (proxy["VC_CADDY_STORAGE_UPSTREAM"], proxy["VC_CADDY_STORAGE_NODE_UPSTREAM"])
+    current = next((key for key, pair in endpoints.items() if pair == addresses), None)
+    if (not current or core["VC_FILE_STORAGE_URL"] != "http://" + addresses[0]
+            or nodes[0]["url"] != "http://" + addresses[1]):
+        fail("inconsistent_storage_addresses")
+    api, node = endpoints[target]
+    core["VC_FILE_STORAGE_URL"] = "http://" + api
+    core["VC_FILE_STORAGE_NODES"] = core["VC_FILE_STORAGE_NODES"].replace(addresses[1], node, 1)
+    nodes[0]["url"] = "http://" + node
+    if json.loads(core["VC_FILE_STORAGE_NODES"]) != nodes:
+        fail("invalid_storage_nodes")
+    proxy["VC_CADDY_STORAGE_UPSTREAM"] = api
+    proxy["VC_CADDY_STORAGE_NODE_UPSTREAM"] = node
+    return current
+
+
+def apply_storage(model):
+    result = compose("up", "-d", "--no-deps", "--no-build", "--pull", "never", "voicechat", "caddy")
+    if result.returncode:
+        raise ValueError()
+    time.sleep(5)
+    rendered = compose("config", "--format", "json")
+    if rendered.returncode or json.loads(rendered.stdout) != model:
+        raise ValueError()
+    check_runtime(model)
+
+
+def switch_storage(target):
+    import copy
+    if files.count(source) != 1 or source.is_symlink():
+        fail("invalid_storage_overlay")
+    _, values = runtime("voicechat")
+    for key in ("VC_RELEASE_VERSION", "VC_RELEASE_COMMIT", "VC_RELEASED_AT", "VC_RELEASE_TASK"):
+        os.environ[key] = values.get(key, "")
+    original = source.read_bytes()
+    before = configuration()
+    check_runtime(before)
+    expected = copy.deepcopy(before)
+    current = expected_storage(expected, target)
+    details = dict(previous=current, target=target, changed=current != target)
+    if current == target:
+        print(json.dumps(dict(verified=True, **details)))
+        return
+
+    updated = original.decode()
+    for old, new in zip(endpoints[current], endpoints[target]):
+        if updated.count(old) != 2:
+            fail("ambiguous_storage_addresses")
+        updated = updated.replace(old, new)
+    with tempfile.TemporaryDirectory(dir=source.parent) as tmp:
+        candidate, restore = Path(tmp) / source.name, Path(tmp) / "original"
+        stat = source.stat()
+        for path, data in [(candidate, updated.encode()), (restore, original)]:
+            path.write_bytes(data)
+            os.chown(path, stat.st_uid, stat.st_gid)
+            path.chmod(stat.st_mode)
+        if configuration(candidate) != expected:
+            fail("unexpected_storage_changes")
+        if source.read_bytes() != original or configuration() != before:
+            fail("compose_config_changed")
+        check_runtime(before)
+        backups.mkdir(mode=0o700, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=backups, prefix=source.name + ".bak-", delete=False) as backup:
+            backup.write(original)
+            details["backup"] = backup.name
+        if target == "local" and run("docker", "start", f"{project}-storage-node-1", f"{project}-storage-1").returncode:
+            fail("local_storage_unavailable")
+        candidate.replace(source)
+        try:
+            apply_storage(expected)
+        except Exception:
+            details["rollback"] = "failed"
+            try:
+                restore.replace(source)
+                apply_storage(before)
+                details["rollback"] = "restored"
+            finally:
+                fail("storage_switch_failed", **details)
+        print(json.dumps(dict(verified=True, **details)))
 
 
 def release_edit(text):
@@ -183,6 +312,10 @@ try:
     if (labels["com.docker.compose.project"] != project or labels["com.docker.compose.service"] != service
             or not wd.is_absolute() or any(not p.is_absolute() or not p.is_file() for p in files)):
         fail("invalid_compose_chain")
+    if image in endpoints:
+        source = env.parent / "storage-external.yml"
+        switch_storage(image)
+        sys.exit(0)
     releases = [p for p in files if p.parent == root]
     if len(releases) > 1 or any(not p.match("release-*.yml") or p.is_symlink() for p in releases):
         fail("ambiguous_release_override")

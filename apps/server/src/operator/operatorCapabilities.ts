@@ -73,14 +73,14 @@ export const OPERATOR_CAPABILITY_SET: ModeCapabilities = {
       "id": "confirmations",
       "title": "Подтверждение действия",
       "when": "инструмент вернул confirmation_required",
-      "text": "Перескажи действие пользователю простыми словами, для release_deploy покажи версию из summary и дословно предложи ответ из instruction. Дождись явного согласия в этой беседе: код действует только после ответа пользователя, затем повтори вызов с confirmationCode. Согласие на одно действие не переносится на другое. Если после ответа владельца код package_release, image_build_push, release_train_start, release_deploy или prod_service_switch недоступен, повтори запрос без кода с теми же аргументами. Не показывай и не записывай коды подтверждения.",
+      "text": "Перескажи действие пользователю простыми словами, для release_deploy покажи версию из summary и дословно предложи ответ из instruction. Дождись явного согласия в этой беседе: код действует только после ответа пользователя, затем повтори вызов с confirmationCode. Согласие на одно действие не переносится на другое. Если после ответа владельца код package_release, image_build_push, release_train_start, release_deploy, prod_storage_switch или prod_service_switch недоступен, повтори запрос без кода с теми же аргументами. Не показывай и не записывай коды подтверждения.",
       "tools": []
     },
     {
       "id": "prod-ops",
       "title": "Обслуживание прода",
       "when": "нужно разобраться с продом глубже одного вопроса: логи, контейнеры, база, диск, команда на хосте",
-      "text": "prod_containers, prod_logs, prod_db_query (готовые запросы) и prod_db_select (свой SELECT, только чтение, до 200 строк) — чтение; prod_service_switch меняет сервис. Сначала используй prod_*; произвольную команду на хосте прода выполняй operator_machine_exec на машине прода, только когда prod_* не хватает, и назови её в ответе. Если prod_disk вернул ошибку, возьми свободное место из release_preflight и напиши, что измерение косвенное.",
+      "text": "prod_containers, prod_logs, prod_db_query (готовые запросы) и prod_db_select (свой SELECT, только чтение, до 200 строк) — чтение; prod_service_switch меняет образ сервиса. Для переключения хранилища файлов прода используй только prod_storage_switch (m6 или local). Предупреди, что файлы не переносятся, и запроси точную фразу из instruction. Сначала используй prod_*; произвольную команду на хосте прода выполняй operator_machine_exec на машине прода, только когда prod_* не хватает, и назови её в ответе. Если prod_disk вернул ошибку, возьми свободное место из release_preflight и напиши, что измерение косвенное.",
       "tools": [
         "prod_status",
         "prod_disk",
@@ -88,6 +88,7 @@ export const OPERATOR_CAPABILITY_SET: ModeCapabilities = {
         "prod_logs",
         "prod_db_query",
         "prod_db_select",
+        "prod_storage_switch",
         "prod_service_switch",
         "operator_machine_exec"
       ]
