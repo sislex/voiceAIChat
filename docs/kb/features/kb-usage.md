@@ -229,9 +229,17 @@ the conversation machine and the requested agent against that target.
 
 Этот явный якорь сохраняет адрес `core:features/kb-usage.md#режим-оператор-2`: в теме уже есть одноимённый обзор режима выше, а этот раздел описывает его серверные инструменты и операции.
 
-Режим ассистента `operator` (только admin; `PATCH /api/conversations/:id` и
-`context-configuration` отвечают 403 остальным) добавляет инструкцию `operator-mode` и, в беседе
-проекта у его владельца, инструменты `apps/server/src/operator/operatorMcp.ts` в том же MCP:
+В `apps/server/src/kb/kbMcp.ts` регистрация инструментов зависит от `operatorContext`
+в `apps/server/src/operator/operatorMcp.ts`. Нужна проектная беседа в режиме
+`operator` без флага `coreReadOnly`. В `apps/server/src/sharedModes/access.ts`
+проверяются активность пользователя, включение операторских режимов и доступ к режиму.
+Личный режим требует прав системного администратора и владения проектом. Для общего
+режима нужно членство в проекте и доступ к режиму. Пользователю без прав администратора
+можно открыть встроенный режим или режим активного администратора.
+Настройку подтверждений общего режима задаёт `options.confirmations`.
+
+Если `release_preflight` вернул `launcher_source_missing`, см. раздел «Режим
+„Оператор“ — диагностика launcher_source_missing» этой темы. В том же MCP доступны
 `prod_status` (health Core и `/api/system/applications`), `release_list`, `release_preflight`
 (GET-грант `ReleaseBridge` на один запрос), `repo_changes` (GitHub compare через приложение Core:
 Core от `release/<версия прода>`, приложения от закреплённого коммита до `dev`), `prod_smoke`
